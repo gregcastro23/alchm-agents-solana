@@ -5,10 +5,29 @@ export type SolanaNetwork = 'mainnet-beta' | 'devnet' | 'localnet'
 export const SOLANA_MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'
 export const SOLANA_DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 
+export const SOLANA_CAIP2_MAINNET = 'solana:mainnet-beta'
+export const SOLANA_CAIP2_DEVNET = 'solana:devnet'
+export const SOLANA_CAIP2_LOCALNET = 'solana:localnet'
+
+export const SQUADS_V4_PROGRAM_ID_STR = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf'
+
+/**
+ * Published 32-byte hex `ProgramConfig.cluster_domain` tags for ASOL clusters.
+ * - Mainnet: sha256("ASOL_MAINNET_V1")
+ * - Devnet: live deployed ProgramConfig.cluster_domain (deployments/solana-devnet-audit-receipt.json)
+ */
+export const ASOL_CLUSTER_DOMAINS: Record<SolanaNetwork, string | null> = {
+  'mainnet-beta': '992d8961206c925c44c003870eac1b9def922ccf52c5032f6c6d02b3bf9ad105',
+  devnet: '8c7b9d1e2ddac483a34b84b67bc4e8982967f9a773061a5e6d72347149257899',
+  localnet: null,
+}
+
 export type SolanaCommitment = 'processed' | 'confirmed' | 'finalized'
 
 export interface SolanaNetworkConfig {
   network: SolanaNetwork
+  caip2: string
+  clusterDomainHex: string | null
   isMainnet: boolean
   rpcUrls: readonly string[]
   expectedGenesisHash: string | null
@@ -108,7 +127,19 @@ export function getSolanaNetworkConfig(
   }
 
   const isMainnet = network === 'mainnet-beta'
-  const expectedGenesisHash = isMainnet ? SOLANA_MAINNET_GENESIS_HASH : null
+  const caip2 =
+    network === 'mainnet-beta'
+      ? SOLANA_CAIP2_MAINNET
+      : network === 'devnet'
+        ? SOLANA_CAIP2_DEVNET
+        : SOLANA_CAIP2_LOCALNET
+  const clusterDomainHex = ASOL_CLUSTER_DOMAINS[network]
+  const expectedGenesisHash =
+    network === 'mainnet-beta'
+      ? SOLANA_MAINNET_GENESIS_HASH
+      : network === 'devnet'
+        ? SOLANA_DEVNET_GENESIS_HASH
+        : null
   const walletNetwork = isMainnet ? WalletAdapterNetwork.Mainnet : WalletAdapterNetwork.Devnet
   const explorerClusterParam = isMainnet ? '' : 'cluster=devnet'
   const networkBadgeLabel = isMainnet ? 'Base + Solana Mainnet' : 'Base + Solana Devnet'
@@ -131,15 +162,17 @@ export function getSolanaNetworkConfig(
   }
 
   const assertGenesisHash = (actualGenesisHash: string): void => {
-    if (isMainnet && actualGenesisHash !== SOLANA_MAINNET_GENESIS_HASH) {
+    if (expectedGenesisHash !== null && actualGenesisHash !== expectedGenesisHash) {
       throw new Error(
-        `Solana cluster genesis mismatch! Expected Mainnet-Beta (${SOLANA_MAINNET_GENESIS_HASH}), but connected cluster reported ${actualGenesisHash}. Aborting to prevent cross-cluster execution.`
+        `Solana cluster genesis mismatch! Expected ${network} (${expectedGenesisHash}), but connected cluster reported ${actualGenesisHash}. Aborting to prevent cross-cluster execution.`
       )
     }
   }
 
   return {
     network,
+    caip2,
+    clusterDomainHex,
     isMainnet,
     rpcUrls,
     expectedGenesisHash,

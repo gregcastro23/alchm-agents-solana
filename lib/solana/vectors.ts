@@ -78,6 +78,7 @@ export function openZeppelinStarLeaf(starId: number): string {
 
 export const REDEEM_AUTHORIZATION_DOMAIN = Buffer.from('ASOL_ESMS_REDEEM_V1', 'utf8')
 export const AMM_VISIBILITY_AUTHORIZATION_DOMAIN = Buffer.from('ASOL_AMM_VISIBILITY_V1', 'utf8')
+export const STAR_YIELD_AUTHORIZATION_DOMAIN = Buffer.from('ASOL_STAR_YIELD_V1', 'utf8')
 
 export function buildRedeemAuthorizationVector(args: {
   programId: Uint8Array
@@ -162,6 +163,54 @@ export function buildAmmVisibilityAuthorizationVector(args: {
     visibleStarsBuf,
     nonceAndDeadline,
   ])
+}
+
+/**
+ * The canonical 143-byte `ASOL_STAR_YIELD_V1` preimage as a lowercase hex string.
+ * Byte-for-byte mirror of `star_yield_authorization_message` in
+ * `programs/asol_program/src/vectors.rs`.
+ */
+export function buildStarYieldAuthorizationVector(args: {
+  programId: Uint8Array
+  clusterDomain: Uint8Array
+  staker: Uint8Array
+  starId: number
+  elementId: number
+  amount: bigint
+  nonce: bigint
+  deadline: bigint
+}): string {
+  if (
+    args.programId.length !== 32 ||
+    args.clusterDomain.length !== 32 ||
+    args.staker.length !== 32
+  ) {
+    throw new Error('programId, clusterDomain, and staker must each be exactly 32 bytes')
+  }
+  if (!Number.isInteger(args.starId) || args.starId < 0 || args.starId > 0xffff_ffff) {
+    throw new RangeError('starId must be a uint32')
+  }
+  if (!Number.isInteger(args.elementId) || args.elementId < 0 || args.elementId > 3) {
+    throw new RangeError('elementId must be between 0 and 3')
+  }
+
+  const starIdBuf = Buffer.alloc(4)
+  starIdBuf.writeUInt32LE(args.starId, 0)
+  const elementBuf = Buffer.from([args.elementId])
+  const valuesBuf = Buffer.alloc(24)
+  valuesBuf.writeBigUInt64LE(args.amount, 0)
+  valuesBuf.writeBigUInt64LE(args.nonce, 8)
+  valuesBuf.writeBigInt64LE(args.deadline, 16)
+
+  return Buffer.concat([
+    STAR_YIELD_AUTHORIZATION_DOMAIN,
+    Buffer.from(args.programId),
+    Buffer.from(args.clusterDomain),
+    Buffer.from(args.staker),
+    starIdBuf,
+    elementBuf,
+    valuesBuf,
+  ]).toString('hex')
 }
 
 function sha256(value: Uint8Array): Buffer {

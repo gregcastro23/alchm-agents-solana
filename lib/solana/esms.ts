@@ -114,6 +114,85 @@ export function buildRedeemAuthorizationMessage(args: {
 }
 
 export const ESMS_ATOMS_PER_POOL_UNIT = 1_000n
+export const LEDGER_18_DECIMALS = 18 as const
+export const LEDGER_18_PER_SOLANA_ATOM = 10n ** BigInt(LEDGER_18_DECIMALS - ESMS_DECIMALS)
+export const MAX_U64 = (1n << 64n) - 1n
+export const MAX_U128 = (1n << 128n) - 1n
+
+/**
+ * Coerce a value to BigInt while strictly rejecting JavaScript `number` inputs
+ * (even safe integers) so precision loss above 2^53 can never slip across the
+ * 18-dp ledger ↔ 4-dp Solana boundary.
+ */
+export function toBigIntStrict(value: unknown, field = 'amount'): bigint {
+  if (typeof value === 'bigint') return value
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!/^-?\d+$/.test(trimmed)) {
+      throw new TypeError(`${field} must be an integer string, got ${JSON.stringify(value)}`)
+    }
+    return BigInt(trimmed)
+  }
+  if (typeof value === 'number') {
+    throw new TypeError(
+      `${field} must be a BigInt or integer string, not a JS number — numbers lose precision above 2^53`
+    )
+  }
+  throw new TypeError(`${field} must be a BigInt or integer string, got ${typeof value}`)
+}
+
+export function assertU64(value: unknown, field = 'amount'): bigint {
+  const amount = toBigIntStrict(value, field)
+  if (amount < 0n) throw new RangeError(`${field} must not be negative`)
+  if (amount > MAX_U64) throw new RangeError(`${field} exceeds the Token-2022 u64 range`)
+  return amount
+}
+
+export function assertU128(value: unknown, field = 'amount'): bigint {
+  const amount = toBigIntStrict(value, field)
+  if (amount < 0n) throw new RangeError(`${field} must not be negative`)
+  if (amount > MAX_U128) throw new RangeError(`${field} exceeds the ledger u128 range`)
+  return amount
+}
+
+/**
+ * Split an 18-dp ledger amount (Base ERC-1155 / Pentacles scale) into exact
+ * 4-dp Solana Token-2022 atoms plus any unrepresentable sub-atom dust.
+ */
+export function splitLedger18ForSolana(ledgerAmount: bigint | string): {
+  atoms: bigint
+  dust: bigint
+} {
+  const amount = assertU128(ledgerAmount, 'ledgerAmount')
+  const atoms = amount / LEDGER_18_PER_SOLANA_ATOM
+  const dust = amount % LEDGER_18_PER_SOLANA_ATOM
+  if (atoms > MAX_U64) {
+    throw new RangeError(
+      `ledgerAmount converts to ${atoms} Solana atoms, which exceeds the Token-2022 u64 range`
+    )
+  }
+  return { atoms, dust }
+}
+
+/**
+ * Convert an 18-dp ledger amount to 4-dp Solana atoms, refusing any value with
+ * non-zero sub-atom remainder so settlement paths never silently truncate.
+ */
+export function toSolanaAtomsExact(ledgerAmount: bigint | string): bigint {
+  const { atoms, dust } = splitLedger18ForSolana(ledgerAmount)
+  if (dust !== 0n) {
+    throw new RangeError(
+      `ledgerAmount ${ledgerAmount} is not representable at ${ESMS_DECIMALS} decimals (${dust} base units of remainder)`
+    )
+  }
+  return atoms
+}
+
+/** Convert 4-dp Solana Token-2022 atoms up to the 18-dp ledger scale (always exact). */
+export function fromSolanaAtomsToLedger18(atoms: bigint | string): bigint {
+  const raw = assertU64(atoms, 'atoms')
+  return assertU128(raw * LEDGER_18_PER_SOLANA_ATOM, 'ledgerAmount')
+}
 
 /**
  * Convert Pentacles game pool units (tenths of an ESMS, f64) to Token-2022 raw atoms (u64).

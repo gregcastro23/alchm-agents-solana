@@ -92,4 +92,6 @@ pub enum AsolError {
     InvalidShareBps,
     #[msg("Virtual reserve ceiling exceeded")]
     ReserveCeilingExceeded,
+    #[msg("Stake position must have zero principal and zero accrued cap to close")]
+    PositionNotEmpty,
 }

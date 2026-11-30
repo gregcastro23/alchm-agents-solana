@@ -41,6 +41,8 @@ describe('Cloud KMS Solana Signer (Phase 1)', () => {
     delete process.env.SOLANA_SERVICE_PUBLIC_KEY
     delete process.env.SOLANA_AGENT_PAYER_KEY
     delete process.env.SOLANA_ALLOW_LOCAL_PAYER_IN_PROD
+    delete process.env.SOLANA_NETWORK
+    delete process.env.NEXT_PUBLIC_SOLANA_NETWORK
   })
 
   afterEach(() => {
@@ -262,6 +264,38 @@ describe('Cloud KMS Solana Signer (Phase 1)', () => {
     expect(signer).not.toBeNull()
     expect(signer?.provider).toBe('local')
     expect(signer?.publicKey.toBase58()).toBe(keypair.publicKey.toBase58())
+  })
+
+  it('throws when SOLANA_NETWORK=mainnet-beta without KMS even if NODE_ENV=development', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    process.env.SOLANA_NETWORK = 'mainnet-beta'
+    const keypair = Keypair.generate()
+    process.env.SOLANA_AGENT_PAYER_KEY = JSON.stringify(Array.from(keypair.secretKey))
+
+    expect(() => getSolanaServiceSigner()).toThrow(
+      /Cloud KMS signer \(AWS_KMS_KEY_ID or GCP_KMS_KEY_NAME\) is required when targeting mainnet-beta/
+    )
+  })
+
+  it('throws on VersionedTransaction when signer publicKey is absent from staticAccountKeys', async () => {
+    const signerKeypair = Keypair.generate()
+    const unrelatedPayer = Keypair.generate().publicKey
+    const signer = new KmsSolanaSigner({
+      provider: 'local',
+      publicKey: signerKeypair.publicKey,
+      keypair: signerKeypair,
+    })
+
+    const msgV0 = new TransactionMessage({
+      payerKey: unrelatedPayer,
+      recentBlockhash: Keypair.generate().publicKey.toBase58(),
+      instructions: [],
+    }).compileToV0Message()
+    const v0Tx = new VersionedTransaction(msgV0)
+
+    await expect(signer.signTransaction(v0Tx)).rejects.toThrow(
+      /is not a static account key of this transaction/
+    )
   })
 })
 

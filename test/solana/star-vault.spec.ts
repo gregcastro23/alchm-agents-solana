@@ -1,15 +1,24 @@
 // @vitest-environment node
 
 import { StandardMerkleTree } from '@openzeppelin/merkle-tree'
-import { Keypair, PublicKey } from '@solana/web3.js'
+import { Ed25519Program, Keypair, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY } from '@solana/web3.js'
 import nacl from 'tweetnacl'
 import { describe, expect, it } from 'vitest'
 
 import {
+  ACCUMULATOR_SCALE,
   ASOL_SOLANA_PROGRAM_ID,
+  buildActivateStarInstruction,
+  buildClaimStarYieldInstructions,
+  buildCloseStakePositionInstruction,
+  buildStakeStarInstruction,
   buildStarYieldAuthorizationMessage,
+  buildUnstakeStarInstruction,
   calculateYieldCap,
   checkpointYield,
+  checkpointYieldWithIndex,
+  currentYieldIndex,
+  DEFAULT_STAR_VAULT_MAX_RATE_ATOMS_PER_USDC_DAY,
   getStarPoolAddress,
   getStarVaultAddress,
   getStakePositionAddress,
@@ -17,11 +26,13 @@ import {
   MAX_YIELD_RATE_PER_USDC_DAY,
   openZeppelinStarLeaf,
   SECONDS_PER_DAY,
+  STAR_VAULT_EVENT_DISCRIMINATORS,
   STAR_VAULT_SEEDS,
   STAR_YIELD_AUTHORIZATION_DOMAIN,
   USDC_RAW_SCALE,
   verifyStarMerkleProof,
 } from '@/lib/solana/star-vault'
+import { buildStarYieldAuthorizationVector } from '@/lib/solana/vectors'
 
 import { FALLBACK_STARS } from '@/lib/staking/star-catalog'
 
@@ -300,6 +311,144 @@ describe('StarVault Staking & Checkpointed Yield Accrual Engine', () => {
 
       expect(canUnstake).toBe(true)
       expect(canClaim).toBe(false)
+    })
+  })
+
+  describe('Forward-Only Yield Index, Cross-Language Pin & Instruction Builders', () => {
+    it('matches the pinned Rust hex vector for ASOL_STAR_YIELD_V1', () => {
+      const hex = buildStarYieldAuthorizationVector({
+        programId: new Uint8Array(32).fill(1),
+        clusterDomain: new Uint8Array(32).fill(2),
+        staker: new Uint8Array(32).fill(3),
+        starId: 677,
+        elementId: 1,
+        amount: 5_000_000n,
+        nonce: 0n,
+        deadline: 1_900_000_000n,
+      })
+      expect(hex).toBe(
+        '41534f4c5f535441525f5949454c445f5631010101010101010101010101010101010101010101010101010101010101010102020202020202020202020202020202020202020202020202020202020202020303030303030303030303030303030303030303030303030303030303030303a502000001404b4c0000000000000000000000000000b33f7100000000'
+      )
+    })
+
+    it('pins operational default cap (500 atoms = 0.05 ESMS/USDC/day) and accumulator scale', () => {
+      expect(DEFAULT_STAR_VAULT_MAX_RATE_ATOMS_PER_USDC_DAY).toBe(500n)
+      expect(ACCUMULATOR_SCALE).toBe(1_000_000_000_000n)
+    })
+
+    it('settles yieldIndex forward-only so a 100x rate jump grants zero retroactive yield', () => {
+      const t0 = 1_000_000n
+      const t1 = t0 + 86_400n
+      const t2 = t1 + 86_400n
+
+      const settledIndex = currentYieldIndex({
+        yieldIndex: 0n,
+        indexUpdatedAt: t0,
+        maxRatePerUsdcDay: 5_000n,
+        now: t1,
+      })
+
+      // Checkpointed right at rate-jump boundary: only Day 1 at 5_000 is credited
+      const cp1 = checkpointYieldWithIndex({
+        currentPrincipal: 1_000_000n,
+        accruedCap: 0n,
+        lastCheckpoint: t0,
+        indexSnapshot: 0n,
+        yieldIndex: settledIndex,
+        indexUpdatedAt: t1,
+        maxRatePerUsdcDay: 500_000n,
+        now: t1,
+      })
+      expect(cp1.accruedCap).toBe(5_000n)
+
+      // Day 2 accrues at 500_000
+      const cp2 = checkpointYieldWithIndex({
+        currentPrincipal: 1_000_000n,
+        accruedCap: cp1.accruedCap,
+        lastCheckpoint: cp1.lastCheckpoint,
+        indexSnapshot: cp1.indexSnapshot,
+        yieldIndex: settledIndex,
+        indexUpdatedAt: t1,
+        maxRatePerUsdcDay: 500_000n,
+        now: t2,
+      })
+      expect(cp2.accruedCap).toBe(505_000n)
+    })
+
+    it('builds StarVault instructions and adjacent Ed25519 + claim_star_yield pair', () => {
+      const payer = Keypair.generate().publicKey
+      const staker = Keypair.generate().publicKey
+      const usdcMint = Keypair.generate().publicKey
+      const attestor = Keypair.generate()
+
+      const activateIx = buildActivateStarInstruction({
+        payer,
+        starId: 677,
+        proof: [new Uint8Array(32).fill(9)],
+      })
+      expect(activateIx.programId.equals(ASOL_SOLANA_PROGRAM_ID)).toBe(true)
+      expect(activateIx.keys.length).toBe(4)
+
+      const stakeIx = buildStakeStarInstruction({
+        staker,
+        starId: 677,
+        amount: 1_000_000n,
+        usdcMint,
+      })
+      expect(stakeIx.keys.length).toBe(9)
+
+      const unstakeIx = buildUnstakeStarInstruction({
+        staker,
+        starId: 677,
+        amount: 500_000n,
+        usdcMint,
+      })
+      expect(unstakeIx.keys.length).toBe(8)
+
+      const closeIx = buildCloseStakePositionInstruction({ staker, starId: 677 })
+      expect(closeIx.keys.length).toBe(2)
+
+      const clusterDomain = new Uint8Array(32).fill(7)
+      const msg = buildStarYieldAuthorizationMessage({
+        clusterDomain,
+        staker,
+        starId: 677,
+        elementId: 1,
+        amount: 1000n,
+        nonce: 0n,
+        deadline: 1_900_000_000n,
+      })
+      const sig = nacl.sign.detached(msg, attestor.secretKey)
+      const [ed25519Ix, claimIx] = buildClaimStarYieldInstructions({
+        staker,
+        attestor: attestor.publicKey,
+        attestorSignature: sig,
+        clusterDomain,
+        starId: 677,
+        elementId: 1,
+        amount: 1000n,
+        nonce: 0n,
+        deadline: 1_900_000_000n,
+      })
+      expect(ed25519Ix.programId.equals(Ed25519Program.programId)).toBe(true)
+      expect(claimIx.programId.equals(ASOL_SOLANA_PROGRAM_ID)).toBe(true)
+      expect(claimIx.keys.length).toBe(8)
+      expect(claimIx.keys[6].pubkey.equals(SYSVAR_INSTRUCTIONS_PUBKEY)).toBe(true)
+    })
+
+    it('pins StarVault event discriminators matching Pentacles', () => {
+      expect(STAR_VAULT_EVENT_DISCRIMINATORS.StarActivated).toEqual([
+        242, 179, 139, 209, 85, 255, 232, 202,
+      ])
+      expect(STAR_VAULT_EVENT_DISCRIMINATORS.StarStaked).toEqual([
+        196, 97, 37, 231, 187, 111, 123, 3,
+      ])
+      expect(STAR_VAULT_EVENT_DISCRIMINATORS.StarUnstaked).toEqual([
+        162, 83, 72, 193, 72, 117, 207, 119,
+      ])
+      expect(STAR_VAULT_EVENT_DISCRIMINATORS.StarYieldClaimed).toEqual([
+        214, 128, 70, 132, 225, 201, 232, 250,
+      ])
     })
   })
 })

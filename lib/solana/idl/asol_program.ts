@@ -698,18 +698,11 @@ export type AsolProgram = {
         },
         {
           name: 'instructions'
+          address: 'Sysvar1nstructions1111111111111111111111111'
         },
         {
           name: 'token2022Program'
           address: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
-        },
-        {
-          name: 'associatedTokenProgram'
-          address: 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
-        },
-        {
-          name: 'systemProgram'
-          address: '11111111111111111111111111111111'
         },
       ]
       args: [
@@ -2059,6 +2052,35 @@ export type AsolProgram = {
           }
         },
         {
+          name: 'programConfig'
+          pda: {
+            seeds: [
+              {
+                kind: 'const'
+                value: [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121,
+                ]
+              },
+            ]
+          }
+        },
+        {
           name: 'admin'
           signer: true
         },
@@ -2407,8 +2429,45 @@ export type AsolProgram = {
           type: 'u32'
         },
         {
-          name: 'shares'
+          name: 'amount'
           type: 'u64'
+        },
+      ]
+    },
+    {
+      name: 'closeStakePosition'
+      discriminator: [8, 63, 74, 143, 105, 42, 28, 64]
+      accounts: [
+        {
+          name: 'staker'
+          writable: true
+          signer: true
+        },
+        {
+          name: 'stakePosition'
+          writable: true
+          pda: {
+            seeds: [
+              {
+                kind: 'const'
+                value: [115, 116, 97, 107, 101]
+              },
+              {
+                kind: 'arg'
+                path: 'starId'
+              },
+              {
+                kind: 'account'
+                path: 'staker'
+              },
+            ]
+          }
+        },
+      ]
+      args: [
+        {
+          name: 'starId'
+          type: 'u32'
         },
       ]
     },
@@ -2720,6 +2779,22 @@ export type AsolProgram = {
       discriminator: [77, 114, 165, 230, 33, 230, 135, 215]
     },
     {
+      name: 'starActivated'
+      discriminator: [242, 179, 139, 209, 85, 255, 232, 202]
+    },
+    {
+      name: 'starStaked'
+      discriminator: [196, 97, 37, 231, 187, 111, 123, 3]
+    },
+    {
+      name: 'starUnstaked'
+      discriminator: [162, 83, 72, 193, 72, 117, 207, 119]
+    },
+    {
+      name: 'starYieldClaimed'
+      discriminator: [214, 128, 70, 132, 225, 201, 232, 250]
+    },
+    {
       name: 'swapped'
       discriminator: [217, 52, 52, 83, 147, 135, 96, 109]
     },
@@ -2944,6 +3019,11 @@ export type AsolProgram = {
       code: 6043
       name: 'reserveCeilingExceeded'
       msg: 'Virtual reserve ceiling exceeded'
+    },
+    {
+      code: 6044
+      name: 'positionNotEmpty'
+      msg: 'Stake position must have zero principal and zero accrued cap to close'
     },
   ]
   types: [
@@ -3437,12 +3517,32 @@ export type AsolProgram = {
             type: 'i64'
           },
           {
+            name: 'indexSnapshot'
+            type: 'u128'
+          },
+          {
             name: 'claimNonce'
             type: 'u64'
           },
           {
             name: 'bump'
             type: 'u8'
+          },
+        ]
+      }
+    },
+    {
+      name: 'starActivated'
+      type: {
+        kind: 'struct'
+        fields: [
+          {
+            name: 'starId'
+            type: 'u32'
+          },
+          {
+            name: 'timestamp'
+            type: 'i64'
           },
         ]
       }
@@ -3480,6 +3580,74 @@ export type AsolProgram = {
       }
     },
     {
+      name: 'starStaked'
+      type: {
+        kind: 'struct'
+        fields: [
+          {
+            name: 'staker'
+            type: 'pubkey'
+          },
+          {
+            name: 'starId'
+            type: 'u32'
+          },
+          {
+            name: 'principalUsdc'
+            type: 'u64'
+          },
+          {
+            name: 'positionPrincipal'
+            type: 'u64'
+          },
+          {
+            name: 'poolPrincipal'
+            type: 'u64'
+          },
+          {
+            name: 'timestamp'
+            type: 'i64'
+          },
+        ]
+      }
+    },
+    {
+      name: 'starUnstaked'
+      type: {
+        kind: 'struct'
+        fields: [
+          {
+            name: 'staker'
+            type: 'pubkey'
+          },
+          {
+            name: 'starId'
+            type: 'u32'
+          },
+          {
+            name: 'principalUsdc'
+            type: 'u64'
+          },
+          {
+            name: 'positionPrincipal'
+            type: 'u64'
+          },
+          {
+            name: 'accruedCap'
+            type: 'u64'
+          },
+          {
+            name: 'poolDelta'
+            type: 'u64'
+          },
+          {
+            name: 'timestamp'
+            type: 'i64'
+          },
+        ]
+      }
+    },
+    {
       name: 'starVaultState'
       type: {
         kind: 'struct'
@@ -3487,10 +3655,6 @@ export type AsolProgram = {
           {
             name: 'version'
             type: 'u8'
-          },
-          {
-            name: 'admin'
-            type: 'pubkey'
           },
           {
             name: 'usdcMint'
@@ -3515,8 +3679,52 @@ export type AsolProgram = {
             type: 'u64'
           },
           {
+            name: 'yieldIndex'
+            type: 'u128'
+          },
+          {
+            name: 'indexUpdatedAt'
+            type: 'i64'
+          },
+          {
             name: 'bump'
             type: 'u8'
+          },
+        ]
+      }
+    },
+    {
+      name: 'starYieldClaimed'
+      type: {
+        kind: 'struct'
+        fields: [
+          {
+            name: 'staker'
+            type: 'pubkey'
+          },
+          {
+            name: 'starId'
+            type: 'u32'
+          },
+          {
+            name: 'elementId'
+            type: 'u8'
+          },
+          {
+            name: 'amount'
+            type: 'u64'
+          },
+          {
+            name: 'nonce'
+            type: 'u64'
+          },
+          {
+            name: 'accruedCapRemaining'
+            type: 'u64'
+          },
+          {
+            name: 'timestamp'
+            type: 'i64'
           },
         ]
       }

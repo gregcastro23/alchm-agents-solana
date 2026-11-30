@@ -56,7 +56,7 @@
     "targetPath": "programs/asol_program"
   },
   "governance": {
-    "squadsProgramId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pcf",
+    "squadsProgramId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
     "upgradeAuthorityTransferred": false
   },
   "status": "ready_for_initialization"

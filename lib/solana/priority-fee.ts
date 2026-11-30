@@ -30,6 +30,14 @@ export const REGISTER_POOL_CU_LIMIT = 20_000
 export const BOOTSTRAP_POOL_CU_LIMIT = 20_000
 export const SET_POOL_PAUSE_CU_LIMIT = 15_000
 
+// StarVault instructions (aligned with Pentacles CU_LIMITS).
+export const ACTIVATE_STAR_CU_LIMIT = 80_000
+export const STAKE_STAR_CU_LIMIT = 90_000
+export const UNSTAKE_STAR_CU_LIMIT = 100_000
+export const CLAIM_STAR_YIELD_CU_LIMIT = 120_000
+export const CLOSE_STAKE_POSITION_CU_LIMIT = 25_000
+export const CREATE_ATA_CU_LIMIT = 30_000
+
 export const DEFAULT_PRIORITY_FEE_PERCENTILE = 65
 export const DEFAULT_MIN_MICRO_LAMPORTS = 5_000n
 export const DEFAULT_MAX_MICRO_LAMPORTS = 2_000_000n
@@ -45,6 +53,12 @@ export const PROFILED_CU_LIMITS: Record<string, number> = {
   registerPool: REGISTER_POOL_CU_LIMIT,
   bootstrapPool: BOOTSTRAP_POOL_CU_LIMIT,
   setPoolPause: SET_POOL_PAUSE_CU_LIMIT,
+  activateStar: ACTIVATE_STAR_CU_LIMIT,
+  stakeStar: STAKE_STAR_CU_LIMIT,
+  unstakeStar: UNSTAKE_STAR_CU_LIMIT,
+  claimStarYield: CLAIM_STAR_YIELD_CU_LIMIT,
+  closeStakePosition: CLOSE_STAKE_POSITION_CU_LIMIT,
+  createAta: CREATE_ATA_CU_LIMIT,
 }
 
 export function resolveComputeUnitLimit(transactionType: string, fallback = 200_000): number {
@@ -129,4 +143,36 @@ export function injectComputeBudgetInstructions(
   )
 
   return [limitIx, priceIx, ...businessInstructions]
+}
+
+/**
+ * Estimates a priority fee across the writable accounts touched by `instructions`
+ * (capped at 128 accounts for `getRecentPrioritizationFees`) and prepends the
+ * compute budget pair.
+ */
+export async function withComputeBudget(
+  connection: Pick<Connection, 'getRecentPrioritizationFees'>,
+  instructions: readonly TransactionInstruction[],
+  options: PriorityFeeOptions & { units: number }
+): Promise<{ instructions: TransactionInstruction[]; microLamports: bigint }> {
+  const { units, ...feeOptions } = options
+  const seen = new Set<string>()
+  const writable: PublicKey[] = []
+  for (const ix of instructions) {
+    for (const key of ix.keys ?? []) {
+      if (!key.isWritable) continue
+      const addr = key.pubkey.toBase58()
+      if (seen.has(addr)) continue
+      seen.add(addr)
+      writable.push(key.pubkey)
+      if (writable.length >= 128) break
+    }
+    if (writable.length >= 128) break
+  }
+
+  const microLamports = await estimatePriorityFee(connection, writable, feeOptions)
+  return {
+    instructions: injectComputeBudgetInstructions(instructions, { units, microLamports }),
+    microLamports,
+  }
 }

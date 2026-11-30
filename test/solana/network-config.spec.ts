@@ -3,9 +3,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { WalletAdapterNetwork } from '@solana/wallet-adapter-base'
 import {
+  ASOL_CLUSTER_DOMAINS,
   getSolanaNetworkConfig,
-  SOLANA_MAINNET_GENESIS_HASH,
+  SOLANA_CAIP2_DEVNET,
+  SOLANA_CAIP2_LOCALNET,
+  SOLANA_CAIP2_MAINNET,
   SOLANA_DEVNET_GENESIS_HASH,
+  SOLANA_MAINNET_GENESIS_HASH,
 } from '@/lib/solana/network-config'
 import { clearGenesisHashCache } from '@/lib/solana/rpc-failover'
 
@@ -16,9 +20,11 @@ describe('SolanaNetworkConfig Architecture (Workstream 2)', () => {
     })
 
     expect(config.network).toBe('devnet')
+    expect(config.caip2).toBe(SOLANA_CAIP2_DEVNET)
+    expect(config.clusterDomainHex).toBe(ASOL_CLUSTER_DOMAINS.devnet)
     expect(config.isMainnet).toBe(false)
     expect(config.walletNetwork).toBe(WalletAdapterNetwork.Devnet)
-    expect(config.expectedGenesisHash).toBeNull()
+    expect(config.expectedGenesisHash).toBe(SOLANA_DEVNET_GENESIS_HASH)
     expect(config.explorerClusterParam).toBe('cluster=devnet')
     expect(config.networkBadgeLabel).toBe('Base + Solana Devnet')
     expect(config.rpcUrls).toEqual(['https://api.devnet.solana.com'])
@@ -26,9 +32,9 @@ describe('SolanaNetworkConfig Architecture (Workstream 2)', () => {
     const txUrl = config.buildExplorerTxUrl('mockSig12345')
     expect(txUrl).toBe('https://explorer.solana.com/tx/mockSig12345?cluster=devnet')
 
-    // assertGenesisHash should be non-throwing for devnet
+    // assertGenesisHash enforces devnet genesis and rejects mismatched clusters
     expect(() => config.assertGenesisHash(SOLANA_DEVNET_GENESIS_HASH)).not.toThrow()
-    expect(() => config.assertGenesisHash('random-hash')).not.toThrow()
+    expect(() => config.assertGenesisHash('random-hash')).toThrow(/Solana cluster genesis mismatch/)
   })
 
   it('resolves Mainnet-Beta configuration with clean explorer URLs and strict genesis expectation', () => {
@@ -40,6 +46,8 @@ describe('SolanaNetworkConfig Architecture (Workstream 2)', () => {
     })
 
     expect(config.network).toBe('mainnet-beta')
+    expect(config.caip2).toBe(SOLANA_CAIP2_MAINNET)
+    expect(config.clusterDomainHex).toBe(ASOL_CLUSTER_DOMAINS['mainnet-beta'])
     expect(config.isMainnet).toBe(true)
     expect(config.walletNetwork).toBe(WalletAdapterNetwork.Mainnet)
     expect(config.expectedGenesisHash).toBe(SOLANA_MAINNET_GENESIS_HASH)
@@ -125,8 +133,12 @@ describe('SolanaNetworkConfig Architecture (Workstream 2)', () => {
     })
 
     expect(config.network).toBe('localnet')
+    expect(config.caip2).toBe(SOLANA_CAIP2_LOCALNET)
+    expect(config.clusterDomainHex).toBeNull()
+    expect(config.expectedGenesisHash).toBeNull()
     expect(config.isMainnet).toBe(false)
     expect(config.rpcUrls).toEqual(['http://127.0.0.1:8899'])
+    expect(() => config.assertGenesisHash('arbitrary-local-genesis')).not.toThrow()
   })
 
   describe('Step 0: Cluster Safety & Failover Genesis Assertions', () => {

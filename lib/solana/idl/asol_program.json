@@ -519,19 +519,12 @@
           "writable": true
         },
         {
-          "name": "instructions"
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         },
         {
           "name": "token_2022_program",
           "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
@@ -1417,6 +1410,19 @@
           }
         },
         {
+          "name": "program_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112, 114, 111, 103, 114, 97, 109, 95, 97, 117, 116, 104, 111, 114, 105, 116, 121
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "admin",
           "signer": true
         }
@@ -1733,8 +1739,45 @@
           "type": "u32"
         },
         {
-          "name": "shares",
+          "name": "amount",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "close_stake_position",
+      "discriminator": [8, 63, 74, 143, 105, 42, 28, 64],
+      "accounts": [
+        {
+          "name": "staker",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stake_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [115, 116, 97, 107, 101]
+              },
+              {
+                "kind": "arg",
+                "path": "star_id"
+              },
+              {
+                "kind": "account",
+                "path": "staker"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "star_id",
+          "type": "u32"
         }
       ]
     },
@@ -1952,6 +1995,22 @@
     {
       "name": "PoolRegistered",
       "discriminator": [77, 114, 165, 230, 33, 230, 135, 215]
+    },
+    {
+      "name": "StarActivated",
+      "discriminator": [242, 179, 139, 209, 85, 255, 232, 202]
+    },
+    {
+      "name": "StarStaked",
+      "discriminator": [196, 97, 37, 231, 187, 111, 123, 3]
+    },
+    {
+      "name": "StarUnstaked",
+      "discriminator": [162, 83, 72, 193, 72, 117, 207, 119]
+    },
+    {
+      "name": "StarYieldClaimed",
+      "discriminator": [214, 128, 70, 132, 225, 201, 232, 250]
     },
     {
       "name": "Swapped",
@@ -2178,6 +2237,11 @@
       "code": 6043,
       "name": "ReserveCeilingExceeded",
       "msg": "Virtual reserve ceiling exceeded"
+    },
+    {
+      "code": 6044,
+      "name": "PositionNotEmpty",
+      "msg": "Stake position must have zero principal and zero accrued cap to close"
     }
   ],
   "types": [
@@ -2671,12 +2735,32 @@
             "type": "i64"
           },
           {
+            "name": "index_snapshot",
+            "type": "u128"
+          },
+          {
             "name": "claim_nonce",
             "type": "u64"
           },
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "StarActivated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "star_id",
+            "type": "u32"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
           }
         ]
       }
@@ -2714,6 +2798,74 @@
       }
     },
     {
+      "name": "StarStaked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "staker",
+            "type": "pubkey"
+          },
+          {
+            "name": "star_id",
+            "type": "u32"
+          },
+          {
+            "name": "principal_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "position_principal",
+            "type": "u64"
+          },
+          {
+            "name": "pool_principal",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "StarUnstaked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "staker",
+            "type": "pubkey"
+          },
+          {
+            "name": "star_id",
+            "type": "u32"
+          },
+          {
+            "name": "principal_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "position_principal",
+            "type": "u64"
+          },
+          {
+            "name": "accrued_cap",
+            "type": "u64"
+          },
+          {
+            "name": "pool_delta",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "StarVaultState",
       "type": {
         "kind": "struct",
@@ -2721,10 +2873,6 @@
           {
             "name": "version",
             "type": "u8"
-          },
-          {
-            "name": "admin",
-            "type": "pubkey"
           },
           {
             "name": "usdc_mint",
@@ -2749,8 +2897,52 @@
             "type": "u64"
           },
           {
+            "name": "yield_index",
+            "type": "u128"
+          },
+          {
+            "name": "index_updated_at",
+            "type": "i64"
+          },
+          {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "StarYieldClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "staker",
+            "type": "pubkey"
+          },
+          {
+            "name": "star_id",
+            "type": "u32"
+          },
+          {
+            "name": "element_id",
+            "type": "u8"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "nonce",
+            "type": "u64"
+          },
+          {
+            "name": "accrued_cap_remaining",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
           }
         ]
       }
