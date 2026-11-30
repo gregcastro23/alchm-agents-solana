@@ -66,8 +66,7 @@ function utf8ToBase64Url(input: string): string {
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i] ?? 0)
   }
-  const base64 =
-    typeof btoa === 'function' ? btoa(binary) : Buffer.from(bytes).toString('base64')
+  const base64 = typeof btoa === 'function' ? btoa(binary) : Buffer.from(bytes).toString('base64')
   return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
 }
 
@@ -115,7 +114,16 @@ export function encodeBirthChartToken(payload: CompactBirthChartTokenPayload): s
   // Only embed placements when birthDate is absent (keeps tokens well under 512 chars)
   if (!compact.d && payload.p) {
     const trimmedPlacements: Record<string, [string, number]> = {}
-    for (const body of ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Ascendant']) {
+    for (const body of [
+      'Sun',
+      'Moon',
+      'Mercury',
+      'Venus',
+      'Mars',
+      'Jupiter',
+      'Saturn',
+      'Ascendant',
+    ]) {
       const entry = payload.p[body]
       if (entry && typeof entry[0] === 'string' && typeof entry[1] === 'number') {
         trimmedPlacements[body] = [entry[0], Math.round(entry[1] * 10) / 10]
@@ -155,10 +163,16 @@ export function decodeBirthChartToken(token: string): CompactBirthChartTokenPayl
     }
     if (parsed.d !== undefined && typeof parsed.d !== 'string') return null
     if (parsed.t !== undefined && typeof parsed.t !== 'string') return null
-    if (parsed.lat !== undefined && (typeof parsed.lat !== 'number' || !Number.isFinite(parsed.lat))) {
+    if (
+      parsed.lat !== undefined &&
+      (typeof parsed.lat !== 'number' || !Number.isFinite(parsed.lat))
+    ) {
       return null
     }
-    if (parsed.lon !== undefined && (typeof parsed.lon !== 'number' || !Number.isFinite(parsed.lon))) {
+    if (
+      parsed.lon !== undefined &&
+      (typeof parsed.lon !== 'number' || !Number.isFinite(parsed.lon))
+    ) {
       return null
     }
     if (parsed.p !== undefined && (typeof parsed.p !== 'object' || parsed.p === null)) {
@@ -195,7 +209,9 @@ export function buildBirthChartSoulMd(input: BirthChartSoulInput): string {
     identityLines.push(`- **Vessel Archetype:** ${archLabel}${ovrPart}`)
   }
   if (input.birthDate) {
-    const birthMeta = [input.birthDate, input.birthTime, input.birthPlace].filter(Boolean).join(' · ')
+    const birthMeta = [input.birthDate, input.birthTime, input.birthPlace]
+      .filter(Boolean)
+      .join(' · ')
     identityLines.push(`- **Birth Anchor:** ${cleanLine(birthMeta, 120)}`)
   }
   if (placementsLine) {
@@ -236,7 +252,7 @@ export function buildBirthChartSoulMd(input: BirthChartSoulInput): string {
     `- Optional meal/grocery pairing: cross-reference \`${CULINARY_MCP_ENDPOINT}\` to align daily meals with today's dominant element.`,
     '',
     '## Boundaries',
-    '- Never invent planetary longitudes or today\'s aspects from memory; always fetch live transits via the connector first.',
+    "- Never invent planetary longitudes or today's aspects from memory; always fetch live transits via the connector first.",
   ].join('\n')
 }
 

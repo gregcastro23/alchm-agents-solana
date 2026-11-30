@@ -494,7 +494,8 @@ export const PA_TOOL_DEFINITIONS: PaToolDefinition[] = [
         },
         birthTime: {
           type: 'string',
-          description: 'Optional 24-hour birth time HH:MM (defaults to noon UTC; marks timeEstimated).',
+          description:
+            'Optional 24-hour birth time HH:MM (defaults to noon UTC; marks timeEstimated).',
         },
         birthPlace: {
           type: 'string',

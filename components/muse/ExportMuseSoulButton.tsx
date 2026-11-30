@@ -137,7 +137,9 @@ export function ExportMuseSoulButton({
           <TabsContent value="prompt" className="space-y-3 mt-3">
             <p className="text-xs text-slate-400">
               Paste into{' '}
-              <span className="text-amber-200 font-medium">Meta Muse or your Muse WhatsApp chat</span>{' '}
+              <span className="text-amber-200 font-medium">
+                Meta Muse or your Muse WhatsApp chat
+              </span>{' '}
               to connect live daily transits and schedule a 7:30 AM briefing.
             </p>
             <pre className="max-h-72 overflow-auto rounded-md border border-white/10 bg-black/50 p-3 text-xs leading-relaxed text-slate-200 whitespace-pre-wrap font-mono">

@@ -63,15 +63,7 @@ interface StoredBirthChart {
 const MAX_CHART_CACHE = 200
 const BIRTH_CHART_CACHE = new Map<string, StoredBirthChart>()
 
-const CORE_BODIES = [
-  'Sun',
-  'Moon',
-  'Mercury',
-  'Venus',
-  'Mars',
-  'Jupiter',
-  'Saturn',
-] as const
+const CORE_BODIES = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'] as const
 
 const VALID_MODES = new Set<ConsultationMode>([
   'daily_briefing',
@@ -159,7 +151,9 @@ function parseBirthTime(raw: string): { hour: number; minute: number } | null {
   return { hour, minute }
 }
 
-function computeDominantElement(placements: Record<string, { sign: string; degree: number }>): string {
+function computeDominantElement(
+  placements: Record<string, { sign: string; degree: number }>
+): string {
   const counts: Record<string, number> = { Fire: 0, Water: 0, Earth: 0, Air: 0 }
   const weights: Record<string, number> = {
     Sun: 3,
@@ -276,7 +270,8 @@ function computeAndStoreChart(
           error: selfHealingError({
             errorCode: 'INVALID_BIRTH_TIME',
             error: `Invalid birthTime '${birthTimeRaw}'. Expected HH:MM (24-hour).`,
-            remediation: 'Provide birthTime as 24-hour HH:MM (e.g. "08:30") or omit it for noon UTC.',
+            remediation:
+              'Provide birthTime as 24-hour HH:MM (e.g. "08:30") or omit it for noon UTC.',
             correlationId,
           }),
         }
@@ -561,13 +556,12 @@ export function handleCreateBirthChartAgent(
     voicePacket: {
       personaDirective: `Speak as ${chart.name}'s Birth Chart Twin (${chart.archetype}, ${chart.dominantElement} dominant, ${chart.bigThree}).`,
       toneRules: chart.toneRules,
-      transitLens:
-        topAspects[0]
-          ? `Today's lead transit is ${topAspects[0].pair} (orb ${topAspects[0].orb}°, ${overlay.surgeState.tier}).`
-          : `Today's sky leans ${overlay.dominantElement} (${overlay.surgeState.tier}).`,
+      transitLens: topAspects[0]
+        ? `Today's lead transit is ${topAspects[0].pair} (orb ${topAspects[0].orb}°, ${overlay.surgeState.tier}).`
+        : `Today's sky leans ${overlay.dominantElement} (${overlay.surgeState.tier}).`,
       avoidRules: [
         'Do not fabricate planetary degrees or transits.',
-        'Skip generic assistant filler; speak directly in this chart\'s voice.',
+        "Skip generic assistant filler; speak directly in this chart's voice.",
       ],
     },
     museQuickSetup: {
