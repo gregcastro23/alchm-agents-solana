@@ -214,7 +214,7 @@ const navigationGroups: NavGroup[] = [
       {
         href: '/desktop',
         label: 'Alchm Desktop Workbench',
-        badge: 'MCP 1.4',
+        badge: 'MCP 1.5',
         description: 'Local high-performance inference and MCP server bridge.',
       },
       {
@@ -319,18 +319,18 @@ export function Navigation() {
             {/* Desktop Nav Pillars */}
             <div className="nav-desktop">
               <NavigationMenu>
-                <NavigationMenuList className="gap-0.5">
+                <NavigationMenuList className="space-x-0 gap-0.5 2xl:gap-1">
                   {navigationGroups.map(group => {
                     const GroupIcon = group.icon
                     return (
                       <NavigationMenuItem key={group.title}>
                         <NavigationMenuTrigger
                           className={cn(
-                            'nav-trigger',
+                            'nav-trigger h-9 px-2 py-1.5 text-xs xl:px-2.5 xl:text-[13px] 2xl:px-3 2xl:text-sm',
                             isGroupActive(group.links) && 'nav-trigger-active'
                           )}
                         >
-                          <GroupIcon className="h-3.5 w-3.5 opacity-80" />
+                          <GroupIcon className="hidden xl:inline-block h-3.5 w-3.5 shrink-0 opacity-80" />
                           <span>{group.title}</span>
                         </NavigationMenuTrigger>
                         <NavigationMenuContent>
@@ -366,7 +366,7 @@ export function Navigation() {
             <Link
               href="/philosophers-stone"
               className={cn(
-                'hidden xl:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap',
+                'hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 2xl:px-3',
                 isLinkActive('/philosophers-stone')
                   ? 'border-amber-400/60 bg-amber-400/15 text-amber-200 shadow-[0_0_15px_rgba(245,158,11,0.2)]'
                   : 'border-amber-500/30 bg-amber-500/10 text-amber-200/90 hover:border-amber-400/50 hover:bg-amber-500/20'
@@ -387,7 +387,9 @@ export function Navigation() {
                   aria-label="ESMS Reserves (EVM / Solana Devnet)"
                 >
                   <Wallet className="h-3.5 w-3.5 text-violet-300 shrink-0" />
-                  <span>Wallet &amp; ESMS</span>
+                  <span>
+                    Wallet<span className="hidden 2xl:inline"> &amp; ESMS</span>
+                  </span>
                   <span
                     className={cn(
                       'h-2 w-2 rounded-full shrink-0',

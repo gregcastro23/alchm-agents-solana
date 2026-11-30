@@ -21,7 +21,12 @@
 import { generateText, generateObject } from 'ai'
 import { z } from 'zod'
 import { gatewayGroq, gatewayGoogle, gatewayOpenAI, isGatewayEnabled } from '@/lib/models/gateway'
-import { GROQ } from '@/lib/models/registry'
+import {
+  GATEWAY_MODELS,
+  GEMINI,
+  GROQ,
+  resolveGroqModelId,
+} from '@/lib/models/registry'
 import { type Planet } from '../planetary-traits'
 import { buildAgentContext } from '../persona/build-agent-context'
 import type { CraftedAgent } from '@/lib/agent-types'
@@ -312,7 +317,7 @@ const groqGenerateMove: GenerateMoveFn = async args => {
   // Try Groq first
   if (isGatewayEnabled || process.env.GROQ_API_KEY) {
     try {
-      const gatewayId = isGatewayEnabled ? `groq/${args.modelId}` : args.modelId
+      const gatewayId = resolveGroqModelId('powerful', args.modelId)
       const { text } = await generateText({
         model: gatewayGroq(gatewayId) as any,
         responseFormat: { type: 'json_object' },
@@ -333,7 +338,7 @@ const groqGenerateMove: GenerateMoveFn = async args => {
   // Fallback 1: Gemini
   if (isGatewayEnabled || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY) {
     try {
-      const modelId = isGatewayEnabled ? 'google/gemini-2.0-flash' : 'gemini-2.0-flash'
+      const modelId = isGatewayEnabled ? GATEWAY_MODELS.GEMINI_25_FLASH : GEMINI.FLASH_20
       const { text } = await generateText({
         model: gatewayGoogle(modelId) as any,
         responseFormat: { type: 'json_object' },

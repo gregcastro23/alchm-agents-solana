@@ -225,6 +225,7 @@ Please weave these recommendations naturally into your response to guide the use
         const envelope = MonicaResponseHandler.formatResponse(fullText, {
           userMessage: userMsg,
           learningStage: conversationStage === 'greeting' ? 'beginner' : 'intermediate',
+          isRectificationFlow: wantsRectification,
         })
         send({
           type: 'envelope',

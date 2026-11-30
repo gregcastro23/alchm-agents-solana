@@ -641,6 +641,17 @@ describe('Conversational Ascendant Rectification E2E', () => {
     })
     const rectRes = await monicaPost(rectReq)
     expect(rectRes.status).toBe(200)
+    const rectJson = await rectRes.json()
+    expect(rectJson.metadata.envelope.educational_guidance.next_learning_step).not.toContain(
+      'absent signs'
+    )
+    expect(rectJson.metadata.envelope.emotional_support.gentle_challenge).toBeUndefined()
+    expect(rectJson.metadata.envelope.interactive_elements.suggested_practices).toEqual(
+      expect.arrayContaining([expect.stringMatching(/birth hour|life milestones/i)])
+    )
+    expect(rectJson.metadata.envelope.interactive_elements.reflection_questions).toEqual(
+      expect.arrayContaining([expect.stringMatching(/9:00 AM|rising sign/i)])
+    )
     const rectCallArgs = mockGenerateText.mock.calls[0][0]
     expect(rectCallArgs.tools).toBeDefined()
     expect(Object.keys(rectCallArgs.tools)).toEqual(
@@ -664,6 +675,10 @@ describe('Conversational Ascendant Rectification E2E', () => {
     })
     const generalRes = await monicaPost(generalReq)
     expect(generalRes.status).toBe(200)
+    const generalJson = await generalRes.json()
+    expect(generalJson.metadata.envelope.educational_guidance.next_learning_step).toContain(
+      'absent signs'
+    )
     const generalCallArgs = mockGenerateText.mock.calls[0][0]
     expect(generalCallArgs.tools).toBeUndefined()
   })

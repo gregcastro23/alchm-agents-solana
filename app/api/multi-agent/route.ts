@@ -152,14 +152,14 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
   let responseText = ''
   let lastError: unknown = null
 
-  // Provider chain: OpenAI (gpt-4o-mini) -> Groq (llama-3.3-70b-versatile) -> Gemini (gemini-2.0-flash)
+  // Provider chain: OpenAI (gpt-4o-mini) -> Groq -> Gemini (via resolveGoogleModel)
   try {
     const model = resolveOpenAIModel('default')
     const { text } = await generateText({
       model,
       system: systemPrompt,
       prompt: question,
-      maxTokens: 300,
+      maxOutputTokens: 300,
     } as any)
     responseText = text
   } catch (openAiError) {
@@ -171,7 +171,7 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
         model: groqModel,
         system: systemPrompt,
         prompt: question,
-        maxTokens: 300,
+        maxOutputTokens: 300,
       } as any)
       responseText = text
     } catch (groqError) {
@@ -183,7 +183,7 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
           model: geminiModel,
           system: systemPrompt,
           prompt: question,
-          maxTokens: 300,
+          maxOutputTokens: 300,
         } as any)
         responseText = text
       } catch (geminiError) {
