@@ -117,8 +117,12 @@ pub mod asol_program {
         staking::stake_star(ctx, star_id, usdc_amount)
     }
 
-    pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, shares: u64) -> Result<()> {
-        staking::unstake_star(ctx, star_id, shares)
+    pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, amount: u64) -> Result<()> {
+        staking::unstake_star(ctx, star_id, amount)
+    }
+
+    pub fn close_stake_position(ctx: Context<CloseStakePosition>, star_id: u32) -> Result<()> {
+        staking::close_stake_position(ctx, star_id)
     }
 
     pub fn claim_star_yield(

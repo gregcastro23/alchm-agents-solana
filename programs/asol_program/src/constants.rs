@@ -19,10 +19,18 @@ pub const MAX_LEDGER_ATOMS: u64 = 999_999_999_999;
 pub const SECONDS_PER_DAY: i64 = 86_400;
 pub const USDC_SCALE: u128 = 1_000_000;
 
-/// Maximum allowable yield rate: 100,000.0000 ESMS atoms per USDC per day.
-/// Derived from 20,000x baseline (5.0000 ESMS/USDC/day) to accommodate extreme
-/// celestial resonance surges while preventing administrative typo overflows.
+/// Maximum allowable yield rate: 1,000,000.0000 ESMS per USDC per day (10^10 atoms).
+/// Derived to accommodate extreme celestial resonance surges while preventing
+/// administrative typo overflows (e.g. 1e13).
 pub const MAX_YIELD_RATE_PER_USDC_DAY: u64 = 1_000_000_0000;
+
+/// Operational default max yield rate: 0.0500 ESMS per USDC per day (500 atoms).
+/// Matches live Arc StarVault cap (5e16 at 18-dp) with ~8.3x headroom over max
+/// off-chain formula yield.
+pub const DEFAULT_STAR_VAULT_MAX_RATE_ATOMS_PER_USDC_DAY: u64 = 500;
+
+/// Fixed-point scaling factor for the global yield index accumulator (10^12).
+pub const ACCUMULATOR_SCALE: u128 = 1_000_000_000_000;
 
 /// Maximum allowable Merkle proof depth (32 nodes covers 2^32 entries).
 pub const MAX_STAR_PROOF_DEPTH: usize = 32;

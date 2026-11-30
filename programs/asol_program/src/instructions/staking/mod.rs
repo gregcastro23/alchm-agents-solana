@@ -1,24 +1,23 @@
 use anchor_lang::prelude::*;
+use anchor_lang::solana_program::keccak::hash as sol_keccak_hash;
 use anchor_spl::{
-    associated_token::AssociatedToken,
     token_2022::{self, MintTo, Token2022},
     token_interface::{Mint, TokenAccount, TokenInterface, TransferChecked},
 };
-use sha3::{Digest, Keccak256};
 
 use super::ed25519::verify_preceding_ed25519_instruction;
 use crate::{
     constants::{
         ESMS_MINT_COUNT, ESMS_MINT_SEED, MAX_LEDGER_ATOMS, MAX_STAR_PROOF_DEPTH,
         MAX_YIELD_RATE_PER_USDC_DAY, PROGRAM_AUTHORITY_SEED, STAKE_POSITION_SEED, STAR_POOL_SEED,
-        STAR_VAULT_SEED, STAR_YIELD_AUTHORIZATION_DOMAIN, STATE_VERSION, USDC_DECIMALS,
+        STAR_VAULT_SEED, STATE_VERSION, USDC_DECIMALS,
     },
     errors::AsolError,
     state::{
-        calculate_accrued_yield_cap, checkpoint_yield, ProgramConfig, StakePosition, StarPool,
-        StarVaultState,
+        checkpoint_yield, current_yield_index, ProgramConfig, StakePosition, StarActivated,
+        StarPool, StarStaked, StarUnstaked, StarVaultState, StarYieldClaimed,
     },
-    vectors::openzeppelin_star_leaf,
+    vectors::{openzeppelin_star_leaf, star_yield_authorization_message},
 };
 
 pub fn validate_vault_usdc_mint<'info>(mint: &AccountInfo<'info>) -> Result<()> {
@@ -66,14 +65,16 @@ pub fn initialize_star_vault(
     );
     validate_vault_usdc_mint(&ctx.accounts.usdc_mint.to_account_info())?;
 
+    let now = Clock::get()?.unix_timestamp;
     ctx.accounts.star_vault_state.set_inner(StarVaultState {
         version: STATE_VERSION,
-        admin: ctx.accounts.admin.key(),
         usdc_mint: ctx.accounts.usdc_mint.key(),
         vault_usdc_ata: ctx.accounts.vault_usdc_ata.key(),
         total_principal: 0,
         star_root,
         max_yield_rate_per_usdc_day,
+        yield_index: 0,
+        index_updated_at: now,
         bump: ctx.bumps.star_vault_state,
     });
     Ok(())
@@ -86,20 +87,27 @@ pub fn set_star_vault_config(
 ) -> Result<()> {
     require_keys_eq!(
         ctx.accounts.admin.key(),
-        ctx.accounts.star_vault_state.admin,
+        ctx.accounts.program_config.admin,
         AsolError::Unauthorized
     );
 
+    let now = Clock::get()?.unix_timestamp;
+    let vault = &mut ctx.accounts.star_vault_state;
+    // Settle the global yield index at the old rate before applying any new rate
+    // so rate updates are strictly forward-only.
+    vault.yield_index = current_yield_index(vault, now);
+    vault.index_updated_at = now.max(vault.index_updated_at);
+
     if let Some(root) = star_root {
         require!(root != [0u8; 32], AsolError::StarRootUnset);
-        ctx.accounts.star_vault_state.star_root = root;
+        vault.star_root = root;
     }
     if let Some(rate) = max_yield_rate_per_usdc_day {
         require!(
             rate <= MAX_YIELD_RATE_PER_USDC_DAY,
             AsolError::RateExceedsCeiling
         );
-        ctx.accounts.star_vault_state.max_yield_rate_per_usdc_day = rate;
+        vault.max_yield_rate_per_usdc_day = rate;
     }
     Ok(())
 }
@@ -124,6 +132,11 @@ pub fn activate_star(ctx: Context<ActivateStar>, star_id: u32, proof: Vec<[u8; 3
         total_principal: 0,
         total_shares: 0,
         bump: ctx.bumps.star_pool,
+    });
+
+    emit!(StarActivated {
+        star_id,
+        timestamp: Clock::get()?.unix_timestamp,
     });
     Ok(())
 }
@@ -150,14 +163,11 @@ pub fn stake_star(ctx: Context<StakeStar>, star_id: u32, usdc_amount: u64) -> Re
         position.principal = 0;
         position.accrued_cap = 0;
         position.last_checkpoint = now;
+        position.index_snapshot = current_yield_index(&ctx.accounts.star_vault_state, now);
         position.claim_nonce = 0;
         position.bump = ctx.bumps.stake_position;
     } else {
-        checkpoint_yield(
-            position,
-            ctx.accounts.star_vault_state.max_yield_rate_per_usdc_day,
-            now,
-        )?;
+        checkpoint_yield(position, &ctx.accounts.star_vault_state, now)?;
     }
 
     // Measure the net balance delta rather than trusting usdc_amount:
@@ -186,17 +196,11 @@ pub fn stake_star(ctx: Context<StakeStar>, star_id: u32, usdc_amount: u64) -> Re
         .ok_or(AsolError::ArithmeticOverflow)?;
     require!(net > 0, AsolError::ZeroAmount);
 
-    let pool = &mut ctx.accounts.star_pool;
-    let shares = if pool.total_shares == 0 || pool.total_principal == 0 {
-        net
-    } else {
-        ((net as u128)
-            .checked_mul(pool.total_shares as u128)
-            .ok_or(AsolError::ArithmeticOverflow)?
-            / (pool.total_principal as u128)) as u64
-    };
-    require!(shares > 0, AsolError::ZeroAmount);
+    // Shares track principal 1:1. The pool distributes no principal yield, so
+    // there is no exchange rate to drift and no rounding to exploit.
+    let shares = net;
 
+    let pool = &mut ctx.accounts.star_pool;
     pool.total_principal = pool
         .total_principal
         .checked_add(net)
@@ -221,11 +225,20 @@ pub fn stake_star(ctx: Context<StakeStar>, star_id: u32, usdc_amount: u64) -> Re
         .checked_add(net)
         .ok_or(AsolError::ArithmeticOverflow)?;
 
+    emit!(StarStaked {
+        staker: ctx.accounts.staker.key(),
+        star_id,
+        principal_usdc: net,
+        position_principal: position.principal,
+        pool_principal: pool.total_principal,
+        timestamp: now,
+    });
+
     Ok(())
 }
 
-pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, shares: u64) -> Result<()> {
-    require!(shares > 0, AsolError::ZeroAmount);
+pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, amount: u64) -> Result<()> {
+    require!(amount > 0, AsolError::ZeroAmount);
     require_keys_eq!(
         ctx.accounts.vault_usdc_ata.key(),
         ctx.accounts.star_vault_state.vault_usdc_ata,
@@ -234,45 +247,22 @@ pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, shares: u64) -> Res
 
     let position = &mut ctx.accounts.stake_position;
     require_eq!(position.star_id, star_id, AsolError::InvalidVault);
-    require!(position.shares >= shares, AsolError::InsufficientShares);
-    let pool = &mut ctx.accounts.star_pool;
-    require!(pool.total_shares > 0, AsolError::InsufficientShares);
+    require!(position.principal >= amount, AsolError::InsufficientShares);
 
     let now = Clock::get()?.unix_timestamp;
-    checkpoint_yield(
-        position,
-        ctx.accounts.star_vault_state.max_yield_rate_per_usdc_day,
-        now,
-    )?;
+    checkpoint_yield(position, &ctx.accounts.star_vault_state, now)?;
 
-    let usdc_amount = ((shares as u128)
-        .checked_mul(pool.total_principal as u128)
-        .ok_or(AsolError::ArithmeticOverflow)?
-        / (pool.total_shares as u128)) as u64;
+    position.principal -= amount;
+    position.shares = position.shares.saturating_sub(amount);
 
-    pool.total_shares = pool
-        .total_shares
-        .checked_sub(shares)
-        .ok_or(AsolError::ArithmeticOverflow)?;
-    pool.total_principal = pool
-        .total_principal
-        .checked_sub(usdc_amount)
-        .ok_or(AsolError::ArithmeticOverflow)?;
-
-    position.shares = position
-        .shares
-        .checked_sub(shares)
-        .ok_or(AsolError::ArithmeticOverflow)?;
-    position.principal = position
-        .principal
-        .checked_sub(usdc_amount)
-        .ok_or(AsolError::ArithmeticOverflow)?;
+    let pool = &mut ctx.accounts.star_pool;
+    let pool_pre = pool.total_principal;
+    pool.total_principal = pool.total_principal.saturating_sub(amount);
+    let pool_delta = pool_pre.saturating_sub(pool.total_principal);
+    pool.total_shares = pool.total_shares.saturating_sub(amount);
 
     let vault = &mut ctx.accounts.star_vault_state;
-    vault.total_principal = vault
-        .total_principal
-        .checked_sub(usdc_amount)
-        .ok_or(AsolError::ArithmeticOverflow)?;
+    vault.total_principal = vault.total_principal.saturating_sub(amount);
 
     let bump = vault.bump;
     let signer_seeds: &[&[&[u8]]] = &[&[STAR_VAULT_SEED, &[bump]]];
@@ -288,10 +278,29 @@ pub fn unstake_star(ctx: Context<UnstakeStar>, star_id: u32, shares: u64) -> Res
             },
             signer_seeds,
         ),
-        usdc_amount,
+        amount,
         USDC_DECIMALS,
     )?;
 
+    emit!(StarUnstaked {
+        staker: ctx.accounts.staker.key(),
+        star_id,
+        principal_usdc: amount,
+        position_principal: position.principal,
+        accrued_cap: position.accrued_cap,
+        pool_delta,
+        timestamp: now,
+    });
+
+    Ok(())
+}
+
+pub fn close_stake_position(ctx: Context<CloseStakePosition>, _star_id: u32) -> Result<()> {
+    let position = &ctx.accounts.stake_position;
+    require!(
+        position.principal == 0 && position.accrued_cap == 0,
+        AsolError::PositionNotEmpty
+    );
     Ok(())
 }
 
@@ -324,16 +333,10 @@ pub fn claim_star_yield(
     require_eq!(position.star_id, star_id, AsolError::InvalidVault);
     require_eq!(position.claim_nonce, nonce, AsolError::InvalidYieldNonce);
 
-    require_keys_eq!(
-        ctx.accounts.instructions.key(),
-        anchor_lang::solana_program::sysvar::instructions::ID,
-        AsolError::InvalidInstructionsSysvar
-    );
-
     let expected_message = star_yield_authorization_message(
-        &crate::ID,
+        &crate::ID.to_bytes(),
         &config.cluster_domain,
-        &ctx.accounts.staker.key(),
+        &ctx.accounts.staker.key().to_bytes(),
         star_id,
         element_id,
         amount,
@@ -347,20 +350,14 @@ pub fn claim_star_yield(
         &expected_message,
     )?;
 
-    let interval_cap = calculate_accrued_yield_cap(
-        position.principal,
-        ctx.accounts.star_vault_state.max_yield_rate_per_usdc_day,
-        now.saturating_sub(position.last_checkpoint),
-    );
-    let total_claimable = position.accrued_cap.saturating_add(interval_cap);
-    require!(amount <= total_claimable, AsolError::YieldExceedsCap);
+    checkpoint_yield(position, &ctx.accounts.star_vault_state, now)?;
+    require!(amount <= position.accrued_cap, AsolError::YieldExceedsCap);
 
     position.claim_nonce = position
         .claim_nonce
         .checked_add(1)
         .ok_or(AsolError::ArithmeticOverflow)?;
-    position.last_checkpoint = now.max(position.last_checkpoint);
-    position.accrued_cap = total_claimable.saturating_sub(amount);
+    position.accrued_cap = position.accrued_cap.saturating_sub(amount);
 
     let config_bump = [config.bump];
     let config_signer = [PROGRAM_AUTHORITY_SEED, config_bump.as_ref()];
@@ -378,48 +375,33 @@ pub fn claim_star_yield(
         amount,
     )?;
 
+    emit!(StarYieldClaimed {
+        staker: ctx.accounts.staker.key(),
+        star_id,
+        element_id,
+        amount,
+        nonce,
+        accrued_cap_remaining: position.accrued_cap,
+        timestamp: now,
+    });
+
     Ok(())
 }
 
 pub fn verify_merkle_proof(proof: &[[u8; 32]], root: [u8; 32], leaf: [u8; 32]) -> bool {
     let mut computed = leaf;
+    let mut pair = [0u8; 64];
     for element in proof {
-        let mut hasher = Keccak256::new();
         if computed <= *element {
-            hasher.update(computed);
-            hasher.update(element);
+            pair[..32].copy_from_slice(&computed);
+            pair[32..].copy_from_slice(element);
         } else {
-            hasher.update(element);
-            hasher.update(computed);
+            pair[..32].copy_from_slice(element);
+            pair[32..].copy_from_slice(&computed);
         }
-        computed = hasher.finalize().into();
+        computed = sol_keccak_hash(&pair).to_bytes();
     }
     computed == root
-}
-
-pub fn star_yield_authorization_message(
-    program_id: &Pubkey,
-    cluster_domain: &[u8; 32],
-    staker: &Pubkey,
-    star_id: u32,
-    element_id: u8,
-    amount: u64,
-    nonce: u64,
-    deadline: i64,
-) -> Vec<u8> {
-    let mut message = Vec::with_capacity(
-        STAR_YIELD_AUTHORIZATION_DOMAIN.len() + 32 + 32 + 32 + 4 + 1 + 8 + 8 + 8,
-    );
-    message.extend_from_slice(STAR_YIELD_AUTHORIZATION_DOMAIN);
-    message.extend_from_slice(program_id.as_ref());
-    message.extend_from_slice(cluster_domain);
-    message.extend_from_slice(staker.as_ref());
-    message.extend_from_slice(&star_id.to_le_bytes());
-    message.push(element_id);
-    message.extend_from_slice(&amount.to_le_bytes());
-    message.extend_from_slice(&nonce.to_le_bytes());
-    message.extend_from_slice(&deadline.to_le_bytes());
-    message
 }
 
 #[derive(Accounts)]
@@ -457,6 +439,11 @@ pub struct SetStarVaultConfig<'info> {
         bump = star_vault_state.bump
     )]
     pub star_vault_state: Account<'info, StarVaultState>,
+    #[account(
+        seeds = [PROGRAM_AUTHORITY_SEED],
+        bump = program_config.bump
+    )]
+    pub program_config: Account<'info, ProgramConfig>,
     pub admin: Signer<'info>,
 }
 
@@ -563,6 +550,21 @@ pub struct UnstakeStar<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(star_id: u32)]
+pub struct CloseStakePosition<'info> {
+    #[account(mut)]
+    pub staker: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [STAKE_POSITION_SEED, &star_id.to_le_bytes(), staker.key().as_ref()],
+        bump = stake_position.bump,
+        has_one = staker,
+        close = staker
+    )]
+    pub stake_position: Account<'info, StakePosition>,
+}
+
+#[derive(Accounts)]
 #[instruction(star_id: u32, element_id: u8)]
 pub struct ClaimStarYield<'info> {
     #[account(
@@ -595,16 +597,17 @@ pub struct ClaimStarYield<'info> {
         token::authority = staker
     )]
     pub staker_element_ata: InterfaceAccount<'info, TokenAccount>,
-    /// CHECK: Instructions sysvar account for Ed25519 signature verification
-    pub instructions: AccountInfo<'info>,
+    /// CHECK: Instructions sysvar account validated by declarative address constraint
+    #[account(address = anchor_lang::solana_program::sysvar::instructions::ID @ AsolError::InvalidInstructionsSysvar)]
+    pub instructions: UncheckedAccount<'info>,
     pub token_2022_program: Program<'info, Token2022>,
-    pub associated_token_program: Program<'info, AssociatedToken>,
-    pub system_program: Program<'info, System>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::STAR_YIELD_AUTHORIZATION_DOMAIN;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn test_openzeppelin_merkle_leaf_and_proof_verification() {
@@ -619,15 +622,15 @@ mod tests {
 
         // Two element tree
         let sibling = openzeppelin_star_leaf(100);
-        let mut hasher = Keccak256::new();
+        let mut pair = [0u8; 64];
         if leaf <= sibling {
-            hasher.update(leaf);
-            hasher.update(sibling);
+            pair[..32].copy_from_slice(&leaf);
+            pair[32..].copy_from_slice(&sibling);
         } else {
-            hasher.update(sibling);
-            hasher.update(leaf);
+            pair[..32].copy_from_slice(&sibling);
+            pair[32..].copy_from_slice(&leaf);
         }
-        let two_root: [u8; 32] = hasher.finalize().into();
+        let two_root = sol_keccak_hash(&pair).to_bytes();
         assert!(verify_merkle_proof(&[sibling], two_root, leaf));
         assert!(verify_merkle_proof(&[leaf], two_root, sibling));
     }
@@ -644,9 +647,9 @@ mod tests {
         let deadline = 1_900_000_000;
 
         let msg = star_yield_authorization_message(
-            &program_id,
+            &program_id.to_bytes(),
             &cluster_domain,
-            &staker,
+            &staker.to_bytes(),
             star_id,
             element_id,
             amount,
@@ -662,6 +665,20 @@ mod tests {
             msg.len(),
             STAR_YIELD_AUTHORIZATION_DOMAIN.len() + 32 + 32 + 32 + 4 + 1 + 8 + 8 + 8
         );
+    }
+
+    #[test]
+    fn test_star_vault_event_discriminators_pinned() {
+        let disc = |name: &str| -> [u8; 8] {
+            let hash = Sha256::digest(format!("event:{name}").as_bytes());
+            let mut out = [0u8; 8];
+            out.copy_from_slice(&hash[..8]);
+            out
+        };
+        assert_eq!(disc("StarActivated"), [242, 179, 139, 209, 85, 255, 232, 202]);
+        assert_eq!(disc("StarStaked"), [196, 97, 37, 231, 187, 111, 123, 3]);
+        assert_eq!(disc("StarUnstaked"), [162, 83, 72, 193, 72, 117, 207, 119]);
+        assert_eq!(disc("StarYieldClaimed"), [214, 128, 70, 132, 225, 201, 232, 250]);
     }
 
     #[test]

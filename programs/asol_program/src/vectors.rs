@@ -1,5 +1,5 @@
+use anchor_lang::solana_program::keccak::hash as sol_keccak_hash;
 use sha2::{Digest, Sha256};
-use sha3::Keccak256;
 use unicode_normalization::UnicodeNormalization;
 
 pub const ESMS_DECIMALS: u8 = 4;
@@ -62,12 +62,13 @@ pub fn epoch_context_hash(canonical_json: &[u8]) -> [u8; 32] {
 pub fn openzeppelin_star_leaf(star_id: u32) -> [u8; 32] {
     let mut abi_word = [0_u8; 32];
     abi_word[28..].copy_from_slice(&star_id.to_be_bytes());
-    let inner = Keccak256::digest(abi_word);
-    Keccak256::digest(inner).into()
+    let inner = sol_keccak_hash(&abi_word).to_bytes();
+    sol_keccak_hash(&inner).to_bytes()
 }
 
 pub const REDEEM_AUTHORIZATION_DOMAIN: &[u8] = b"ASOL_ESMS_REDEEM_V1";
 pub const AMM_VISIBILITY_AUTHORIZATION_DOMAIN: &[u8] = b"ASOL_AMM_VISIBILITY_V1";
+pub use crate::constants::STAR_YIELD_AUTHORIZATION_DOMAIN;
 
 pub fn redeem_authorization_vector(
     program_id: &[u8; 32],
@@ -86,6 +87,31 @@ pub fn redeem_authorization_vector(
     for amount in amounts {
         message.extend_from_slice(&amount.to_le_bytes());
     }
+    message.extend_from_slice(&deadline.to_le_bytes());
+    message
+}
+
+pub fn star_yield_authorization_message(
+    program_id: &[u8; 32],
+    cluster_domain: &[u8; 32],
+    staker: &[u8; 32],
+    star_id: u32,
+    element_id: u8,
+    amount: u64,
+    nonce: u64,
+    deadline: i64,
+) -> Vec<u8> {
+    let mut message = Vec::with_capacity(
+        STAR_YIELD_AUTHORIZATION_DOMAIN.len() + 32 + 32 + 32 + 4 + 1 + 8 + 8 + 8,
+    );
+    message.extend_from_slice(STAR_YIELD_AUTHORIZATION_DOMAIN);
+    message.extend_from_slice(program_id);
+    message.extend_from_slice(cluster_domain);
+    message.extend_from_slice(staker);
+    message.extend_from_slice(&star_id.to_le_bytes());
+    message.push(element_id);
+    message.extend_from_slice(&amount.to_le_bytes());
+    message.extend_from_slice(&nonce.to_le_bytes());
     message.extend_from_slice(&deadline.to_le_bytes());
     message
 }
@@ -153,9 +179,46 @@ mod tests {
 
     #[test]
     fn hashes_openzeppelin_uint32_leaf() {
+        use sha3::{Digest as Sha3Digest, Keccak256};
+
+        let syscall_leaf = openzeppelin_star_leaf(677);
         assert_eq!(
-            hex(&openzeppelin_star_leaf(677)),
+            hex(&syscall_leaf),
             "3faa6d4015e2c725ac8e804470bee904ec1855a333dafaf3fbf6e06fdf3e94a2"
+        );
+
+        let mut abi_word = [0_u8; 32];
+        abi_word[28..].copy_from_slice(&677_u32.to_be_bytes());
+        let inner = Keccak256::digest(abi_word);
+        let software_leaf: [u8; 32] = Keccak256::digest(inner).into();
+        assert_eq!(syscall_leaf, software_leaf);
+    }
+
+    #[test]
+    fn serializes_canonical_star_yield_authorization_vector() {
+        let program_id = [1; 32];
+        let cluster = [2; 32];
+        let staker = [3; 32];
+        let star_id: u32 = 677;
+        let element_id: u8 = 1;
+        let amount: u64 = 500_0000;
+        let nonce: u64 = 0;
+        let deadline: i64 = 1_900_000_000;
+
+        let vector = star_yield_authorization_message(
+            &program_id,
+            &cluster,
+            &staker,
+            star_id,
+            element_id,
+            amount,
+            nonce,
+            deadline,
+        );
+        assert_eq!(vector.len(), 143);
+        assert_eq!(
+            hex(&vector),
+            "41534f4c5f535441525f5949454c445f5631010101010101010101010101010101010101010101010101010101010101010102020202020202020202020202020202020202020202020202020202020202020303030303030303030303030303030303030303030303030303030303030303a502000001404b4c0000000000000000000000000000b33f7100000000"
         );
     }
 

@@ -1074,7 +1074,7 @@ To maintain operational security without sacrificing emergency response agility,
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                         SQUADS V4 GOVERNANCE SPECIFICATION                             │
 ├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Squads Program ID:     SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pcf                    │
+│ Squads Program ID:     SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf                    │
 │ Multisig Quorum:       2-of-3 (Core Launch) ➔ 3-of-5 (Full Ecosystem)                  │
 │ Timelock Delay:        24 Hours on Program Upgrades & Parameter Changes                │
 │ BPF ProgramData PDA:   Derived from BPF Loader Upgradeable & asol_program ID           │

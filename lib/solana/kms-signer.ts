@@ -193,8 +193,12 @@ export class KmsSolanaSigner implements AsolSolanaWallet {
       const signerIndex = transaction.message.staticAccountKeys.findIndex(key =>
         key.equals(this.publicKey)
       )
-      const targetIndex = signerIndex >= 0 ? signerIndex : 0
-      transaction.signatures[targetIndex] = Uint8Array.from(signature)
+      if (signerIndex < 0) {
+        throw new Error(
+          `Signer ${this.publicKey.toBase58()} is not a static account key of this transaction`
+        )
+      }
+      transaction.signatures[signerIndex] = Uint8Array.from(signature)
       return transaction
     }
 
@@ -272,14 +276,26 @@ export function getSolanaServiceSigner(
     })
   }
 
-  // Non-KMS fallback
+  // Non-KMS fallback: refuse local keypairs in production OR whenever targeting mainnet-beta.
+  const configuredNetwork = (
+    process.env.SOLANA_NETWORK ??
+    process.env.NEXT_PUBLIC_SOLANA_NETWORK ??
+    ''
+  )
+    .toLowerCase()
+    .trim()
+  const isMainnet = configuredNetwork === 'mainnet' || configuredNetwork === 'mainnet-beta'
+  const isProd = process.env.NODE_ENV === 'production'
+
   if (
-    process.env.NODE_ENV === 'production' &&
+    (isProd || isMainnet) &&
     !options?.allowLocalInProd &&
     process.env.SOLANA_ALLOW_LOCAL_PAYER_IN_PROD !== 'true'
   ) {
     throw new Error(
-      'Cloud KMS signer (AWS_KMS_KEY_ID or GCP_KMS_KEY_NAME) is required in production environments'
+      isProd
+        ? 'Cloud KMS signer (AWS_KMS_KEY_ID or GCP_KMS_KEY_NAME) is required in production environments'
+        : 'Cloud KMS signer (AWS_KMS_KEY_ID or GCP_KMS_KEY_NAME) is required when targeting mainnet-beta'
     )
   }
 
