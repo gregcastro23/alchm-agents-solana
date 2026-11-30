@@ -39,10 +39,15 @@ import {
   computeAmbientAlchemicalTide,
   computeSkyEsmsWavefunction,
 } from '@/lib/vessel/esms-wavefunction'
+import {
+  handleConsultBirthChartAgent,
+  handleCreateBirthChartAgent,
+} from './birthChartAgent'
 import { resolveCaller, type ResolvedCaller } from './auth'
 import {
   DELEGATED_CULINARY_TOOL_NAMES,
   PA_TOOL_COSTS,
+  PA_TOOL_NAMES,
   isPaToolName,
   type PaToolName,
 } from './catalog'
@@ -944,8 +949,7 @@ export async function invokePaTool(
     return makeSelfHealingError({
       errorCode: 'UNKNOWN_TOOL',
       error: `Unknown Planetary Agents MCP tool: '${name}'.`,
-      remediation:
-        'Call tools/list to inspect the 8 supported Planetary Agents tools (match_historical_mentor, inspect_agent_pvr_telemetry, simulate_agent_dialogue, convene_agent_council, get_caller_allowance, list_planetary_agents, chat_with_planetary_agent, trigger_chart_specific_jing_duel).',
+      remediation: `Call tools/list to inspect the ${PA_TOOL_NAMES.length} supported Planetary Agents tools (${PA_TOOL_NAMES.join(', ')}).`,
       correlationId,
     })
   }
@@ -981,5 +985,9 @@ export async function invokePaTool(
       return handleChatWithPlanetaryAgent(rawArgs, correlationId)
     case 'trigger_chart_specific_jing_duel':
       return handleTriggerChartSpecificJingDuel(rawArgs, correlationId)
+    case 'create_birth_chart_agent':
+      return handleCreateBirthChartAgent(rawArgs, correlationId)
+    case 'consult_birth_chart_agent':
+      return handleConsultBirthChartAgent(rawArgs, correlationId)
   }
 }

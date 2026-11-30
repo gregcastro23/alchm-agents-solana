@@ -24,9 +24,9 @@ export async function GET(req: Request): Promise<Response> {
     id: 'io.github.gregcastro23.planetary-agents',
     name: 'Planetary Agents (Alchm Kitchen)',
     short_description:
-      '72 historical mentor agents, Natal-Sky Bi-Wheel resonance, Pentacle Vessel Ratings (25-99 OVR, Seals, ECR, ESMS diamond), and multi-agent council deliberation.',
+      '72 historical mentor agents, custom Birth Chart Twin voice packets, Natal-Sky Bi-Wheel resonance, Pentacle Vessel Ratings (25-99 OVR), and multi-agent council deliberation.',
     description:
-      'Connect Meta Muse or any MCP client to Planetary Agents (agents.alchm.kitchen). Match natal charts and live celestial transits against 72 crafted historical personas, inspect Pentacle Vessel Ratings (25-99 OVR, 7 Seals, Elemental-Celestial Resonance, ESMS diamond telemetry), and convene multi-agent council deliberations. Culinary recipe execution is strictly separated onto https://alchm.kitchen/api/mcp (@alchm/mcp-server@1.5.0).',
+      'Connect Meta Muse or any MCP client to Planetary Agents (agents.alchm.kitchen). Spin up a custom Birth Chart Twin via create_birth_chart_agent & consult_birth_chart_agent, match natal charts and live celestial transits against 72 crafted historical personas, inspect Pentacle Vessel Ratings (25-99 OVR, 7 Seals, ECR, ESMS diamond), and convene multi-agent council deliberations. Culinary recipe execution is strictly separated onto https://alchm.kitchen/api/mcp (@alchm/mcp-server@1.5.0).',
     version: '1.5.0',
     homepage_url: origin,
     documentation_url: `${origin}/integrations`,
@@ -68,7 +68,7 @@ export async function GET(req: Request): Promise<Response> {
         token_prefix: 'alchm_',
         registration_url: `${origin}/settings/api-keys`,
         instructions:
-          'Read-only tools (list_planetary_agents, match_historical_mentor, inspect_agent_pvr_telemetry, simulate_agent_dialogue, get_caller_allowance), prompts, and resources work immediately with zero authentication on the Free tier. For higher RPM or paid x402 / ESMS tools (convene_agent_council, chat_with_planetary_agent, trigger_chart_specific_jing_duel), pass an Alchm API key via Authorization: Bearer <api_key>.',
+          'Read-only tools (list_planetary_agents, match_historical_mentor, inspect_agent_pvr_telemetry, simulate_agent_dialogue, get_caller_allowance, create_birth_chart_agent, consult_birth_chart_agent), prompts, and resources work immediately with zero authentication on the Free tier. For higher RPM or paid x402 / ESMS tools (convene_agent_council, chat_with_planetary_agent, trigger_chart_specific_jing_duel), pass an Alchm API key via Authorization: Bearer <api_key>.',
       },
     },
     tools: PA_TOOL_DEFINITIONS.map(t => {
