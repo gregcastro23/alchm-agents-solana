@@ -32,7 +32,12 @@ export const RectificationEvidenceItemSchema = z.object({
     .describe('Domain category for life_event cusp routing (MC/DSC/IC/ASC)'),
   date: z.string().optional().describe('ISO date of event (YYYY-MM-DD)'),
   event_date: z.string().optional().describe('ISO date of event (YYYY-MM-DD)'),
-  time: z.string().optional().describe('Recorded birth time (HH:MM) if type is recorded_time'),
+  time: z
+    .string()
+    .optional()
+    .describe(
+      'Clock time ("HH:MM" or 12h "9:15 AM") for recorded_time (preferred for approximate clock times like "around 9:15 AM") or centered time_clue'
+    ),
   reported_minute: z
     .number()
     .min(0)
@@ -42,7 +47,9 @@ export const RectificationEvidenceItemSchema = z.object({
   rodden_rating: z
     .enum(['AA', 'A', 'B', 'C', 'DD'])
     .optional()
-    .describe('Rodden rating reliability'),
+    .describe(
+      'Rodden rating reliability: AA=certificate (±15m), A=reliable memory (±30m), B=family/approximate recollection (±60m, default for "around HH:MM"), C=rough approx (±120m), DD=conflicting'
+    ),
   start_minute: z
     .number()
     .min(0)
@@ -64,7 +71,9 @@ export const RectificationEvidenceItemSchema = z.object({
   window: z
     .enum(['dawn', 'morning', 'afternoon', 'dusk', 'night'])
     .optional()
-    .describe('Solar diurnal window shorthand if start_minute/end_minute omitted'),
+    .describe(
+      'Coarse solar diurnal window shorthand ONLY when no approximate clock time or explicit minute range was given'
+    ),
   moon_sign: z.string().optional().describe('Moon sign if type is moon_sign'),
   expected_sign: z.string().optional().describe('Alias for moon_sign if type is moon_sign'),
   affinity: z

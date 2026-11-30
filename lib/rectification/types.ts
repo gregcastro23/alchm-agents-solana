@@ -131,6 +131,37 @@ const DIURNAL_WINDOW_DEFAULTS: Record<
 }
 
 /**
+ * Parses 24-hour ("09:15", "21:30") or 12-hour ("9:15 AM", "9 AM", "12:30 p.m.",
+ * or phrases like "around 9:15 AM") clock times into minutes since midnight (0..1439).
+ */
+export function parseClockTimeToMinutes(raw: string): number | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  const amPmMatch =
+    /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\b/i.exec(trimmed) ||
+    /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])m?\s*$/i.exec(trimmed)
+  if (amPmMatch) {
+    const rawHour = parseInt(amPmMatch[1], 10)
+    const rawMinute = amPmMatch[2] !== undefined ? parseInt(amPmMatch[2], 10) : 0
+    const meridiem = amPmMatch[3].toLowerCase()
+    if (rawHour < 1 || rawHour > 12 || rawMinute < 0 || rawMinute > 59) return null
+    const hour24 = meridiem === 'a' ? (rawHour === 12 ? 0 : rawHour) : rawHour === 12 ? 12 : rawHour + 12
+    return hour24 * 60 + rawMinute
+  }
+
+  const h24Match = /(?:^|\b)(\d{1,2}):(\d{2})(?:\b|$)/.exec(trimmed)
+  if (h24Match) {
+    const hour24 = parseInt(h24Match[1], 10)
+    const minute = parseInt(h24Match[2], 10)
+    if (hour24 < 0 || hour24 > 23 || minute < 0 || minute > 59) return null
+    return hour24 * 60 + minute
+  }
+
+  return null
+}
+
+/**
  * Normalizes LLM, CLI, and UI evidence shapes into the canonical Python scorer contract
  * (`start_minute`/`end_minute`, `reported_minute`, `moon_sign`, `event_date`, `category`).
  */
@@ -138,7 +169,23 @@ export function normalizeEvidenceItem(raw: RectifyEvidenceItem): RectifyEvidence
   const item: RectifyEvidenceItem = { ...raw }
 
   if (item.type === 'time_clue') {
+    const parsedClock =
+      typeof item.time === 'string' ? parseClockTimeToMinutes(item.time) : null
     if (
+      (item.start_minute === undefined || item.end_minute === undefined) &&
+      parsedClock !== null
+    ) {
+      item.start_minute = Math.max(0, parsedClock - 30)
+      item.end_minute = Math.min(1439, parsedClock + 30)
+      if (item.margin_minutes === undefined) {
+        item.margin_minutes = 25
+      }
+      if (!item.description) {
+        const hh = String(Math.floor(parsedClock / 60)).padStart(2, '0')
+        const mm = String(parsedClock % 60).padStart(2, '0')
+        item.description = `Approximate clock clue around ${hh}:${mm}`
+      }
+    } else if (
       (item.start_minute === undefined || item.end_minute === undefined) &&
       item.window &&
       item.window in DIURNAL_WINDOW_DEFAULTS
@@ -160,11 +207,9 @@ export function normalizeEvidenceItem(raw: RectifyEvidenceItem): RectifyEvidence
 
   if (item.type === 'recorded_time') {
     if (item.reported_minute === undefined && typeof item.time === 'string') {
-      const match = /^(\d{1,2}):(\d{2})$/.exec(item.time.trim())
-      if (match) {
-        const hh = Math.min(23, Math.max(0, parseInt(match[1], 10)))
-        const mm = Math.min(59, Math.max(0, parseInt(match[2], 10)))
-        item.reported_minute = hh * 60 + mm
+      const parsedMinute = parseClockTimeToMinutes(item.time)
+      if (parsedMinute !== null) {
+        item.reported_minute = parsedMinute
       }
     }
     if (!item.description) {
