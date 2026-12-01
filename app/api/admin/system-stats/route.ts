@@ -12,6 +12,10 @@ import { requireAdminRequest } from '@/lib/security/privileged-api-auth'
  * `prisma.user` model and a divergent hardcoded email list).
  */
 
+export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
+
 export async function GET(req: NextRequest) {
   try {
     const admin = await requireAdmin()
@@ -141,52 +145,56 @@ export async function GET(req: NextRequest) {
       loadAverage: process.platform === 'linux' ? require('os').loadavg() : [0, 0, 0],
     }
 
-    return NextResponse.json({
-      success: true,
-      systemStats: {
-        overview: {
-          totalUsers,
-          activeUsers,
-          totalInteractions,
-          recentInteractions,
-          totalAgentEvolutions,
-          recentEvolutions,
-          timeRange: `${timeRange} hours`,
+    return NextResponse.json(
+      {
+        success: true,
+        systemStats: {
+          overview: {
+            totalUsers,
+            activeUsers,
+            totalInteractions,
+            recentInteractions,
+            totalAgentEvolutions,
+            recentEvolutions,
+            timeRange: `${timeRange} hours`,
+          },
+          performance: {
+            systemHealth,
+            slowEndpoints,
+            systemMetrics,
+          },
+          users: {
+            tierDistribution: tierDistribution.map((t: any) => ({
+              tier: t.tier,
+              count: t._count?.tier || 0,
+            })),
+            growthRate:
+              activeUsers > 0 ? `${((activeUsers / totalUsers) * 100).toFixed(1)}%` : '0%',
+          },
+          agents: {
+            popularAgents: popularAgents.map((a: any) => ({
+              agentId: a.agentId,
+              interactionCount: a._count?.agentId || 0,
+            })),
+            evolutionLevels: evolutionLevels.map((l: any) => ({
+              level: l.currentLevel,
+              count: l._count?.currentLevel || 0,
+            })),
+          },
+          errors: {
+            recentErrorLogs: errorLogs.map((error: any) => ({
+              id: error.id,
+              timestamp: error.createdAt,
+              source: error.pageUrl,
+              message: error.monicaResponse?.substring(0, 200),
+            })),
+            errorRate: systemHealth.errorRate,
+          },
+          timestamp: now.toISOString(),
         },
-        performance: {
-          systemHealth,
-          slowEndpoints,
-          systemMetrics,
-        },
-        users: {
-          tierDistribution: tierDistribution.map((t: any) => ({
-            tier: t.tier,
-            count: t._count?.tier || 0,
-          })),
-          growthRate: activeUsers > 0 ? `${((activeUsers / totalUsers) * 100).toFixed(1)}%` : '0%',
-        },
-        agents: {
-          popularAgents: popularAgents.map((a: any) => ({
-            agentId: a.agentId,
-            interactionCount: a._count?.agentId || 0,
-          })),
-          evolutionLevels: evolutionLevels.map((l: any) => ({
-            level: l.currentLevel,
-            count: l._count?.currentLevel || 0,
-          })),
-        },
-        errors: {
-          recentErrorLogs: errorLogs.map((error: any) => ({
-            id: error.id,
-            timestamp: error.createdAt,
-            source: error.pageUrl,
-            message: error.monicaResponse?.substring(0, 200),
-          })),
-          errorRate: systemHealth.errorRate,
-        },
-        timestamp: now.toISOString(),
       },
-    })
+      { headers: NO_STORE }
+    )
   } catch (error) {
     console.error('Admin system stats error:', error)
     return NextResponse.json(
@@ -194,7 +202,7 @@ export async function GET(req: NextRequest) {
         success: false,
         error: 'Failed to get system statistics',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }
@@ -260,22 +268,26 @@ export async function POST(req: NextRequest) {
                   userId: user.email,
                   metadata: { message, adminSent: true },
                 }),
+                signal: AbortSignal.timeout(5_000),
               }
             )
           }
 
-          return NextResponse.json({
-            success: true,
-            message: `System notification sent to ${users.length} users`,
-            audit,
-          })
+          return NextResponse.json(
+            {
+              success: true,
+              message: `System notification sent to ${users.length} users`,
+              audit,
+            },
+            { headers: NO_STORE }
+          )
         } catch (error) {
           return NextResponse.json(
             {
               success: false,
               error: 'Failed to send system notification',
             },
-            { status: 500 }
+            { status: 500, headers: NO_STORE }
           )
         }
       }

@@ -101,7 +101,7 @@ async function postEphemeris(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: options?.signal,
+      signal: options?.signal ?? AbortSignal.timeout(8_000),
     })
   } catch (error) {
     throw new EphemerisUnavailableError(

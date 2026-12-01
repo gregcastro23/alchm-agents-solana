@@ -282,7 +282,7 @@ describe('Admin API pulse/stream/snapshot routes and upgraded Overview UI', () =
     fireEvent.click(screen.getByRole('button', { name: /Open admin command palette/i }))
     expect(dialog?.open).toBe(true)
 
-    const search = screen.getByPlaceholderText(/Filter 20 admin consoles/i)
+    const search = screen.getByPlaceholderText(/Filter \d+ admin consoles/i)
     fireEvent.change(search, { target: { value: 'agent:gregory' } })
     expect(screen.getByText(/Search agent “gregory”/i)).toBeTruthy()
   })

@@ -150,7 +150,7 @@ export function PulseStrip({ pulse }: { pulse: OverviewPulsePayload }) {
         dashboard.mcp.ok && dashboard.jing.ok && dashboard.groupChats.ok
           ? `${dashboard.jing.value.jingAggregates.last24h} jing · ${dashboard.groupChats.value.last24h} councils · ${dashboard.mcp.value.last24h} mcp`
           : (mcpDomain?.detail ?? 'Database required'),
-      href: '/admin/arena',
+      href: '/admin/arenas',
       tone: activityProvenance.state === 'no-source' ? 'critical' : 'nominal',
       provenance: activityProvenance,
     },

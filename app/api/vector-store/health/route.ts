@@ -9,6 +9,21 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
+const VECTOR_HEALTH_TIMEOUT_MS = 8_000
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 export async function GET(req: Request) {
   const access = await requireAdminOrService(req)
@@ -28,13 +43,19 @@ export async function GET(req: Request) {
   const { healthCheck, listCollections, getCollectionCount, getOrCreateCollection } =
     await import('@/lib/llamaindex')
   try {
-    const health = await healthCheck()
-    const collections = await listCollections()
-    const counts = await Promise.all(
-      collections.map(async (name: string) => ({
-        name,
-        count: await getCollectionCount(await getOrCreateCollection(name)),
-      }))
+    const { health, counts } = await withTimeout(
+      (async () => {
+        const health = await healthCheck()
+        const collections = await listCollections()
+        const counts = await Promise.all(
+          collections.map(async (name: string) => ({
+            name,
+            count: await getCollectionCount(await getOrCreateCollection(name)),
+          }))
+        )
+        return { health, counts }
+      })(),
+      VECTOR_HEALTH_TIMEOUT_MS
     )
     return NextResponse.json({ status: 'ok', health, collections: counts }, { headers: NO_STORE })
   } catch (err) {

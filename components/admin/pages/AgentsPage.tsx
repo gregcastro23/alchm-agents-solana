@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { AgentsReportSchema, type AgentsPayload } from '@/lib/admin/page-schemas'
 import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { rateStats, evaluateSeals, earnedSeals, type CoreStats } from '@/lib/agents/rating'
@@ -53,10 +54,20 @@ function StatusCounts({ counts }: { counts: Record<string, number> }) {
   )
 }
 
-export function AgentsView({ data }: { data: AgentsPayload }) {
+export function AgentsView({
+  data,
+  initialQuery = '',
+}: {
+  data: AgentsPayload
+  initialQuery?: string
+}) {
   const [attentionOnly, setAttentionOnly] = useState(false)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialQuery)
   const [faction, setFaction] = useState('')
+
+  useEffect(() => {
+    if (initialQuery) setSearch(initialQuery)
+  }, [initialQuery])
 
   const rows = useMemo(() => {
     const db = data.db.ok ? new Map(data.db.value.rows.map(r => [r.agentId, r])) : null
@@ -485,6 +496,8 @@ export function AgentsView({ data }: { data: AgentsPayload }) {
 }
 
 export function AgentsPage() {
+  const searchParams = useSearchParams()
+  const initialQuery = searchParams?.get('q') ?? ''
   const { loaded, refresh } = useValidatedPoll('/api/admin/agents', AgentsReportSchema, 120_000)
   const data =
     loaded.state === 'ok' ? loaded.data : loaded.state === 'error' ? loaded.stale : undefined
@@ -495,7 +508,7 @@ export function AgentsPage() {
       updated={data ? `Read ${formatAgo(data.generatedAt)}` : undefined}
     >
       <LoadState loaded={loaded} onRetry={refresh} />
-      {data && <AgentsView data={data} />}
+      {data && <AgentsView data={data} initialQuery={initialQuery} />}
     </AdminFrame>
   )
 }

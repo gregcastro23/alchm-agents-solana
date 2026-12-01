@@ -286,8 +286,35 @@ describe('onboarding funnel route', () => {
     signInAs('admin')
   })
 
-  it('measures every step against the signup cohort, not against the previous step', async () => {
-    db.users.count.mockResolvedValue(10)
+  it('measures every step against the signup cohort via SQL aggregation, not against the previous step', async () => {
+    db.$queryRaw.mockResolvedValue([
+      {
+        signups_24h: 2,
+        profile_24h: 1,
+        chart_24h: 1,
+        tokens_24h: 2,
+        chat_24h: 0,
+        wallet_24h: 0,
+        signups_7d: 10,
+        profile_7d: 4,
+        chart_7d: 1,
+        tokens_7d: 9,
+        chat_7d: 0,
+        wallet_7d: 0,
+        signups_30d: 10,
+        profile_30d: 4,
+        chart_30d: 1,
+        tokens_30d: 9,
+        chat_30d: 0,
+        wallet_30d: 0,
+        signups_all: 10,
+        profile_all: 4,
+        chart_all: 1,
+        tokens_all: 9,
+        chat_all: 0,
+        wallet_all: 0,
+      },
+    ] as never)
     db.users.findMany.mockResolvedValue(
       Array.from({ length: 10 }, (_, index) => ({
         id: `u${index}`,
@@ -300,11 +327,10 @@ describe('onboarding funnel route', () => {
         walletAddress: null,
       })) as never
     )
-    db.user_profiles.count.mockResolvedValue(4)
-    db.tokenBalance.count.mockResolvedValue(9)
-    db.user_natal_charts.findMany.mockResolvedValue([{ userId: 'u0' }] as never)
-    db.consciousness_interactions.findMany.mockResolvedValue([] as never)
     db.user_profiles.findMany.mockResolvedValue([] as never)
+    db.user_natal_charts.findMany.mockResolvedValue([{ userId: 'u0' }] as never)
+    db.tokenBalance.findMany.mockResolvedValue([] as never)
+    db.consciousness_interactions.findMany.mockResolvedValue([] as never)
     db.monica_user_settings.count.mockResolvedValue(0)
     db.monica_user_progress.count.mockResolvedValue(0)
     db.monica_user_progress.aggregate.mockResolvedValue({
@@ -324,10 +350,40 @@ describe('onboarding funnel route', () => {
     expect(byId.profile.count).toBe(4)
     expect(byId.tokens.count).toBe(9)
     expect(byId.tokens.pctOfSignups).toBe(90)
+    // Recent signups query is bounded; funnel never calls unbounded users.findMany.
+    expect(db.users.findMany).toHaveBeenCalledTimes(1)
+    expect(db.users.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 40 }))
   })
 
   it('flags a cohort in which nobody was funded', async () => {
-    db.users.count.mockResolvedValue(5)
+    db.$queryRaw.mockResolvedValue([
+      {
+        signups_24h: 5,
+        profile_24h: 5,
+        chart_24h: 0,
+        tokens_24h: 0,
+        chat_24h: 0,
+        wallet_24h: 0,
+        signups_7d: 5,
+        profile_7d: 5,
+        chart_7d: 0,
+        tokens_7d: 0,
+        chat_7d: 0,
+        wallet_7d: 0,
+        signups_30d: 5,
+        profile_30d: 5,
+        chart_30d: 0,
+        tokens_30d: 0,
+        chat_30d: 0,
+        wallet_30d: 0,
+        signups_all: 5,
+        profile_all: 5,
+        chart_all: 0,
+        tokens_all: 0,
+        chat_all: 0,
+        wallet_all: 0,
+      },
+    ] as never)
     db.users.findMany.mockResolvedValue(
       Array.from({ length: 5 }, (_, index) => ({
         id: `u${index}`,
@@ -340,11 +396,10 @@ describe('onboarding funnel route', () => {
         walletAddress: null,
       })) as never
     )
-    db.user_profiles.count.mockResolvedValue(5)
-    db.tokenBalance.count.mockResolvedValue(0)
-    db.user_natal_charts.findMany.mockResolvedValue([] as never)
-    db.consciousness_interactions.findMany.mockResolvedValue([] as never)
     db.user_profiles.findMany.mockResolvedValue([] as never)
+    db.user_natal_charts.findMany.mockResolvedValue([] as never)
+    db.tokenBalance.findMany.mockResolvedValue([] as never)
+    db.consciousness_interactions.findMany.mockResolvedValue([] as never)
     db.monica_user_settings.count.mockResolvedValue(0)
     db.monica_user_progress.count.mockResolvedValue(0)
     db.monica_user_progress.aggregate.mockResolvedValue({

@@ -263,7 +263,7 @@ export function buildOperationsControlPlane(
       detail: dashboard.jing.ok
         ? `${dashboard.jing.value.jingAggregates.total} duels logged`
         : dashboard.jing.reason,
-      href: '/admin/arena',
+      href: '/admin/arenas',
       provenance: fromLiveFlag({
         live: dashboard.jing.ok,
         source: 'jing_duel_logs',
