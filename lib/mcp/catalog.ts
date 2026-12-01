@@ -35,6 +35,8 @@ export const PA_TOOL_NAMES = [
   'list_planetary_agents',
   'chat_with_planetary_agent',
   'trigger_chart_specific_jing_duel',
+  'create_birth_chart_agent',
+  'consult_birth_chart_agent',
 ] as const
 
 export type PaToolName = (typeof PA_TOOL_NAMES)[number]
@@ -71,6 +73,8 @@ export const PA_TOOL_COSTS: Record<PaToolName, EsmsCost | null> = {
   convene_agent_council: { spirit: 2, essence: 2, matter: 1, substance: 1 },
   chat_with_planetary_agent: { spirit: 1, essence: 1, matter: 0, substance: 1 },
   trigger_chart_specific_jing_duel: { spirit: 1, essence: 1, matter: 1, substance: 0 },
+  create_birth_chart_agent: null,
+  consult_birth_chart_agent: null,
 }
 
 export interface ToolAnnotations {
@@ -471,5 +475,161 @@ export const PA_TOOL_DEFINITIONS: PaToolDefinition[] = [
       additionalProperties: true,
     },
     annotations: PAID_OR_MUTATING_ANNOTATIONS,
+  },
+  {
+    name: 'create_birth_chart_agent',
+    title: 'Create Custom Birth Chart Agent (Compact Voice Packet)',
+    description:
+      'Build a stateless custom Birth Chart Twin from birthDate (or direct placements) and return a compact Meta Muse Voice Packet, stateless chartToken (bc1_...), live transits, top historical mentor ally, and optional SOUL.md.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: {
+          type: 'string',
+          description: 'Optional display name for the chart twin (default: "Seeker").',
+        },
+        birthDate: {
+          type: 'string',
+          description: 'Birth date in ISO YYYY-MM-DD format (1800–2050, e.g. "1992-07-14").',
+        },
+        birthTime: {
+          type: 'string',
+          description:
+            'Optional 24-hour birth time HH:MM (defaults to noon UTC; marks timeEstimated).',
+        },
+        birthPlace: {
+          type: 'string',
+          description: 'Optional birth city/place label.',
+        },
+        latitude: {
+          type: 'number',
+          minimum: -90,
+          maximum: 90,
+          description: 'Optional birth latitude for Ascendant calculation.',
+        },
+        longitude: {
+          type: 'number',
+          minimum: -180,
+          maximum: 180,
+          description: 'Optional birth longitude for Ascendant calculation.',
+        },
+        placements: {
+          type: 'object',
+          description:
+            'Optional direct natal placements mapping planet names (Sun, Moon, Mercury, Venus, Mars, Jupiter, Saturn, Ascendant) to { sign, degree } when birthDate is omitted.',
+          additionalProperties: true,
+        },
+        includeSoulMd: {
+          type: 'boolean',
+          description:
+            'Set true to also include a ready-to-save Meta Muse SOUL.md document in the response (default: false for smallest payload).',
+        },
+        _meta: META_SCHEMA,
+      },
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        chartId: { type: 'string' },
+        chartToken: { type: 'string' },
+        name: { type: 'string' },
+        bigThree: { type: 'string' },
+        dominantElement: { type: 'string' },
+        ovr: { type: 'number' },
+        archetype: { type: 'string' },
+        placementsCompact: { type: 'object', additionalProperties: true },
+        liveTransits: { type: 'object', additionalProperties: true },
+        allyMentor: { type: 'object', additionalProperties: true },
+        voicePacket: { type: 'object', additionalProperties: true },
+        museQuickSetup: { type: 'object', additionalProperties: true },
+        soulMd: { type: 'string' },
+      },
+      required: ['ok', 'chartId', 'chartToken', 'bigThree', 'voicePacket'],
+      additionalProperties: true,
+    },
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: 'consult_birth_chart_agent',
+    title: 'Consult Birth Chart Agent (Live Transit Voice Packet)',
+    description:
+      'Consult a custom Birth Chart Twin against live sky transits using a stateless chartToken (or birthDate/placements) and return an ultra-compact Voice Packet so Meta Muse speaks in character at zero extra LLM cost.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question: {
+          type: 'string',
+          description:
+            'Question, daily briefing prompt, or decision for the Birth Chart Twin to address.',
+        },
+        chartToken: {
+          type: 'string',
+          description: 'Stateless bc1_... token returned by create_birth_chart_agent.',
+        },
+        chartId: {
+          type: 'string',
+          description: 'Optional warm-cache chartId (bc_...) if chartToken is not supplied.',
+        },
+        birthDate: {
+          type: 'string',
+          description: 'Fallback birth date YYYY-MM-DD when chartToken is not supplied.',
+        },
+        birthTime: {
+          type: 'string',
+          description: 'Optional 24-hour birth time HH:MM.',
+        },
+        latitude: {
+          type: 'number',
+          minimum: -90,
+          maximum: 90,
+          description: 'Optional birth latitude.',
+        },
+        longitude: {
+          type: 'number',
+          minimum: -180,
+          maximum: 180,
+          description: 'Optional birth longitude.',
+        },
+        placements: {
+          type: 'object',
+          description: 'Optional direct natal placements when chartToken/birthDate are omitted.',
+          additionalProperties: true,
+        },
+        mode: {
+          type: 'string',
+          enum: ['daily_briefing', 'decision', 'timing', 'mentor_council'],
+          description: 'Consultation framing mode (default: "daily_briefing").',
+        },
+        _meta: META_SCHEMA,
+      },
+      required: ['question'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        chartId: { type: 'string' },
+        chartToken: { type: 'string' },
+        name: { type: 'string' },
+        mode: { type: 'string' },
+        bigThree: { type: 'string' },
+        dominantElement: { type: 'string' },
+        ovr: { type: 'number' },
+        liveSky: { type: 'object', additionalProperties: true },
+        allyMentor: { type: 'object', additionalProperties: true },
+        voicePacket: { type: 'object', additionalProperties: true },
+      },
+      required: ['ok', 'chartId', 'chartToken', 'liveSky', 'voicePacket'],
+      additionalProperties: true,
+    },
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    },
   },
 ]

@@ -92,7 +92,7 @@ export function buildPaMcpOpenApiSpec(req: Request): Record<string, unknown> {
       title: 'Planetary Agents (agents.alchm.kitchen) REST Tool Bridge',
       version: PA_MCP_SERVER_VERSION,
       description:
-        'OpenAPI 3.1.0 REST bridge exposing the 8 Planetary Agents MCP tools (72 historical mentors, Natal-Sky Bi-Wheel resonance, Pentacle Vessel Ratings 25–99 OVR, 7 Seals, 11-zone ECR, 4D ESMS diamond, and multi-agent council deliberation). 5 read-only tools are Free (0 ESMS, no API key required); metered/stateful tools (convene_agent_council, chat_with_planetary_agent, trigger_chart_specific_jing_duel) require Authorization: Bearer sk_alchm_... Culinary tools live at https://alchm.kitchen/api/mcp/openapi.json.',
+        'OpenAPI 3.1.0 REST bridge exposing the 10 Planetary Agents MCP tools (72 historical mentors, Custom Birth Chart Agents with compact Meta Muse Voice Packets, Natal-Sky Bi-Wheel resonance, Pentacle Vessel Ratings 25–99 OVR, 7 Seals, 11-zone ECR, 4D ESMS diamond, and multi-agent council deliberation). 7 read-only tools are Free (0 ESMS, no API key required); metered/stateful tools (convene_agent_council, chat_with_planetary_agent, trigger_chart_specific_jing_duel) require Authorization: Bearer sk_alchm_... Culinary tools live at https://alchm.kitchen/api/mcp/openapi.json.',
     },
     servers: [
       {

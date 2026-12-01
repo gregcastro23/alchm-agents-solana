@@ -19,6 +19,13 @@ import {
 } from '@/lib/agents/vessel-appearance-manifest'
 import { VesselProgressionDisplay } from '@/components/vessel/vessel-progression-display'
 import { AgentRatingCard } from '@/components/vessel/agent-rating-card'
+import { ExportMuseSoulButton } from '@/components/muse/ExportMuseSoulButton'
+import { deriveSacredStats } from '@/lib/agents/persona/derive-sacred-stats'
+import { generatePersonalityTraits } from '@/lib/agents/sacred-stats-prompt-generator'
+import {
+  buildHistoricalAgentSoulMd,
+  buildMuseConnectorSetupPrompt,
+} from '@/lib/mcp/museSoulGenerator'
 
 // Rendered per request, never from the static/ISR cache. A forged vessel is a person's private
 // data, and who may see its chart is decided from the session cookie (see
@@ -184,6 +191,52 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
       vesselAppearance.signatureRelic.replace(/_/g, ' '))
     : null
 
+  // Privacy invariant: only derive/serialize natal chart & SOUL.md when !restricted
+  const museExportBundle = !restricted
+    ? (() => {
+        const sunPlanet = (planets as Record<string, { sign?: string; degree?: number }>).Sun
+        const moonPlanet = (planets as Record<string, { sign?: string; degree?: number }>).Moon
+        const sunLabel = sunPlanet?.sign
+          ? `Sun ${sunPlanet.sign}${typeof sunPlanet.degree === 'number' ? ` ${sunPlanet.degree.toFixed(1)}°` : ''}`
+          : 'Sun unknown'
+        const moonLabel = moonPlanet?.sign
+          ? `Moon ${moonPlanet.sign}${typeof moonPlanet.degree === 'number' ? ` ${moonPlanet.degree.toFixed(1)}°` : ''}`
+          : 'Moon unknown'
+        const risingLabel = risingSign ? `Rising ${risingSign}` : 'Rising unknown'
+        const bigThree = `${sunLabel} · ${moonLabel} · ${risingLabel}`
+        const traitList = asList<string>(agent.personality?.traits)
+        let toneRules = traitList?.slice(0, 3) ?? []
+        if (toneRules.length === 0) {
+          try {
+            const derived = generatePersonalityTraits(deriveSacredStats(agent))
+            toneRules = [...derived.primary.slice(0, 2), derived.style]
+          } catch {
+            toneRules = []
+          }
+        }
+        const canonicalSlug = agent.id.replace(/-\d+$/, '')
+        return {
+          soulMd: buildHistoricalAgentSoulMd({
+            id: agent.id,
+            slug: canonicalSlug,
+            name: agent.name,
+            title: agent.title,
+            era: agent.era || agent.historicalEra,
+            dominantElement: element,
+            bigThree,
+            quote: agent.quotes?.[0],
+            toneRules,
+          }),
+          setupPrompt: buildMuseConnectorSetupPrompt({
+            mode: 'historical',
+            name: agent.name,
+            agentSlug: canonicalSlug,
+          }),
+          filename: `SOUL-${canonicalSlug}.md`,
+        }
+      })()
+    : null
+
   return (
     <div className="relative min-h-screen bg-[#10131f] text-[#e0e1f3] font-body-md overflow-x-hidden">
       {/* Client Component for Starfield, Live Clock, and Scrolling Telemetry Logs */}
@@ -347,6 +400,17 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                 </a>
               </Button>
             </div>
+            {museExportBundle && (
+              <ExportMuseSoulButton
+                variant="historical"
+                soulMd={museExportBundle.soulMd}
+                setupPrompt={museExportBundle.setupPrompt}
+                filename={museExportBundle.filename}
+                agentLabel={agent.name}
+                buttonLabel="Export SOUL.md for Meta Muse"
+                buttonClassName="w-full border-amber-400/45 text-amber-100 hover:border-amber-300 font-mono-label text-[10px] uppercase bg-amber-500/15 h-[36px]"
+              />
+            )}
             <div className="flex items-center justify-between gap-2 pt-1 text-[10px] font-mono text-muted-text">
               <a
                 href={`/a2a/${encodeURIComponent(agent.id)}/.well-known/agent-card.json`}
