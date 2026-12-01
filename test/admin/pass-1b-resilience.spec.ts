@@ -189,7 +189,18 @@ describe('Pass 1B resilience & in-process hardening', () => {
       new NextRequest('https://agents.alchm.kitchen/api/admin/stream?once=1')
     )
     expect(reopened.status).toBe(200)
+    expect(reopened.headers.get('cache-control')).toContain('no-store')
     await reopened.text()
+
+    // 3. Rejecting buildOverviewPulse frees the admin stream slot cleanly
+    hoisted.buildOverviewPulseMock.mockRejectedValueOnce(new Error('pulse crashed'))
+    const errStream = await GET(
+      new NextRequest('https://agents.alchm.kitchen/api/admin/stream?once=1')
+    )
+    expect(errStream.status).toBe(200)
+    expect(errStream.headers.get('cache-control')).toContain('no-store')
+    const errText = await errStream.text()
+    expect(errText).toContain('event: stream-error')
   })
 
   it('/api/admin/mcp-status enforces auth, passes AbortSignal, and sets Cache-Control: no-store', async () => {

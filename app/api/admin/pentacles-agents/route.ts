@@ -8,12 +8,18 @@ export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-const BACKEND_URL =
-  process.env.PENTACLES_CONTROLLER_URL ||
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  process.env.BACKEND_URL ||
-  'https://api.agents.alchm.kitchen'
-const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || ''
+function getBackendUrl() {
+  return (
+    process.env.PENTACLES_CONTROLLER_URL ||
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    process.env.BACKEND_URL ||
+    'https://api.agents.alchm.kitchen'
+  )
+}
+
+function getInternalApiSecret() {
+  return process.env.INTERNAL_API_SECRET || ''
+}
 
 const PentaclesActionSchema = z.discriminatedUnion('action', [
   z
@@ -41,7 +47,8 @@ const PentaclesActionSchema = z.discriminatedUnion('action', [
 ])
 
 async function proxy(path: string, init?: RequestInit): Promise<NextResponse> {
-  if (!INTERNAL_API_SECRET) {
+  const internalSecret = getInternalApiSecret()
+  if (!internalSecret) {
     return NextResponse.json(
       { success: false, error: 'INTERNAL_API_SECRET is not configured' },
       { status: 503, headers: NO_STORE }
@@ -49,17 +56,30 @@ async function proxy(path: string, init?: RequestInit): Promise<NextResponse> {
   }
 
   try {
-    const response = await fetch(`${BACKEND_URL.replace(/\/$/, '')}/api/pentacles-agents/${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${INTERNAL_API_SECRET}`,
-        'Content-Type': 'application/json',
-        ...(init?.headers ?? {}),
-      },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    })
+    const response = await fetch(
+      `${getBackendUrl().replace(/\/$/, '')}/api/pentacles-agents/${path}`,
+      {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${internalSecret}`,
+          'Content-Type': 'application/json',
+          ...(init?.headers ?? {}),
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      }
+    )
+    if (response.status === 204 || response.status === 205 || response.status === 304) {
+      return new NextResponse(null, { status: response.status, headers: NO_STORE })
+    }
     const text = await response.text()
+    if (response.status >= 500) {
+      console.error(`[pentacles-agents] Upstream returned ${response.status}:`, text)
+      return NextResponse.json(
+        { success: false, error: 'Upstream Pentacles controller error' },
+        { status: 502, headers: NO_STORE }
+      )
+    }
     let payload: unknown = null
     if (text) {
       try {
@@ -106,6 +126,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { success: false, error: 'Invalid operator action' },
       { status: 400, headers: NO_STORE }
+    )
+  }
+
+  if (!getInternalApiSecret()) {
+    return NextResponse.json(
+      { success: false, error: 'INTERNAL_API_SECRET is not configured' },
+      { status: 503, headers: NO_STORE }
     )
   }
 

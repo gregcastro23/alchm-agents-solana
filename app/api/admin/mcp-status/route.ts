@@ -5,14 +5,19 @@ export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-const AGENTS_BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  process.env.BACKEND_URL ||
-  'https://api.agents.alchm.kitchen'
+function getAgentsBackendUrl() {
+  return (
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    process.env.BACKEND_URL ||
+    'https://api.agents.alchm.kitchen'
+  )
+}
 
 // No fallback: unset means the proxy fails closed instead of authenticating
 // with a secret that lives in git history. Set it in Vercel + Railway env.
-const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || ''
+function getInternalApiSecret() {
+  return process.env.INTERNAL_API_SECRET || ''
+}
 
 export async function GET(_req: NextRequest) {
   try {
@@ -21,20 +26,21 @@ export async function GET(_req: NextRequest) {
       return adminErrorResponse(admin)
     }
 
-    if (!INTERNAL_API_SECRET) {
+    const internalSecret = getInternalApiSecret()
+    if (!internalSecret) {
       return NextResponse.json(
         { success: false, error: 'INTERNAL_API_SECRET is not configured' },
         { status: 503, headers: NO_STORE }
       )
     }
 
-    const backendUrl = `${AGENTS_BACKEND_URL.replace(/\/$/, '')}/api/admin/mcp-status`
+    const backendUrl = `${getAgentsBackendUrl().replace(/\/$/, '')}/api/admin/mcp-status`
 
     const res = await fetch(backendUrl, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
-        'X-Internal-Secret': INTERNAL_API_SECRET,
+        'X-Internal-Secret': internalSecret,
       },
       next: { revalidate: 0 },
       signal: AbortSignal.timeout(10_000),
@@ -49,7 +55,15 @@ export async function GET(_req: NextRequest) {
       )
     }
 
-    const data = await res.json()
+    let data: unknown
+    try {
+      data = await res.json()
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON from backend' },
+        { status: 502, headers: NO_STORE }
+      )
+    }
     return NextResponse.json(data, { headers: NO_STORE })
   } catch (error: any) {
     console.error('Proxy mcp-status error:', error)

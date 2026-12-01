@@ -14,6 +14,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { AdminCommandPalette } from '@/components/admin/AdminCommandPalette'
+import { ConfirmActionDialog } from '@/components/admin/kit/ConfirmActionDialog'
 import { AgentsView } from '@/components/admin/pages/AgentsPage'
 import { RectificationView } from '@/components/admin/pages/RectificationPage'
 import UserAdministrationPanel from '@/components/admin/panels/UserAdministrationPanel'
@@ -307,5 +308,26 @@ describe('Pass 1B UX & confirmation dialogs', () => {
         note: 'Ada verified',
       })
     })
+  })
+
+  it('ConfirmActionDialog disables light-dismiss when busy and links note label to input', () => {
+    const { container } = render(
+      <ConfirmActionDialog
+        open
+        busy
+        title="Confirm action"
+        description="Proceed?"
+        confirmLabel="Confirm"
+        showNoteInput
+        note="Ticket #99"
+        onNoteChange={() => {}}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />
+    )
+    const dialog = container.querySelector('dialog')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.getAttribute('closedby')).toBe('none')
+    expect(screen.getByLabelText(/Audit note/i)).toHaveValue('Ticket #99')
   })
 })

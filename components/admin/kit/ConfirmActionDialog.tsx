@@ -43,6 +43,7 @@ export function ConfirmActionDialog({
   const pointerDownOutsideRef = useRef(false)
   const titleId = useId()
   const descId = useId()
+  const noteId = useId()
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -92,7 +93,7 @@ export function ConfirmActionDialog({
   return (
     <dialog
       ref={dialogRef}
-      closedby="any"
+      closedby={busy ? 'none' : 'any'}
       aria-labelledby={titleId}
       aria-describedby={descId}
       onCancel={e => {
@@ -129,10 +130,11 @@ export function ConfirmActionDialog({
 
         {showNoteInput && (
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+            <label htmlFor={noteId} className="mb-1 block text-[11px] font-medium text-zinc-300">
               Audit note (optional)
             </label>
             <input
+              id={noteId}
               type="text"
               value={note}
               onChange={e => onNoteChange?.(e.target.value)}

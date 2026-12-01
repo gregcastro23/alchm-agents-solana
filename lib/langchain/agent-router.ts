@@ -160,6 +160,11 @@ export class AgentRouter {
         }
       }
 
+      const escapedRectificationInstructions = RECTIFICATION_INTERVIEW_INSTRUCTIONS.replaceAll(
+        '{',
+        '{{'
+      ).replaceAll('}', '}}')
+
       // Create agent prompt
       const prompt = ChatPromptTemplate.fromMessages([
         [
@@ -184,7 +189,7 @@ Available tools:
 - rectify_score: Execute Bayesian Ascendant rectification against dated life events and time clues (accepts \`location\` or coordinates), returning posterior distribution, calculation eligibility (>=70% top sign and <=180m window), and updated EIG next_best_questions
 - rectify_apply: Save the authenticated user’s verified rectified Ascendant and working birth time to their profile/primary natal chart
 
-${RECTIFICATION_INTERVIEW_INSTRUCTIONS}
+${escapedRectificationInstructions}
 
 Be thoughtful, precise, and leverage the tools effectively.`,
         ],

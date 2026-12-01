@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { recordAdminAction } from '@/lib/admin/audit'
-import { performanceCache } from '@/lib/performance-cache'
+import { PerformanceCache, performanceCache } from '@/lib/performance-cache'
 import { requireAdminOrService, toAdminAuditActor } from '@/lib/security/privileged-api-auth'
 
 export const dynamic = 'force-dynamic'
@@ -250,15 +250,16 @@ export async function POST(req: Request) {
       )
     }
 
-    // Run a simple benchmark test
+    // Run a simple benchmark test in an isolated cache instance so the live cache is untouched
     const startTime = Date.now()
+    const benchmarkCache = new PerformanceCache()
 
     // Simulate some cache operations
     const testData = { test: 'benchmark', timestamp: Date.now() }
 
     for (let i = 0; i < 100; i++) {
-      performanceCache.set(`benchmark-${i}`, testData)
-      performanceCache.get(`benchmark-${i}`)
+      benchmarkCache.set(`benchmark-${i}`, testData)
+      benchmarkCache.get(`benchmark-${i}`)
     }
 
     const endTime = Date.now()

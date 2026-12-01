@@ -31,6 +31,7 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     users: {
       findFirst: vi.fn(),
+      findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
       groupBy: vi.fn(async () => []),
     },
@@ -48,7 +49,19 @@ vi.mock('@/lib/db', () => ({
       count: vi.fn(async () => 0),
       groupBy: vi.fn(async () => []),
     },
+    consciousness_interactions: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      groupBy: vi.fn(async () => []),
+    },
+    monica_interactions: {
+      findMany: vi.fn(async () => []),
+    },
+    userSubscription: {
+      groupBy: vi.fn(async () => []),
+    },
     agent_evolution_states: {
+      findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
       groupBy: vi.fn(async () => []),
     },
@@ -71,6 +84,7 @@ vi.mock('@/lib/db', () => ({
     },
     notifications: {
       findMany: vi.fn(async () => []),
+      createMany: vi.fn(async () => ({ count: 0 })),
     },
   },
 }))
@@ -511,5 +525,137 @@ describe('Pass 1A security hardening', () => {
     ).GET(req('/api/notifications'))
     expect(notifications.status).toBe(200)
     expect(notifications.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('hardens /api/admin/pentacles-agents for missing secret, 204 upstream, and 500 upstream sanitization', async () => {
+    asAdminSession()
+    const { POST } = await import('@/app/api/admin/pentacles-agents/route')
+
+    // Missing INTERNAL_API_SECRET fails closed before writing an audit entry
+    vi.stubEnv('INTERNAL_API_SECRET', '')
+    const unconfigured = await POST(
+      req('/api/admin/pentacles-agents', {
+        method: 'POST',
+        headers: { origin: 'https://agents.alchm.kitchen' },
+        body: JSON.stringify({ action: 'control', paused: true }),
+      })
+    )
+    expect(unconfigured.status).toBe(503)
+    expect(unconfigured.headers.get('cache-control')).toBe('no-store')
+    expect(db.admin_audit_log.create).not.toHaveBeenCalled()
+
+    vi.stubEnv('INTERNAL_API_SECRET', 'test-internal-secret')
+
+    // Upstream 204 No Content returns 204 cleanly without throwing
+    globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 })) as never
+    const noContent = await POST(
+      req('/api/admin/pentacles-agents', {
+        method: 'POST',
+        headers: { origin: 'https://agents.alchm.kitchen' },
+        body: JSON.stringify({ action: 'control', paused: true }),
+      })
+    )
+    expect(noContent.status).toBe(204)
+    expect(noContent.headers.get('cache-control')).toBe('no-store')
+
+    // Upstream 500 is sanitized to 502 without leaking upstream internals
+    globalThis.fetch = vi.fn(
+      async () => new Response('Traceback: internal DB password leak', { status: 500 })
+    ) as never
+    const upstreamErr = await POST(
+      req('/api/admin/pentacles-agents', {
+        method: 'POST',
+        headers: { origin: 'https://agents.alchm.kitchen' },
+        body: JSON.stringify({ action: 'control', paused: false }),
+      })
+    )
+    expect(upstreamErr.status).toBe(502)
+    expect(upstreamErr.headers.get('cache-control')).toBe('no-store')
+    expect(await upstreamErr.json()).toEqual({
+      success: false,
+      error: 'Upstream Pentacles controller error',
+    })
+  })
+
+  it('redacts case-insensitive secrets and circular objects in /api/galileo-config?action=recentFailures', async () => {
+    asAdminSession()
+    const circular: Record<string, unknown> = {
+      apiKey: 'sk-secret',
+      Authorization: 'Bearer topsecret',
+      email: 'private@example.com',
+    }
+    circular.self = circular
+
+    hoisted.recentFailedLogsMock.mockReturnValue([
+      {
+        timestamp: new Date('2026-12-01T00:00:00Z'),
+        error: 'upstream error',
+        sessionId: 'secret-session',
+        payload: circular,
+      },
+    ])
+
+    const { GET } = await import('@/app/api/galileo-config/route')
+    const res = await GET(req('/api/galileo-config?action=recentFailures'))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.failures[0].payload).toEqual({
+      apiKey: '[redacted]',
+      Authorization: '[redacted]',
+      email: '[redacted]',
+      self: '[circular]',
+    })
+  })
+
+  it('runs /api/performance benchmark in isolation without polluting performanceCache', async () => {
+    asAdminSession()
+    const { performanceCache } = await import('@/lib/performance-cache')
+    performanceCache.clear()
+    performanceCache.set('existing-key', { ok: true })
+
+    const { POST } = await import('@/app/api/performance/route')
+    const res = await POST(
+      req('/api/performance', {
+        method: 'POST',
+        headers: { origin: 'https://agents.alchm.kitchen' },
+        body: JSON.stringify({ action: 'benchmark' }),
+      })
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(performanceCache.getStats().keys).toEqual(['existing-key'])
+    performanceCache.clear()
+  })
+
+  it('hardens /api/admin/system-stats GET clamping and POST send_system_notification DB persistence', async () => {
+    asAdminSession()
+    const fetchSpy = vi.fn()
+    globalThis.fetch = fetchSpy as never
+
+    const { GET, POST } = await import('@/app/api/admin/system-stats/route')
+    const statsRes = await GET(req('/api/admin/system-stats?timeRange=abc'))
+    expect(statsRes.status).toBe(200)
+    expect(statsRes.headers.get('cache-control')).toBe('no-store')
+    const statsJson = await statsRes.json()
+    expect(statsJson.systemStats.overview.timeRange).toBe('24 hours')
+    expect(statsJson.systemStats.users.growthRate).toBe('0%')
+
+    db.users.findMany.mockResolvedValueOnce([{ id: 'u-1' }, { id: 'u-2' }] as never)
+    const postRes = await POST(
+      req('/api/admin/system-stats', {
+        method: 'POST',
+        headers: { origin: 'https://agents.alchm.kitchen' },
+        body: JSON.stringify({
+          action: 'send_system_notification',
+          data: { message: 'Scheduled maintenance tonight', type: 'system_announcement' },
+        }),
+      })
+    )
+    expect(postRes.status).toBe(200)
+    expect(postRes.headers.get('cache-control')).toBe('no-store')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(db.notifications.createMany).toHaveBeenCalledOnce()
+    const postJson = await postRes.json()
+    expect(postJson.deliveredCount).toBe(2)
   })
 })

@@ -29,28 +29,47 @@ const SENSITIVE_KEYS = new Set([
   'prompt',
   'response',
   'messages',
-  'userMessage',
-  'agentResponse',
-  'sessionId',
+  'usermessage',
+  'agentresponse',
+  'sessionid',
+  'authorization',
+  'api_key',
+  'apikey',
+  'token',
+  'cookie',
+  'password',
+  'email',
 ])
+const MAX_REDACT_DEPTH = 16
 
-function redactLogValue(value: unknown): unknown {
+function redactLogValue(value: unknown, seen: WeakSet<object> = new WeakSet(), depth = 0): unknown {
+  if (depth > MAX_REDACT_DEPTH) {
+    return '[redacted]'
+  }
   if (Array.isArray(value)) {
-    return value.map(redactLogValue)
+    if (seen.has(value)) return '[circular]'
+    seen.add(value)
+    return value.map(item => redactLogValue(item, seen, depth + 1))
   }
   if (value && typeof value === 'object') {
+    if (seen.has(value)) return '[circular]'
+    seen.add(value)
     const out: Record<string, unknown> = {}
     for (const [key, entry] of Object.entries(value)) {
-      if (SENSITIVE_KEYS.has(key)) {
+      const normalizedKey = key.toLowerCase()
+      if (SENSITIVE_KEYS.has(normalizedKey)) {
         out[key] = '[redacted]'
-      } else if ((key === 'input' || key === 'output') && typeof entry === 'string') {
+      } else if (
+        (normalizedKey === 'input' || normalizedKey === 'output') &&
+        typeof entry === 'string'
+      ) {
         try {
-          out[key] = JSON.stringify(redactLogValue(JSON.parse(entry)))
+          out[key] = JSON.stringify(redactLogValue(JSON.parse(entry), seen, depth + 1))
         } catch {
           out[key] = '[redacted]'
         }
       } else {
-        out[key] = redactLogValue(entry)
+        out[key] = redactLogValue(entry, seen, depth + 1)
       }
     }
     return out
@@ -144,10 +163,10 @@ async function testTarotAgentLogging(): Promise<{
       },
     }
   } catch (error) {
+    console.error('Error testing tarot agent logging:', error)
     return {
       success: false,
       message: 'Failed to test tarot agent logging',
-      details: error instanceof Error ? error.message : String(error),
     }
   }
 }
@@ -286,10 +305,20 @@ export async function POST(req: Request) {
   }
 
   try {
-    const auditAction =
-      parsed.data.action === 'clearFailures'
-        ? 'galileo.failures.clear'
-        : `galileo.test.${parsed.data.testType}`
+    const isClearAction = parsed.data.action === 'clearFailures'
+    if (!isClearAction && (!isQuantitiesTrackingConfigured() || !isAgentLoggingConfigured())) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Galileo is not properly configured. Please check your environment variables.',
+        },
+        { status: 400, headers: NO_STORE }
+      )
+    }
+
+    const auditAction = isClearAction
+      ? 'galileo.failures.clear'
+      : `galileo.test.${parsed.data.testType}`
     const audit = await recordAdminAction(access.admin, {
       action: auditAction,
       targetType: 'galileo_logger',
@@ -302,7 +331,7 @@ export async function POST(req: Request) {
       )
     }
 
-    if (parsed.data.action === 'clearFailures') {
+    if (isClearAction) {
       clearFailedLogs()
       return NextResponse.json(
         {
@@ -314,16 +343,6 @@ export async function POST(req: Request) {
     }
 
     const { testData, testType } = parsed.data
-
-    if (!isQuantitiesTrackingConfigured() || !isAgentLoggingConfigured()) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Galileo is not properly configured. Please check your environment variables.',
-        },
-        { status: 400, headers: NO_STORE }
-      )
-    }
 
     if (testType === 'agent') {
       // Test agent conversation logging

@@ -8,11 +8,26 @@ export const maxDuration = 60
 const TICK_INTERVAL_MS = 15_000
 const KEEPALIVE_INTERVAL_MS = 15_000
 const MAX_STREAM_LIFETIME_MS = 50_000
+const PULSE_TIMEOUT_MS = 20_000
 const MAX_STREAMS_PER_ADMIN = 5
 
 const activeStreamsByAdmin = new Map<string, number>()
 
 const encoder = new TextEncoder()
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 function sseFrame(event: string, data: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -99,7 +114,7 @@ export async function GET(req: NextRequest) {
         if (closed || inFlight) return
         inFlight = true
         try {
-          const pulse = await buildOverviewPulse()
+          const pulse = await withTimeout(buildOverviewPulse(), PULSE_TIMEOUT_MS)
           safeEnqueue(sseFrame('pulse', pulse))
         } catch (err) {
           console.error('[admin/stream] Failed to build overview pulse:', err)
@@ -112,6 +127,12 @@ export async function GET(req: NextRequest) {
           inFlight = false
         }
       }
+
+      rotateTimer = setTimeout(() => {
+        safeEnqueue(sseFrame('reconnect', { reason: 'maxDuration' }))
+        cleanup()
+        safeClose()
+      }, MAX_STREAM_LIFETIME_MS)
 
       safeEnqueue(encoder.encode('retry: 5000\n\n'))
       await emitPulse()
@@ -135,12 +156,6 @@ export async function GET(req: NextRequest) {
       keepaliveTimer = setInterval(() => {
         safeEnqueue(encoder.encode(': keepalive\n\n'))
       }, KEEPALIVE_INTERVAL_MS)
-
-      rotateTimer = setTimeout(() => {
-        safeEnqueue(sseFrame('reconnect', { reason: 'maxDuration' }))
-        cleanup()
-        safeClose()
-      }, MAX_STREAM_LIFETIME_MS)
     },
     cancel() {
       cleanup()
@@ -150,7 +165,7 @@ export async function GET(req: NextRequest) {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
+      'Cache-Control': 'no-store, no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     },

@@ -76,6 +76,7 @@ const SUBSYSTEMS: readonly SubsystemEntry[] = [
 ] as const
 
 const SUBSYSTEM_TIMEOUT_MS = 15_000
+const DB_PROBE_TIMEOUT_MS = 5_000
 const SUBSYSTEM_CONCURRENCY = 4
 const ALERTS_CACHE_TTL_MS = 15_000
 
@@ -106,7 +107,7 @@ async function collectAlertsDigest() {
   }
   const dbStart = Date.now()
   try {
-    await prisma.$queryRaw`SELECT 1`
+    await withTimeout(prisma.$queryRaw`SELECT 1`, DB_PROBE_TIMEOUT_MS)
     database = { ok: true, latencyMs: Date.now() - dbStart, error: null }
   } catch (error) {
     const classified = classifyDbError(error)
@@ -246,11 +247,14 @@ async function collectAlertsDigest() {
   if (database.ok) {
     try {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000)
-      const [mcpFailures, mcpTotal, lastConversation] = await Promise.all([
-        prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h }, success: false } }),
-        prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h } } }),
-        prisma.agentConversation.aggregate({ _max: { createdAt: true } }),
-      ])
+      const [mcpFailures, mcpTotal, lastConversation] = await withTimeout(
+        Promise.all([
+          prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h }, success: false } }),
+          prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h } } }),
+          prisma.agentConversation.aggregate({ _max: { createdAt: true } }),
+        ]),
+        DB_PROBE_TIMEOUT_MS
+      )
       recentFailures = {
         mcpFailures24h: mcpFailures,
         mcpTotal24h: mcpTotal,

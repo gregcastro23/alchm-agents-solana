@@ -28,12 +28,23 @@ export async function GET(req: NextRequest) {
   const rawStep = Number(sp.get('stepMinutes') ?? '5')
   const stepMinutes = Number.isFinite(rawStep) ? Math.max(1, Math.min(10, Math.round(rawStep))) : 5
 
-  const report = await buildRectificationReport({
-    scoreAll,
-    scoreAgentId,
-    stepMinutes,
-  })
-  return NextResponse.json(report, { headers: NO_STORE })
+  try {
+    const report = await buildRectificationReport({
+      scoreAll,
+      scoreAgentId,
+      stepMinutes,
+    })
+    return NextResponse.json(report, { headers: NO_STORE })
+  } catch (err) {
+    console.error('[admin/rectify] Failed to load rectification report:', err)
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Failed to load rectification report',
+      },
+      { status: 500, headers: NO_STORE }
+    )
+  }
 }
 
 export async function POST(req: NextRequest) {
