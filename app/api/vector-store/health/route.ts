@@ -3,10 +3,17 @@
  * When RAG is disabled, returns 503 without loading any vector-store modules.
  */
 import { NextResponse } from 'next/server'
+import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
 
-export async function GET() {
+const NO_STORE = { 'Cache-Control': 'no-store' }
+
+export async function GET(req: Request) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
   if (process.env.USE_RAG_GENERATION !== 'true') {
     return NextResponse.json(
       {
@@ -14,7 +21,7 @@ export async function GET() {
         message:
           'RAG features are disabled. Set USE_RAG_GENERATION=true and run `yarn install --include=optional` to enable.',
       },
-      { status: 503 }
+      { status: 503, headers: NO_STORE }
     )
   }
   // Dynamic import — chromadb/llamaindex stay out of the cold-start graph
@@ -29,8 +36,12 @@ export async function GET() {
         count: await getCollectionCount(await getOrCreateCollection(name)),
       }))
     )
-    return NextResponse.json({ status: 'ok', health, collections: counts })
-  } catch (err: any) {
-    return NextResponse.json({ status: 'error', error: err?.message }, { status: 500 })
+    return NextResponse.json({ status: 'ok', health, collections: counts }, { headers: NO_STORE })
+  } catch (err) {
+    console.error('[Vector Store Health] Error:', err)
+    return NextResponse.json(
+      { status: 'error', error: 'Vector store health check failed' },
+      { status: 500, headers: NO_STORE }
+    )
   }
 }

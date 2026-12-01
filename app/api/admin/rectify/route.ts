@@ -5,9 +5,12 @@ import {
   buildRectificationReport,
   executeRectificationAction,
   RectifyMutationSchema,
+  SAFE_RECTIFY_AGENT_ID,
 } from '@/lib/admin/rectification'
 
 export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
 
 export async function GET(req: NextRequest) {
   const admin = await requireAdmin()
@@ -16,6 +19,12 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams
   const scoreAll = sp.get('score') === 'all'
   const scoreAgentId = sp.get('agentId')
+  if (scoreAgentId !== null && scoreAgentId !== '' && !SAFE_RECTIFY_AGENT_ID.test(scoreAgentId)) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid agentId format' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
   const rawStep = Number(sp.get('stepMinutes') ?? '5')
   const stepMinutes = Number.isFinite(rawStep) ? Math.max(1, Math.min(10, Math.round(rawStep))) : 5
 
@@ -24,7 +33,7 @@ export async function GET(req: NextRequest) {
     scoreAgentId,
     stepMinutes,
   })
-  return NextResponse.json(report)
+  return NextResponse.json(report, { headers: NO_STORE })
 }
 
 export async function POST(req: NextRequest) {
@@ -35,7 +44,10 @@ export async function POST(req: NextRequest) {
   try {
     rawBody = await req.json()
   } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400, headers: NO_STORE }
+    )
   }
 
   const parsed = RectifyMutationSchema.safeParse(rawBody)
@@ -46,20 +58,21 @@ export async function POST(req: NextRequest) {
         success: false,
         error: `Validation failed (${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'invalid input'})`,
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE }
     )
   }
 
   try {
     const result = await executeRectificationAction(parsed.data, access.admin)
-    return NextResponse.json(result.body, { status: result.status })
+    return NextResponse.json(result.body, { status: result.status, headers: NO_STORE })
   } catch (err) {
+    console.error('[admin/rectify] Rectification action failed:', err)
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: 'Rectification action failed',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

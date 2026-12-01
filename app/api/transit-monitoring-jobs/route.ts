@@ -64,13 +64,16 @@ export async function GET(request: NextRequest) {
       intervalMinutes: globalScheduler ? (globalScheduler as any).intervalMinutes : 60,
     }
 
-    return NextResponse.json({
-      success: true,
-      scheduler: schedulerStatus,
-      activeJobs,
-      history,
-      statistics: stats,
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        scheduler: schedulerStatus,
+        activeJobs,
+        history,
+        statistics: stats,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('Error fetching transit monitoring jobs:', error)
     return NextResponse.json(
@@ -78,7 +81,7 @@ export async function GET(request: NextRequest) {
         error: 'Failed to fetch transit monitoring jobs',
         details: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
 }

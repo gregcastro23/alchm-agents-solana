@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
           success: false,
           error: 'Authentication required',
         },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       )
     }
 
@@ -145,12 +145,15 @@ export async function GET(req: NextRequest) {
       data: notification.data,
     }))
 
-    return NextResponse.json({
-      success: true,
-      notifications: formattedNotifications,
-      totalCount: notifications.length,
-      unreadCount: notifications.filter(notification => !notification.read).length,
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        notifications: formattedNotifications,
+        totalCount: notifications.length,
+        unreadCount: notifications.filter(notification => !notification.read).length,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('Get notifications error:', error)
     return NextResponse.json(
@@ -158,7 +161,7 @@ export async function GET(req: NextRequest) {
         success: false,
         error: 'Failed to get notifications',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
 }

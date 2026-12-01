@@ -23,15 +23,18 @@ export async function GET(request: NextRequest) {
   try {
     const stats = ragCache.getStats()
 
-    return NextResponse.json({
-      success: true,
-      stats: {
-        ...stats,
-        // Add computed metrics
-        avgHitsPerEntry: stats.cacheSize > 0 ? stats.totalHits / stats.cacheSize : 0,
-        memoryUsageEstimate: `~${Math.round(stats.cacheSize * 2)}KB`, // Rough estimate
+    return NextResponse.json(
+      {
+        success: true,
+        stats: {
+          ...stats,
+          // Add computed metrics
+          avgHitsPerEntry: stats.cacheSize > 0 ? stats.totalHits / stats.cacheSize : 0,
+          memoryUsageEstimate: `~${Math.round(stats.cacheSize * 2)}KB`, // Rough estimate
+        },
       },
-    })
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('[RAG Cache API] Failed to get stats:', error)
     return NextResponse.json(
@@ -39,7 +42,7 @@ export async function GET(request: NextRequest) {
         success: false,
         error: error instanceof Error ? error.message : 'Failed to get cache stats',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
 }

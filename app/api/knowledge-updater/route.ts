@@ -152,15 +152,21 @@ export async function GET(req: NextRequest) {
   if (!access.ok) return access.response
 
   const ragDisabled = checkRagEnabled()
-  if (ragDisabled) return ragDisabled
+  if (ragDisabled) {
+    ragDisabled.headers.set('Cache-Control', 'no-store')
+    return ragDisabled
+  }
 
-  return withApiErrorHandling(
+  const response = await withApiErrorHandling(
     async () => {
       const { searchParams } = new URL(req.url)
       const agentId = searchParams.get('agentId')
 
       if (!agentId) {
-        return NextResponse.json({ success: false, error: 'agentId is required' }, { status: 400 })
+        return NextResponse.json(
+          { success: false, error: 'agentId is required' },
+          { status: 400, headers: { 'Cache-Control': 'no-store' } }
+        )
       }
 
       const limit = parseInt(searchParams.get('limit') || '10', 10)
@@ -174,11 +180,14 @@ export async function GET(req: NextRequest) {
       })
 
       const updates = await getRecentKnowledgeUpdates(agentId, limit)
-      return {
-        success: true,
-        agentId,
-        updates,
-      }
+      return NextResponse.json(
+        {
+          success: true,
+          agentId,
+          updates,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
     },
     {
       system: 'langchain',
@@ -186,4 +195,6 @@ export async function GET(req: NextRequest) {
       severity: 'low',
     }
   )
+  response.headers.set('Cache-Control', 'no-store')
+  return response
 }

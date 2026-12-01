@@ -160,10 +160,17 @@ export const RectifyEvidenceInputSchema = z.object({
   moon_sign: z.string().trim().max(20).optional(),
 })
 
+export const SAFE_RECTIFY_AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,119}$/i
+
 export const RectifyMutationSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('score'),
-    agentId: z.string().trim().min(1).max(120),
+    agentId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(SAFE_RECTIFY_AGENT_ID, 'Invalid agentId format'),
     evidence: z.array(RectifyEvidenceInputSchema).max(40).optional(),
     stepMinutes: z.number().int().min(1).max(10).optional(),
   }),
@@ -176,14 +183,24 @@ export const RectifyMutationSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('approve'),
-    agentId: z.string().trim().min(1).max(120),
+    agentId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(SAFE_RECTIFY_AGENT_ID, 'Invalid agentId format'),
     evidence: z.array(RectifyEvidenceInputSchema).max(40).optional(),
     stepMinutes: z.number().int().min(1).max(10).optional(),
     note: z.string().trim().max(500).optional(),
   }),
   z.object({
     action: z.literal('reject'),
-    agentId: z.string().trim().min(1).max(120),
+    agentId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(SAFE_RECTIFY_AGENT_ID, 'Invalid agentId format'),
     note: z.string().trim().max(500).optional(),
   }),
 ])
@@ -290,10 +307,11 @@ function defaultDeps(): RectificationDeps {
       } catch {
         // Fall back to direct Python Swiss Ephemeris execution when FastAPI is offline.
       }
-      const cliArgs = ['score', agentId, '--step', String(stepMinutes)]
+      const cliArgs = ['score', '--step', String(stepMinutes)]
       if (evidence && evidence.length > 0) {
         cliArgs.push('--evidence-json', JSON.stringify(evidence))
       }
+      cliArgs.push('--', agentId)
       const cli = (await runPythonDossierCli(cliArgs)) as RectificationProposalItem
       if (!cli || !cli.agentId) {
         throw new Error(`Could not score dossier for ${agentId}`)
