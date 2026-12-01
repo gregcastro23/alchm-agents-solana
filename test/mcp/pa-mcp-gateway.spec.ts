@@ -128,7 +128,7 @@ describe('Planetary Agents MCP Gateway (/api/mcp) & Shared serverFactory v1.5.0'
   })
 
   describe('2. Full MCP Triad + RFC 6570 Resource Templates + Autocomplete', () => {
-    it('exposes all 8 Planetary Agent tools with honest readOnlyHint annotations', async () => {
+    it('exposes all 10 Planetary Agent tools with honest readOnlyHint annotations', async () => {
       const res = await postMcp(
         createJsonRpcPost({
           jsonrpc: '2.0',
@@ -139,7 +139,7 @@ describe('Planetary Agents MCP Gateway (/api/mcp) & Shared serverFactory v1.5.0'
       )
       expect(res.status).toBe(200)
       const { result } = await res.json()
-      expect(result.tools).toHaveLength(8)
+      expect(result.tools).toHaveLength(10)
 
       const byName = Object.fromEntries(
         result.tools.map((t: { name: string; annotations: Record<string, boolean> }) => [
@@ -154,6 +154,8 @@ describe('Planetary Agents MCP Gateway (/api/mcp) & Shared serverFactory v1.5.0'
       expect(byName.simulate_agent_dialogue.readOnlyHint).toBe(true)
       expect(byName.get_caller_allowance.readOnlyHint).toBe(true)
       expect(byName.list_planetary_agents.readOnlyHint).toBe(true)
+      expect(byName.create_birth_chart_agent.readOnlyHint).toBe(true)
+      expect(byName.consult_birth_chart_agent.readOnlyHint).toBe(true)
 
       // Paid / ESMS-metered or state-mutating tools
       expect(byName.convene_agent_council.readOnlyHint).toBe(false)
@@ -505,7 +507,7 @@ describe('Planetary Agents MCP Gateway (/api/mcp) & Shared serverFactory v1.5.0'
       expect(manifest.id).toBe('io.github.gregcastro23.planetary-agents')
       expect(manifest.mcp.endpoint).toBe('https://agents.alchm.kitchen/api/mcp')
       expect(manifest.sibling_connectors[0].endpoint).toBe('https://alchm.kitchen/api/mcp')
-      expect(manifest.tools).toHaveLength(8)
+      expect(manifest.tools).toHaveLength(10)
 
       const badOptions = await optionsMuseConnector(
         new Request('https://agents.alchm.kitchen/.well-known/muse/connector.json', {

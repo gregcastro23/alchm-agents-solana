@@ -256,6 +256,26 @@ describe('POST /api/agents/oracle: provider chain', () => {
     expect(json).toMatchObject({ provider: 'groq', model: 'meta/llama-3.3-70b' })
   })
 
+  it('walks Gateway Groq -> Gemini 2.5 -> OpenAI GPT-4o-mini with live catalog ids', async () => {
+    mocks.gatewayEnabled = true
+    mocks.generateText
+      .mockRejectedValueOnce(new Error('groq down'))
+      .mockRejectedValueOnce(new Error('gemini down'))
+      .mockResolvedValueOnce({ text: 'Gateway OpenAI answered.' })
+
+    const res = await POST(post({ question: 'Q?' }))
+    const json = await res.json()
+
+    expect(mocks.groq).toHaveBeenCalledWith('meta/llama-3.3-70b')
+    expect(mocks.google).toHaveBeenCalledWith('google/gemini-2.5-flash')
+    expect(mocks.openai).toHaveBeenCalledWith('openai/gpt-4o-mini')
+    expect(json).toMatchObject({
+      answer: 'Gateway OpenAI answered.',
+      provider: 'openai',
+      model: 'openai/gpt-4o-mini',
+    })
+  })
+
   it('walks Groq, then Gemini, then OpenAI, skipping links without credentials', async () => {
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'test-google-key')
     vi.stubEnv('OPENAI_API_KEY', 'test-openai-key')

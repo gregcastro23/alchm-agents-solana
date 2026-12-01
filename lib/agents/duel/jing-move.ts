@@ -14,7 +14,7 @@
 
 import { generateText } from 'ai'
 import { gatewayGroq, gatewayGoogle, gatewayOpenAI, isGatewayEnabled } from '@/lib/models/gateway'
-import { GROQ } from '@/lib/models/registry'
+import { GATEWAY_MODELS, GEMINI, GROQ } from '@/lib/models/registry'
 import { buildAgentContext } from '../persona/build-agent-context'
 import {
   MOVE_ELEMENT,
@@ -78,7 +78,7 @@ Stay fully in character. Never mention Scrabble, dictionaries, or that you are a
   // Try Groq
   if (isGatewayEnabled || process.env.GROQ_API_KEY) {
     try {
-      const model = isGatewayEnabled ? `groq/${GROQ.LLAMA_70B}` : GROQ.LLAMA_70B
+      const model = isGatewayEnabled ? GATEWAY_MODELS.LLAMA_70B : GROQ.LLAMA_70B
       const { text } = await generateText({
         model: gatewayGroq(model) as any,
         system: ctx.personaBlock,
@@ -95,7 +95,7 @@ Stay fully in character. Never mention Scrabble, dictionaries, or that you are a
   // Fallback 1: Gemini
   if (isGatewayEnabled || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY) {
     try {
-      const model = isGatewayEnabled ? 'google/gemini-2.0-flash' : 'gemini-2.0-flash'
+      const model = isGatewayEnabled ? GATEWAY_MODELS.GEMINI_25_FLASH : GEMINI.FLASH_20
       const { text } = await generateText({
         model: gatewayGoogle(model) as any,
         system: ctx.personaBlock,

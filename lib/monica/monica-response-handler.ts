@@ -33,6 +33,7 @@ export interface MonicaResponseContext {
   }>
   emotionalState?: 'stressed' | 'confused' | 'excited' | 'neutral'
   learningStage?: 'beginner' | 'intermediate' | 'advanced'
+  isRectificationFlow?: boolean
 }
 
 export interface MonicaResponse {
@@ -272,7 +273,9 @@ export class MonicaResponseHandler {
       validation: this.generateValidation(emotionalState, primaryNeed),
       encouragement: this.generateEncouragement(context),
       gentle_challenge:
-        emotionalState === 'neutral' ? this.generateGentleChallenge(context) : undefined,
+        !context.isRectificationFlow && emotionalState === 'neutral'
+          ? this.generateGentleChallenge(context)
+          : undefined,
     }
 
     // Generate interactive elements
@@ -362,6 +365,10 @@ export class MonicaResponseHandler {
   }
 
   private static generatePracticalApplication(context: MonicaResponseContext): string {
+    if (context.isRectificationFlow) {
+      return 'Each approximate time clue or dated life milestone narrows your 80% credible birth-time window.'
+    }
+
     const applications = [
       'Notice this energy in your daily routines',
       'Try journaling about this pattern',
@@ -404,6 +411,9 @@ export class MonicaResponseHandler {
   }
 
   private static suggestNextStep(context: MonicaResponseContext): string {
+    if (context.isRectificationFlow) {
+      return 'Share an approximate birth time or a dated life milestone (marriage, career shift, move, or health event) to narrow your Rising Sign.'
+    }
     if (context.learningStage === 'beginner') {
       return "Next, let's explore your dominant sign's gifts"
     } else if (context.learningStage === 'intermediate') {
@@ -462,6 +472,13 @@ export class MonicaResponseHandler {
   }
 
   private static generatePractices(context: MonicaResponseContext): string[] {
+    if (context.isRectificationFlow) {
+      return [
+        'Check family records or photos for an approximate birth hour',
+        'Gather 1–2 dated life milestones (marriage, relocation, career shift)',
+      ]
+    }
+
     const practices: string[] = []
 
     // Based on current needs
@@ -489,6 +506,13 @@ export class MonicaResponseHandler {
   }
 
   private static generateReflectionQuestions(context: MonicaResponseContext): string[] {
+    if (context.isRectificationFlow) {
+      return [
+        'I was born in the morning, around 9:00 AM',
+        'I have a dated career or marriage milestone to share',
+        'Save this as my rising sign',
+      ]
+    }
     return [
       'How does this insight change your self-perception?',
       'Where do you see this pattern in your life?',

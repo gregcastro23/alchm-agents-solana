@@ -240,26 +240,107 @@ export function resolveDefaultModel(
 }
 
 /**
- * Resolve a Groq LanguageModel — free tier fallback, blazing fast inference.
+ * Resolve the Gateway or native Groq model ID string for a given tier or raw ID.
  */
-export function resolveGroqModel(tier: 'powerful' | 'default' | 'fast' = 'default'): LanguageModel {
+export function resolveGroqModelId(
+  tier: 'powerful' | 'default' | 'fast' = 'default',
+  rawModelId?: string
+): string {
   if (isGatewayEnabled) {
-    const gatewayModelId = tier === 'fast' ? GATEWAY_MODELS.LLAMA_8B : GATEWAY_MODELS.LLAMA_70B
-    return gatewayGroq(gatewayModelId) as unknown as LanguageModel
+    return tier === 'fast' || rawModelId === GROQ.LLAMA_8B
+      ? GATEWAY_MODELS.LLAMA_8B
+      : GATEWAY_MODELS.LLAMA_70B
   }
+  if (rawModelId) return rawModelId
+  switch (tier) {
+    case 'powerful':
+      return MODEL_TIERS.POWERFUL.groq
+    case 'fast':
+      return MODEL_TIERS.FAST.groq
+    default:
+      return MODEL_TIERS.DEFAULT.groq
+  }
+}
+
+/**
+ * Resolve the Gateway or native Google Gemini model ID string for a given tier or raw ID.
+ * Never emits deprecated `google/gemini-2.0-*` Gateway IDs.
+ */
+export function resolveGoogleModelId(
+  tier: 'powerful' | 'default' | 'fast' = 'default',
+  rawModelId?: string
+): string {
+  if (isGatewayEnabled) {
+    if (rawModelId && !rawModelId.startsWith('gemini-2.0') && !rawModelId.startsWith('google/gemini-2.0')) {
+      return rawModelId.startsWith('google/') ? rawModelId : `google/${rawModelId}`
+    }
+    return tier === 'fast' || rawModelId === GEMINI.FLASH_LITE
+      ? GATEWAY_MODELS.GEMINI_25_FLASH_LITE
+      : GATEWAY_MODELS.GEMINI_25_FLASH
+  }
+  if (rawModelId) return rawModelId
+  switch (tier) {
+    case 'powerful':
+      return MODEL_TIERS.POWERFUL.google
+    case 'fast':
+      return MODEL_TIERS.FAST.google
+    default:
+      return MODEL_TIERS.DEFAULT.google
+  }
+}
+
+/**
+ * Resolve the Gateway or native Claude model ID string for a given tier.
+ */
+export function resolveClaudeModelId(
+  tier: 'powerful' | 'default' | 'fast' = 'default'
+): string {
+  if (isGatewayEnabled) {
+    switch (tier) {
+      case 'powerful':
+        return GATEWAY_MODELS.CLAUDE_OPUS_4_7
+      case 'fast':
+        return GATEWAY_MODELS.CLAUDE_HAIKU_4_5
+      default:
+        return GATEWAY_MODELS.CLAUDE_SONNET_4_6
+    }
+  }
+  switch (tier) {
+    case 'powerful':
+      return MODEL_TIERS.POWERFUL.claude
+    case 'fast':
+      return MODEL_TIERS.FAST.claude
+    default:
+      return MODEL_TIERS.DEFAULT.claude
+  }
+}
+
+/**
+ * Resolve the Gateway or native OpenAI model ID string for a given tier.
+ */
+export function resolveOpenAIModelId(
+  tier: 'powerful' | 'default' | 'fast' = 'default'
+): string {
   let modelId: string
   switch (tier) {
     case 'powerful':
-      modelId = MODEL_TIERS.POWERFUL.groq
+      modelId = MODEL_TIERS.POWERFUL.openai
       break
     case 'fast':
-      modelId = MODEL_TIERS.FAST.groq
+      modelId = MODEL_TIERS.FAST.openai
       break
     default:
-      modelId = MODEL_TIERS.DEFAULT.groq
+      modelId = MODEL_TIERS.DEFAULT.openai
       break
   }
-  return gatewayGroq(modelId) as unknown as LanguageModel
+  return isGatewayEnabled ? `openai/${modelId}` : modelId
+}
+
+/**
+ * Resolve a Groq LanguageModel — free tier fallback, blazing fast inference.
+ */
+export function resolveGroqModel(tier: 'powerful' | 'default' | 'fast' = 'default'): LanguageModel {
+  return gatewayGroq(resolveGroqModelId(tier)) as unknown as LanguageModel
 }
 
 /**
@@ -269,37 +350,9 @@ export function resolveGoogleModel(
   tier: 'powerful' | 'default' | 'fast' = 'default'
 ): LanguageModel {
   const envModel = process.env.MONICA_DEFAULT_MODEL
-  let modelId = envModel
-
   // Only use env override if it looks like a Gemini model
-  if (modelId && !modelId.startsWith('gemini')) modelId = undefined
-
-  if (isGatewayEnabled) {
-    // Vercel AI Gateway serves 2.5 Flash family (`google/gemini-2.5-flash*`); 2.0 IDs 404.
-    const normalizedGatewayId =
-      modelId && !modelId.startsWith('gemini-2.0')
-        ? `google/${modelId}`
-        : tier === 'fast'
-          ? GATEWAY_MODELS.GEMINI_25_FLASH_LITE
-          : GATEWAY_MODELS.GEMINI_25_FLASH
-    return gatewayGoogle(normalizedGatewayId) as unknown as LanguageModel
-  }
-
-  if (!modelId) {
-    switch (tier) {
-      case 'powerful':
-        modelId = MODEL_TIERS.POWERFUL.google
-        break
-      case 'fast':
-        modelId = MODEL_TIERS.FAST.google
-        break
-      default:
-        modelId = MODEL_TIERS.DEFAULT.google
-        break
-    }
-  }
-
-  return gatewayGoogle(modelId) as unknown as LanguageModel
+  const rawModelId = envModel && envModel.startsWith('gemini') ? envModel : undefined
+  return gatewayGoogle(resolveGoogleModelId(tier, rawModelId)) as unknown as LanguageModel
 }
 
 /**

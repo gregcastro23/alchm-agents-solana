@@ -211,7 +211,7 @@ function buildChain(): OracleLink[] {
   // gateway.ts builds the direct Gemini client from GOOGLE_GENERATIVE_AI_API_KEY
   // only, so that is the one direct key worth gating on.
   if (isGatewayEnabled || process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-    const model = isGatewayEnabled ? `google/${GEMINI.FLASH_20}` : GEMINI.FLASH_20
+    const model = isGatewayEnabled ? GATEWAY_MODELS.GEMINI_25_FLASH : GEMINI.FLASH_20
     links.push({
       provider: 'gemini',
       model,

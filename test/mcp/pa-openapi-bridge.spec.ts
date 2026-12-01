@@ -32,7 +32,7 @@ describe('Planetary Agents OpenAPI 3.1.0 REST Bridge, Expanded CORS & Registry M
     const spec = await res.json()
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.servers[0].url).toBe('https://agents.alchm.kitchen')
-    expect(Object.keys(spec.paths)).toHaveLength(8)
+    expect(Object.keys(spec.paths)).toHaveLength(10)
 
     // 0-ESMS readOnlyHint: true tools have optional security
     const mentorOp = spec.paths['/api/mcp/rest/match_historical_mentor'].post

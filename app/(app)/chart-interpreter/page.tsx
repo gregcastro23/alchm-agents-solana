@@ -19,7 +19,6 @@ import {
   Calendar,
   MapPin,
   Clock,
-  Download,
   Save,
   Zap,
   Heart,
@@ -42,6 +41,13 @@ import {
   bestZoneId,
 } from '@/lib/agents/rating'
 import { VesselRatingRibbon, SEAL_TIER_STYLES } from '@/components/vessel/pentacle-rating-display'
+import { ExportMuseSoulButton } from '@/components/muse/ExportMuseSoulButton'
+import { ZODIAC_ELEMENTS } from '@/lib/astrology/natal-transit-overlay'
+import {
+  buildBirthChartSoulMd,
+  buildMuseConnectorSetupPrompt,
+  encodeBirthChartToken,
+} from '@/lib/mcp/museSoulGenerator'
 
 type ChartType = 'birth' | 'current' | 'synastry'
 
@@ -358,6 +364,69 @@ export default function ChartInterpreterPage() {
     }
   }, [chartData.planets, alchmQuantities])
 
+  const museSoulBundle = useMemo(() => {
+    const label = chartData.name.trim() || 'My Birth Chart Twin'
+    const placementsCompact: Record<string, string> = {}
+    const compactTuples: Record<string, [string, number]> = {}
+    const elementCounts: Record<string, number> = { Fire: 0, Water: 0, Earth: 0, Air: 0 }
+
+    for (const [rawKey, pos] of Object.entries(chartData.planets)) {
+      const body = rawKey.charAt(0).toUpperCase() + rawKey.slice(1)
+      const deg = Number.isFinite(Number(pos.degree)) ? Number(pos.degree) : 0
+      placementsCompact[body] = `${pos.sign} ${deg.toFixed(1)}°`
+      compactTuples[body] = [pos.sign, deg]
+      const el = ZODIAC_ELEMENTS[pos.sign]
+      if (el) elementCounts[el] = (elementCounts[el] ?? 0) + 1
+    }
+
+    const dominantElement =
+      Object.entries(elementCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Fire'
+    const sun = chartData.planets.sun
+    const moon = chartData.planets.moon
+    const bigThree = `Sun ${sun?.sign ?? 'Aries'} ${Number(sun?.degree ?? 15).toFixed(1)}° · Moon ${moon?.sign ?? 'Taurus'} ${Number(moon?.degree ?? 10).toFixed(1)}° · ${dominantElement} Dominant`
+
+    const chartToken = encodeBirthChartToken({
+      v: 1,
+      n: label,
+      d: chartData.birthDate || undefined,
+      t: chartData.birthTime || undefined,
+      lat: chartData.latitude,
+      lon: chartData.longitude,
+      p: chartData.birthDate ? undefined : compactTuples,
+    })
+
+    const slug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+
+    return {
+      label,
+      filename: `SOUL-${slug || 'birth-chart'}.md`,
+      soulMd: buildBirthChartSoulMd({
+        name: label,
+        chartToken,
+        birthDate: chartData.birthDate || undefined,
+        birthTime: chartData.birthTime || undefined,
+        birthPlace: chartData.birthPlace || undefined,
+        dominantElement,
+        ovr: chartRatingSummary?.rated.ovr,
+        archetype: chartRatingSummary?.rated.archetype.title,
+        bigThree,
+        placementsCompact,
+        toneRules: [
+          `Channel ${dominantElement} elemental intuition calibrated to ${bigThree}.`,
+          'Ground advice in live planetary transits fetched via agents.alchm.kitchen before answering.',
+        ],
+      }),
+      setupPrompt: buildMuseConnectorSetupPrompt({
+        mode: 'birth_chart',
+        name: label,
+        chartToken,
+      }),
+    }
+  }, [chartData, chartRatingSummary])
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-950/20 via-background to-purple-950/20">
       {/* Header */}
@@ -662,10 +731,15 @@ export default function ChartInterpreterPage() {
                   <Button variant="outline" size="sm" onClick={() => setViewMode('input')}>
                     ← Edit
                   </Button>
-                  <Button variant="outline" size="sm">
-                    <Download className="w-4 h-4 mr-1" />
-                    Export
-                  </Button>
+                  <ExportMuseSoulButton
+                    variant="birth_chart"
+                    soulMd={museSoulBundle.soulMd}
+                    setupPrompt={museSoulBundle.setupPrompt}
+                    filename={museSoulBundle.filename}
+                    agentLabel={museSoulBundle.label}
+                    buttonLabel="Muse SOUL.md"
+                    buttonClassName="border-amber-400/50 text-amber-200 hover:bg-amber-500/15"
+                  />
                   <Button variant="outline" size="sm">
                     <Save className="w-4 h-4 mr-1" />
                     Save

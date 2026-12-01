@@ -4,6 +4,7 @@ import {
   applyRectificationToNatalChart,
   buildAscendantEstimateFromScore,
   normalizeEvidenceList,
+  parseClockTimeToMinutes,
   type RectifyScoreResult,
   type RectifyWindowsResult,
 } from '@/lib/rectification/types'
@@ -389,5 +390,31 @@ describe('Public Rectification API, Helpers & LangChain Tools', () => {
         ]),
       })
     )
+  })
+
+  it('parses 12h/24h clock strings and centers approximate clock time clues instead of coarse morning bands', () => {
+    expect(parseClockTimeToMinutes('9:15 AM')).toBe(555)
+    expect(parseClockTimeToMinutes('around 9:15 AM')).toBe(555)
+    expect(parseClockTimeToMinutes('12:00 AM')).toBe(0)
+    expect(parseClockTimeToMinutes('12:30 PM')).toBe(750)
+    expect(parseClockTimeToMinutes('09:15')).toBe(555)
+    expect(parseClockTimeToMinutes('25:99')).toBeNull()
+
+    const normalized = normalizeEvidenceList([
+      { type: 'recorded_time', time: '9:15 AM', rodden_rating: 'B' },
+      { type: 'time_clue', window: 'morning', time: '9:15 AM' },
+    ])
+
+    expect(normalized[0]).toMatchObject({
+      type: 'recorded_time',
+      reported_minute: 555,
+      rodden_rating: 'B',
+    })
+    expect(normalized[1]).toMatchObject({
+      type: 'time_clue',
+      start_minute: 525,
+      end_minute: 585,
+      margin_minutes: 25,
+    })
   })
 })
