@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server'
 import { isGatewayEnabled, GATEWAY_BASE_URL } from '@/lib/models/gateway'
+import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
 import { getAIGatewayStatus, validateAIGatewayConfig } from '@/lib/utils/ai-gateway'
+
+export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
 
 /**
  * GET /api/ai-gateway/health
@@ -8,7 +13,10 @@ import { getAIGatewayStatus, validateAIGatewayConfig } from '@/lib/utils/ai-gate
  * Reports the live status of the Vercel AI Gateway integration.
  * Use this to verify configuration before deploying or debugging inference issues.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
   try {
     const status = getAIGatewayStatus()
     const validation = validateAIGatewayConfig()
@@ -44,16 +52,15 @@ export async function GET() {
 
     return NextResponse.json(payload, {
       status: isGatewayEnabled ? 200 : 200, // always 200 — disabled is a config state, not an error
-      headers: { 'Cache-Control': 'no-store' },
+      headers: NO_STORE,
     })
   } catch (error) {
     console.error('[AI Gateway Health] Error:', error)
     return NextResponse.json(
       {
         error: 'Failed to retrieve AI Gateway status',
-        message: error instanceof Error ? error.message : String(error),
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

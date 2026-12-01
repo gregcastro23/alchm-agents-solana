@@ -9,59 +9,95 @@ import {
   sortAlerts,
   type AdminAlert,
 } from '@/lib/admin/alerts'
+import { loadAgentsReport } from '@/lib/admin/agents'
+import { loadBuildHealthReport } from '@/lib/admin/build-health'
+import { loadChatsReport } from '@/lib/admin/chats'
+import { loadCodebaseHealthReport } from '@/lib/admin/codebase-health'
+import { loadDashboard } from '@/lib/admin/dashboard'
+import { loadEconomyReport } from '@/lib/admin/economy'
+import { loadJobsReport } from '@/lib/admin/jobs'
+import { loadLevelingReport } from '@/lib/admin/leveling'
 import { memoizeAdmin, withConcurrencyLimit } from '@/lib/admin/memory-cache'
+import { loadOnboardingReport } from '@/lib/admin/onboarding'
+import { loadPlanetaryReport } from '@/lib/admin/planetary'
+import { loadRecipeActivity } from '@/lib/admin/recipe-activity'
+import { loadRecipeLatency } from '@/lib/admin/recipe-latency'
 import { minutesSince } from '@/lib/admin/serialize'
+import { loadSolanaChainReport } from '@/lib/admin/solana-chain'
+import { loadWtenLinkReport } from '@/lib/admin/wten-link'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Unified problem digest — "what is wrong right now".
  *
- * Uses bounded concurrency (max 4 in-flight sub-fetches) and a 15s single-flight
- * memo so polling `/admin` never triggers a 14-route connection storm against
- * PgBouncer.
+ * Calls each subsystem's in-process loader directly (bounded concurrency 4,
+ * 15s single-flight memo) rather than loopback HTTP self-fetches, eliminating
+ * Host-header SSRF, cookie forwarding, and 14x redundant auth/HTTP overhead.
  */
 
-const SUBSYSTEMS = [
-  { id: 'economy', path: '/api/admin/economy', label: 'Token economy' },
-  { id: 'planetary', path: '/api/admin/planetary', label: 'Planetary integration' },
-  { id: 'codebase', path: '/api/admin/codebase-health', label: 'Codebase health' },
-  { id: 'onboarding', path: '/api/admin/onboarding', label: 'Onboarding funnel' },
-  { id: 'jobs', path: '/api/admin/jobs', label: 'Jobs & crons' },
-  { id: 'wten-link', path: '/api/admin/wten-link', label: 'WTEN link' },
-  { id: 'recipes', path: '/api/admin/recipe-latency', label: 'Recipe generation' },
+type SubsystemEntry = {
+  id: string
+  label: string
+  requiresDb: boolean
+  load: () => Promise<{ alerts?: AdminAlert[] }>
+}
+
+const SUBSYSTEMS: readonly SubsystemEntry[] = [
+  { id: 'economy', label: 'Token economy', requiresDb: true, load: loadEconomyReport },
+  {
+    id: 'planetary',
+    label: 'Planetary integration',
+    requiresDb: true,
+    load: loadPlanetaryReport,
+  },
+  { id: 'codebase', label: 'Codebase health', requiresDb: true, load: loadCodebaseHealthReport },
+  { id: 'onboarding', label: 'Onboarding funnel', requiresDb: true, load: loadOnboardingReport },
+  { id: 'jobs', label: 'Jobs & crons', requiresDb: true, load: loadJobsReport },
+  { id: 'wten-link', label: 'WTEN link', requiresDb: true, load: loadWtenLinkReport },
+  {
+    id: 'recipes',
+    label: 'Recipe generation',
+    requiresDb: false,
+    load: () => loadRecipeLatency({ windowMinutes: 1440 }),
+  },
   {
     id: 'recipe-activity',
-    path: '/api/admin/recipe-activity',
     label: 'Recipe catalog & publishing',
+    requiresDb: true,
+    load: loadRecipeActivity,
   },
-  { id: 'solana', path: '/api/admin/solana', label: 'Solana & chain' },
-  { id: 'agents', path: '/api/admin/agents', label: 'Agent roster' },
-  { id: 'leveling', path: '/api/admin/leveling-summary', label: 'Vessel progression' },
-  { id: 'chats', path: '/api/admin/chats', label: 'Chats & providers' },
-  { id: 'build', path: '/api/admin/build', label: 'Build health' },
-  { id: 'infrastructure', path: '/api/admin/dashboard', label: 'Core reads' },
+  { id: 'solana', label: 'Solana & chain', requiresDb: true, load: loadSolanaChainReport },
+  { id: 'agents', label: 'Agent roster', requiresDb: true, load: loadAgentsReport },
+  { id: 'leveling', label: 'Vessel progression', requiresDb: true, load: loadLevelingReport },
+  { id: 'chats', label: 'Chats & providers', requiresDb: true, load: loadChatsReport },
+  { id: 'build', label: 'Build health', requiresDb: false, load: loadBuildHealthReport },
+  { id: 'infrastructure', label: 'Core reads', requiresDb: true, load: loadDashboard },
 ] as const
 
 const SUBSYSTEM_TIMEOUT_MS = 15_000
+const DB_PROBE_TIMEOUT_MS = 5_000
 const SUBSYSTEM_CONCURRENCY = 4
 const ALERTS_CACHE_TTL_MS = 15_000
 
-function originFrom(req: NextRequest): string {
-  const forwardedHost = req.headers.get('x-forwarded-host') || req.headers.get('host')
-  const forwardedProto =
-    req.headers.get('x-forwarded-proto') ||
-    (forwardedHost?.startsWith('localhost') ? 'http' : 'https')
-  if (forwardedHost) return `${forwardedProto}://${forwardedHost}`
-  return process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
-async function collectAlertsDigest(req: NextRequest) {
-  const origin = originFrom(req)
-  const cookie = req.headers.get('cookie') ?? ''
+async function collectAlertsDigest() {
   const started = Date.now()
 
-  // Probe primary DB first so a dead DB does not pile on failing summary queries.
+  // Probe primary DB first so a dead DB short-circuits DB-dependent subsystems.
   let database: {
     ok: boolean
     latencyMs: number
@@ -71,7 +107,7 @@ async function collectAlertsDigest(req: NextRequest) {
   }
   const dbStart = Date.now()
   try {
-    await prisma.$queryRaw`SELECT 1`
+    await withTimeout(prisma.$queryRaw`SELECT 1`, DB_PROBE_TIMEOUT_MS)
     database = { ok: true, latencyMs: Date.now() - dbStart, error: null }
   } catch (error) {
     const classified = classifyDbError(error)
@@ -85,44 +121,40 @@ async function collectAlertsDigest(req: NextRequest) {
   }
 
   const results = await withConcurrencyLimit(SUBSYSTEMS, SUBSYSTEM_CONCURRENCY, async subsystem => {
+    if (!database.ok && subsystem.requiresDb) {
+      return {
+        id: subsystem.id,
+        label: subsystem.label,
+        ok: false,
+        latencyMs: 0,
+        alerts: [] as AdminAlert[],
+        error: database.error ?? 'Database unavailable',
+      }
+    }
+
     const subsystemStart = Date.now()
     try {
-      const response = await fetch(`${origin}${subsystem.path}`, {
-        headers: { cookie },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(SUBSYSTEM_TIMEOUT_MS),
-      })
-      const payload = (await response.json().catch(() => null)) as {
-        alerts?: AdminAlert[]
-      } | null
-
-      if (!response.ok || !payload) {
-        return {
-          id: subsystem.id,
-          label: subsystem.label,
-          ok: false,
-          latencyMs: Date.now() - subsystemStart,
-          alerts: [] as AdminAlert[],
-          error: `HTTP ${response.status}`,
-        }
-      }
-
+      const payload = await withTimeout(subsystem.load(), SUBSYSTEM_TIMEOUT_MS)
       return {
         id: subsystem.id,
         label: subsystem.label,
         ok: true,
         latencyMs: Date.now() - subsystemStart,
-        alerts: Array.isArray(payload.alerts) ? payload.alerts : [],
+        alerts: Array.isArray(payload?.alerts) ? payload.alerts : [],
         error: null as string | null,
       }
     } catch (error) {
+      console.error(`[admin/alerts] Subsystem "${subsystem.id}" failed:`, error)
       return {
         id: subsystem.id,
         label: subsystem.label,
         ok: false,
         latencyMs: Date.now() - subsystemStart,
         alerts: [] as AdminAlert[],
-        error: error instanceof Error ? error.message : String(error),
+        error:
+          error instanceof Error && error.message.startsWith('Timed out')
+            ? error.message
+            : 'Subsystem loader failed',
       }
     }
   })
@@ -153,8 +185,6 @@ async function collectAlertsDigest(req: NextRequest) {
     href: '/admin/infrastructure',
   })
 
-  // Model-provider configuration: the free chain skips missing keys silently,
-  // so an operator can only learn a provider is absent by being told.
   const providers = [
     { id: 'anthropic', env: 'ANTHROPIC_API_KEY', role: 'Paid tiers + prompt caching' },
     { id: 'openai', env: 'OPENAI_API_KEY', role: 'Monica + last-ditch paid fallback' },
@@ -176,7 +206,7 @@ async function collectAlertsDigest(req: NextRequest) {
     title: 'No free-tier model provider is configured',
     detail:
       'Historical agent chat defaults to the free tier. With Groq, Cerebras, Gemini and OpenRouter all unset, every default-tier request falls through to paid OpenAI.',
-    href: '/api/providers/health',
+    href: '/admin/chats',
     remediation: 'Set at least GROQ_API_KEY.',
   })
 
@@ -189,7 +219,6 @@ async function collectAlertsDigest(req: NextRequest) {
       'Opt-in cheap_fast / primary / reflective tiers and persona prompt-caching are unavailable; those requests will walk the fallback chain instead.',
   })
 
-  // Secrets whose absence fails a whole surface closed.
   const requiredSecrets = [
     {
       env: 'CRON_SECRET',
@@ -209,7 +238,6 @@ async function collectAlertsDigest(req: NextRequest) {
     })
   }
 
-  // ── Recent error surface from live traffic ───────────────────────────────
   let recentFailures: {
     mcpFailures24h: number
     mcpTotal24h: number
@@ -219,11 +247,14 @@ async function collectAlertsDigest(req: NextRequest) {
   if (database.ok) {
     try {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000)
-      const [mcpFailures, mcpTotal, lastConversation] = await Promise.all([
-        prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h }, success: false } }),
-        prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h } } }),
-        prisma.agentConversation.aggregate({ _max: { createdAt: true } }),
-      ])
+      const [mcpFailures, mcpTotal, lastConversation] = await withTimeout(
+        Promise.all([
+          prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h }, success: false } }),
+          prisma.mcp_invocations.count({ where: { calledAt: { gte: since24h } } }),
+          prisma.agentConversation.aggregate({ _max: { createdAt: true } }),
+        ]),
+        DB_PROBE_TIMEOUT_MS
+      )
       recentFailures = {
         mcpFailures24h: mcpFailures,
         mcpTotal24h: mcpTotal,
@@ -274,7 +305,7 @@ export async function GET(req: NextRequest) {
   const payload = await memoizeAdmin(
     'admin:alerts-digest',
     ALERTS_CACHE_TTL_MS,
-    () => collectAlertsDigest(req),
+    () => collectAlertsDigest(),
     { fresh }
   )
 

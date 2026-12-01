@@ -154,7 +154,7 @@ export async function GET(req: NextRequest) {
         severity: 'warning',
         source: 'users',
         title: 'Admin audit log is not available in this environment',
-        detail: `${audit.error}. Mutations made from this console will still apply, but they will not be recorded.`,
+        detail: `${audit.error}. Mutations fail closed (HTTP 503) until the audit log table is available.`,
         remediation: 'Run `bunx prisma db push` to create the admin_audit_log table.',
       })
     }

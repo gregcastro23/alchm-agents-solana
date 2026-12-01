@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it } from 'vitest'
 import { POST as postRestTool } from '@/app/api/mcp/rest/[tool]/route'
 import {
   buildBirthChartSoulMd,

@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { ConfirmActionDialog } from '@/components/admin/kit/ConfirmActionDialog'
 import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { rateStats, evaluateSeals, earnedSeals, type CoreStats } from '@/lib/agents/rating'
 import type { AdminAlert } from '@/lib/admin/alerts'
@@ -124,22 +125,45 @@ function getUserPvr(user: AdminUserRow): { ovr: number; title: string } {
   return { ovr: rating.ovr, title: rating.archetype.title }
 }
 
+interface PendingUserMutation {
+  user: AdminUserRow
+  patch: Record<string, unknown>
+  title: string
+  description: string
+  confirmLabel: string
+  tone: 'warn' | 'danger'
+}
+
 export default function UserAdministrationPanel({
   onNavigate,
+  initialQuery = '',
 }: {
   onNavigate?: (tab: string) => void
+  initialQuery?: string
 }) {
+  const normalizedInitial = initialQuery.trim()
   const [data, setData] = useState<UsersPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [submittedQuery, setSubmittedQuery] = useState('')
+  const [query, setQuery] = useState(normalizedInitial)
+  const [submittedQuery, setSubmittedQuery] = useState(normalizedInitial)
   const [roleFilter, setRoleFilter] = useState('')
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [mutationNotice, setMutationNotice] = useState<string | null>(null)
+  const [confirmTarget, setConfirmTarget] = useState<PendingUserMutation | null>(null)
+  const [auditNote, setAuditNote] = useState('')
+
+  useEffect(() => {
+    const next = initialQuery.trim()
+    if (next) {
+      setQuery(next)
+      setSubmittedQuery(next)
+      setPage(1)
+    }
+  }, [initialQuery])
 
   const fetchUsers = useCallback(async () => {
     setLoading(true)
@@ -476,7 +500,20 @@ export default function UserAdministrationPanel({
                                   key={role}
                                   type="button"
                                   disabled={pending === user.id || user.role === role}
-                                  onClick={() => mutate(user.id, { role })}
+                                  onClick={() => {
+                                    setAuditNote('')
+                                    setConfirmTarget({
+                                      user,
+                                      patch: { role },
+                                      title: `Change role for ${user.email}?`,
+                                      description: `This updates the user's role from "${user.role}" to "${role}" and writes an entry to admin_audit_log.`,
+                                      confirmLabel: `Set role: ${role}`,
+                                      tone:
+                                        role === 'admin' || user.role === 'admin'
+                                          ? 'danger'
+                                          : 'warn',
+                                    })
+                                  }}
                                   className={cn(
                                     'rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition disabled:cursor-not-allowed',
                                     user.role === role
@@ -493,7 +530,22 @@ export default function UserAdministrationPanel({
                           <button
                             type="button"
                             disabled={pending === user.id}
-                            onClick={() => mutate(user.id, { verified: !user.verified })}
+                            onClick={() => {
+                              setAuditNote('')
+                              setConfirmTarget({
+                                user,
+                                patch: { verified: !user.verified },
+                                title: user.verified
+                                  ? `Revoke verification for ${user.email}?`
+                                  : `Mark ${user.email} verified?`,
+                                description:
+                                  'This updates the account verification flag and records the change in admin_audit_log.',
+                                confirmLabel: user.verified
+                                  ? 'Revoke verification'
+                                  : 'Mark verified',
+                                tone: user.verified ? 'danger' : 'warn',
+                              })
+                            }}
                             className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-bold text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-50"
                           >
                             <span>{user.verified ? 'Revoke verification' : 'Mark verified'}</span>
@@ -503,7 +555,22 @@ export default function UserAdministrationPanel({
                           <button
                             type="button"
                             disabled={pending === user.id}
-                            onClick={() => mutate(user.id, { isAgentic: !user.isAgentic })}
+                            onClick={() => {
+                              setAuditNote('')
+                              setConfirmTarget({
+                                user,
+                                patch: { isAgentic: !user.isAgentic },
+                                title: user.isAgentic
+                                  ? `Disable agentic mode for ${user.email}?`
+                                  : `Enable agentic mode for ${user.email}?`,
+                                description:
+                                  'This toggles the account isAgentic flag and records the change in admin_audit_log.',
+                                confirmLabel: user.isAgentic
+                                  ? 'Disable agentic mode'
+                                  : 'Enable agentic mode',
+                                tone: 'warn',
+                              })
+                            }}
                             className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-bold text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-50"
                           >
                             <span>
@@ -563,7 +630,7 @@ export default function UserAdministrationPanel({
         {!data.audit.available ? (
           <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-200">
             The <span className="font-mono">admin_audit_log</span> table does not exist in this
-            environment, so mutations made here are applying without being recorded. Run{' '}
+            environment, so mutations fail closed (HTTP 503) until it is provisioned. Run{' '}
             <span className="font-mono">bunx prisma db push</span> to create it.
             {data.audit.error && (
               <p className="mt-2 font-mono text-[10px] text-amber-100/70">{data.audit.error}</p>
@@ -598,6 +665,36 @@ export default function UserAdministrationPanel({
           </div>
         )}
       </Section>
+
+      <ConfirmActionDialog
+        open={confirmTarget !== null}
+        title={confirmTarget?.title ?? 'Confirm user update'}
+        description={confirmTarget?.description ?? ''}
+        confirmLabel={confirmTarget?.confirmLabel ?? 'Confirm'}
+        tone={confirmTarget?.tone ?? 'warn'}
+        busy={Boolean(confirmTarget && pending === confirmTarget.user.id)}
+        showNoteInput
+        note={auditNote}
+        onNoteChange={setAuditNote}
+        notePlaceholder="Reason for account change (recorded in admin_audit_log)…"
+        onCancel={() => {
+          if (!pending) {
+            setConfirmTarget(null)
+            setAuditNote('')
+          }
+        }}
+        onConfirm={async () => {
+          if (!confirmTarget) return
+          const target = confirmTarget
+          const trimmedNote = auditNote.trim()
+          await mutate(target.user.id, {
+            ...target.patch,
+            ...(trimmedNote ? { note: trimmedNote } : {}),
+          })
+          setConfirmTarget(null)
+          setAuditNote('')
+        }}
+      />
     </div>
   )
 }

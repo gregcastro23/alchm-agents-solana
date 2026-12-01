@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ConfirmActionDialog } from '@/components/admin/kit/ConfirmActionDialog'
 import { AdminFrame } from './AdminFrame'
 import {
   AlertList,
@@ -100,6 +101,10 @@ export function RectificationView({
   const [newDescription, setNewDescription] = useState('')
   const [reviewNote, setReviewNote] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [pendingDecision, setPendingDecision] = useState<{
+    kind: 'approve' | 'reject'
+    proposal: ProposalItem
+  } | null>(null)
   const [actionBanner, setActionBanner] = useState<{
     tone: 'ok' | 'bad'
     text: string
@@ -140,6 +145,10 @@ export function RectificationView({
     }
     return filtered[0] ?? dossiersList[0] ?? null
   }, [dossiersList, filtered, selectedId])
+
+  useEffect(() => {
+    setReviewNote('')
+  }, [activeProposal?.agentId])
 
   const activeDbState = activeProposal ? dbByAgent.get(activeProposal.agentId) : undefined
   const activeEvents = activeProposal
@@ -246,6 +255,7 @@ export function RectificationView({
         note: reviewNote.trim() || undefined,
       })
       await onRefresh?.()
+      setReviewNote('')
       setActionBanner({
         tone: 'ok',
         text: `Approved ${proposal.name} (${Number(body.ascendant ?? 0).toFixed(2)}° -> rectified, calculationsEligible=${String(body.calculationsEligible)}). Audit persisted.`,
@@ -270,6 +280,7 @@ export function RectificationView({
         note: reviewNote.trim() || undefined,
       })
       await onRefresh?.()
+      setReviewNote('')
       setActionBanner({
         tone: 'ok',
         text: body.revertedFromRectified
@@ -667,7 +678,7 @@ export function RectificationView({
                       onClick={() => handleAddEvent(activeProposal)}
                       className="rounded border border-white/15 bg-white/10 px-2 py-1 text-[11px] font-semibold text-zinc-100 hover:bg-white/15 sm:col-span-4"
                     >
-                      + Stage event &amp; re-sweep
+                      + Stage event
                     </button>
                   </div>
                 </div>
@@ -762,7 +773,9 @@ export function RectificationView({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => handleApprove(activeProposal)}
+                      onClick={() =>
+                        setPendingDecision({ kind: 'approve', proposal: activeProposal })
+                      }
                       disabled={
                         busyAction !== null ||
                         (!activeProposal.rectifiable &&
@@ -776,7 +789,9 @@ export function RectificationView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleReject(activeProposal)}
+                      onClick={() =>
+                        setPendingDecision({ kind: 'reject', proposal: activeProposal })
+                      }
                       disabled={busyAction !== null}
                       className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
                     >
@@ -835,6 +850,62 @@ export function RectificationView({
           </ScrollTable>
         )}
       </Card>
+
+      <ConfirmActionDialog
+        open={pendingDecision !== null}
+        title={
+          pendingDecision?.kind === 'approve'
+            ? `Approve rectified ascendant for ${pendingDecision.proposal.name}?`
+            : pendingDecision &&
+                dbByAgent.get(pendingDecision.proposal.agentId)?.dbAscendantProvenance ===
+                  'rectified'
+              ? `Reject and revert ${pendingDecision.proposal.name}?`
+              : `Reject proposal for ${pendingDecision?.proposal.name ?? ''}?`
+        }
+        description={
+          pendingDecision?.kind === 'approve'
+            ? 'This writes the rectified ascendant to historical_agents after persisting an admin_audit_log entry.'
+            : 'This records a rejection in admin_audit_log and reverts any previously rectified chart.'
+        }
+        details={
+          pendingDecision && (
+            <div className="space-y-1">
+              <div>
+                <span className="text-zinc-400">Agent:</span>{' '}
+                <span className="font-mono">{pendingDecision.proposal.agentId}</span>
+              </div>
+              <div>
+                <span className="text-zinc-400">Audit note:</span>{' '}
+                <span>{reviewNote.trim() || 'None'}</span>
+              </div>
+            </div>
+          )
+        }
+        confirmLabel={
+          pendingDecision?.kind === 'approve'
+            ? 'Confirm approve -> rectified'
+            : pendingDecision &&
+                dbByAgent.get(pendingDecision.proposal.agentId)?.dbAscendantProvenance ===
+                  'rectified'
+              ? 'Confirm reject & revert'
+              : 'Confirm reject'
+        }
+        tone={pendingDecision?.kind === 'reject' ? 'danger' : 'warn'}
+        busy={busyAction !== null}
+        onCancel={() => {
+          if (!busyAction) setPendingDecision(null)
+        }}
+        onConfirm={async () => {
+          if (!pendingDecision) return
+          const decision = pendingDecision
+          if (decision.kind === 'approve') {
+            await handleApprove(decision.proposal)
+          } else {
+            await handleReject(decision.proposal)
+          }
+          setPendingDecision(null)
+        }}
+      />
     </>
   )
 }

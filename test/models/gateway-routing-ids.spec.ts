@@ -72,17 +72,23 @@ import { chooseWordMove } from '@/lib/agents/duel/word-duel'
 import { chooseJingMove } from '@/lib/agents/duel/jing-move'
 
 describe('Gateway model IDs and AI SDK v5 maxOutputTokens (SITE-1)', () => {
+  const consoleSpies: Array<{ mockRestore: () => void }> = []
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.gatewayEnabled = true
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.spyOn(console, 'log').mockImplementation(() => {})
+    consoleSpies.push(
+      vi.spyOn(console, 'warn').mockImplementation(() => {}),
+      vi.spyOn(console, 'error').mockImplementation(() => {}),
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+    )
   })
 
   afterEach(() => {
     vi.unstubAllEnvs()
-    vi.restoreAllMocks()
+    for (const spy of consoleSpies.splice(0)) {
+      spy.mockRestore()
+    }
   })
 
   it('GET /api/ai-gateway emits live Gateway catalog IDs when gateway is enabled', async () => {
@@ -130,11 +136,9 @@ describe('Gateway model IDs and AI SDK v5 maxOutputTokens (SITE-1)', () => {
 
   it('word-duel uses meta/llama-3.3-70b and google/gemini-2.5-flash under Gateway', async () => {
     mocks.gatewayEnabled = true
-    mocks.generateText
-      .mockRejectedValueOnce(new Error('groq unavailable'))
-      .mockResolvedValueOnce({
-        text: JSON.stringify({ word: 'STAR', rationale: 'Light aligns cleanly.' }),
-      })
+    mocks.generateText.mockRejectedValueOnce(new Error('groq unavailable')).mockResolvedValueOnce({
+      text: JSON.stringify({ word: 'STAR', rationale: 'Light aligns cleanly.' }),
+    })
 
     const move = await chooseWordMove({
       planet: 'Mercury',

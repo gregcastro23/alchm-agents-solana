@@ -1,11 +1,22 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
 import { logToGalileoStream, isGalileoConfigured } from '@/lib/galileo-client'
+import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+const NO_STORE = { 'Cache-Control': 'no-store' }
+
+const GalileoLogSchema = z.object({
+  message: z.string().trim().min(1).max(4000),
+  level: z.enum(['info', 'warning', 'error', 'debug']).default('info'),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+})
+
 export async function POST(req: Request) {
-  console.log('Galileo Log API called with method:', req.method)
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
 
   try {
     // Check if Galileo is configured
@@ -14,53 +25,55 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Galileo API key not configured. Check your .env file.',
+          error: 'Galileo API key not configured.',
         },
-        { status: 500 }
+        { status: 500, headers: NO_STORE }
       )
     }
 
-    // Log env variables for debugging
-    console.log('GALILEO_API_KEY exists:', !!process.env.GALILEO_API_KEY)
-    console.log('GALILEO_PROJECT:', process.env.GALILEO_PROJECT)
-    console.log('GALILEO_LOG_STREAM:', process.env.GALILEO_LOG_STREAM)
-
-    // Parse request body
-    const body = await req.json()
-    console.log('Parsed request body:', JSON.stringify(body))
-
-    const { message, metadata = {}, level = 'info' } = body
-
-    // Validate required fields
-    if (!message) {
-      console.error('Missing required field: message')
+    let rawBody: unknown
+    try {
+      rawBody = await req.json()
+    } catch {
       return NextResponse.json(
-        { success: false, error: 'Missing required field: message' },
-        { status: 400 }
+        { success: false, error: 'Invalid JSON body' },
+        { status: 400, headers: NO_STORE }
       )
     }
+
+    const parsed = GalileoLogSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid Galileo log payload' },
+        { status: 400, headers: NO_STORE }
+      )
+    }
+
+    const { message, metadata, level } = parsed.data
 
     // Enrich metadata with request information
     const enrichedMetadata = {
       ...metadata,
-      timestamp: metadata.timestamp || new Date().toISOString(),
+      timestamp:
+        typeof metadata.timestamp === 'string' && metadata.timestamp
+          ? metadata.timestamp
+          : new Date().toISOString(),
       level,
       userAgent: req.headers.get('user-agent') || 'unknown',
       origin: req.headers.get('origin') || 'unknown',
     }
 
-    console.log('Sending log to Galileo with message:', message)
-    console.log('Enriched metadata:', JSON.stringify(enrichedMetadata))
-
     // Log to Galileo stream
     const success = await logToGalileoStream(message, enrichedMetadata)
 
     if (success) {
-      console.log('Successfully sent log to Galileo')
-      return NextResponse.json({
-        success: true,
-        message: 'Log entry successfully sent to Galileo stream',
-      })
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'Log entry successfully sent to Galileo stream',
+        },
+        { headers: NO_STORE }
+      )
     } else {
       console.error('Failed to send log to Galileo')
       return NextResponse.json(
@@ -68,23 +81,17 @@ export async function POST(req: Request) {
           success: false,
           error: 'Failed to send log entry to Galileo stream',
         },
-        { status: 500 }
+        { status: 500, headers: NO_STORE }
       )
     }
   } catch (error) {
     console.error('Error in Galileo log API:', error)
-    if (error instanceof Error) {
-      console.error('Error details:', error.message)
-      console.error('Error stack:', error.stack)
-    }
-
     return NextResponse.json(
       {
         success: false,
         error: 'Internal server error',
-        details: error instanceof Error ? error.message : String(error),
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

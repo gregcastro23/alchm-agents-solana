@@ -1,8 +1,23 @@
 import { NextResponse } from 'next/server'
-import { performanceCache } from '@/lib/performance-cache'
+import { z } from 'zod'
+import { recordAdminAction } from '@/lib/admin/audit'
+import { PerformanceCache, performanceCache } from '@/lib/performance-cache'
+import { requireAdminOrService, toAdminAuditActor } from '@/lib/security/privileged-api-auth'
+
+export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
+const CacheTypeSchema = z.enum(['planetary', 'alchemical', 'elemental'])
+const PerformancePostSchema = z.object({
+  action: z.enum(['benchmark', 'clear']),
+  type: CacheTypeSchema.optional(),
+})
 
 // Performance monitoring API endpoint
 export async function GET(req: Request) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
   try {
     const { searchParams } = new URL(req.url)
     const action = searchParams.get('action')
@@ -11,60 +26,107 @@ export async function GET(req: Request) {
       // Return cache statistics
       const stats = performanceCache.getStats()
 
-      return NextResponse.json({
-        success: true,
-        stats: {
-          ...stats,
-          performance: {
-            cacheHitRatio: calculateCacheHitRatio(stats),
-            averageAge: calculateAverageAge(stats.entries),
-            expiredEntries: stats.entries.filter(entry => entry.expired).length,
-            activeEntries: stats.entries.filter(entry => !entry.expired).length,
+      return NextResponse.json(
+        {
+          success: true,
+          stats: {
+            ...stats,
+            performance: {
+              cacheHitRatio: calculateCacheHitRatio(stats),
+              averageAge: calculateAverageAge(stats.entries),
+              expiredEntries: stats.entries.filter(entry => entry.expired).length,
+              activeEntries: stats.entries.filter(entry => !entry.expired).length,
+            },
           },
         },
-      })
+        { headers: NO_STORE }
+      )
     }
 
     if (action === 'clear') {
-      const type = searchParams.get('type') as 'planetary' | 'alchemical' | 'elemental'
-
-      if (type) {
-        performanceCache.clearType(type)
-        return NextResponse.json({
-          success: true,
-          message: `Cleared ${type} cache`,
-        })
-      } else {
-        performanceCache.clear()
-        return NextResponse.json({
-          success: true,
-          message: 'Cleared all cache',
-        })
-      }
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Use DELETE /api/performance to clear cache',
+        },
+        { status: 405, headers: { ...NO_STORE, Allow: 'GET, POST, DELETE' } }
+      )
     }
 
-    return NextResponse.json({
-      success: true,
-      info: {
-        description: 'Performance Monitoring API',
-        endpoints: {
-          'GET /api/performance?action=stats': 'Get cache statistics',
-          'GET /api/performance?action=clear': 'Clear all cache',
-          'GET /api/performance?action=clear&type=planetary': 'Clear planetary cache',
-          'GET /api/performance?action=clear&type=alchemical': 'Clear alchemical cache',
-          'GET /api/performance?action=clear&type=elemental': 'Clear elemental cache',
+    return NextResponse.json(
+      {
+        success: true,
+        info: {
+          description: 'Performance Monitoring API',
+          endpoints: {
+            'GET /api/performance?action=stats': 'Get cache statistics',
+            'DELETE /api/performance': 'Clear all cache',
+            'DELETE /api/performance?type=planetary': 'Clear planetary cache',
+            'DELETE /api/performance?type=alchemical': 'Clear alchemical cache',
+            'DELETE /api/performance?type=elemental': 'Clear elemental cache',
+          },
         },
       },
-    })
+      { headers: NO_STORE }
+    )
   } catch (error) {
     console.error('Performance API error:', error)
     return NextResponse.json(
       {
         success: false,
         error: 'Failed to process performance request',
-        message: error instanceof Error ? error.message : String(error),
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
+    )
+  }
+}
+
+export async function DELETE(req: Request) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
+  try {
+    const { searchParams } = new URL(req.url)
+    const rawType = searchParams.get('type')
+    let type: z.infer<typeof CacheTypeSchema> | undefined
+    if (rawType !== null && rawType !== '') {
+      const parsed = CacheTypeSchema.safeParse(rawType)
+      if (!parsed.success) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid cache type' },
+          { status: 400, headers: NO_STORE }
+        )
+      }
+      type = parsed.data
+    }
+
+    const audit = await recordAdminAction(toAdminAuditActor(access), {
+      action: 'performance.cache.clear',
+      targetType: 'performance_cache',
+      targetId: type ?? 'all',
+    })
+    if (!audit.recorded) {
+      return NextResponse.json(
+        { success: false, error: 'Audit log unavailable; mutation aborted' },
+        { status: 503, headers: NO_STORE }
+      )
+    }
+
+    if (type) {
+      performanceCache.clearType(type)
+      return NextResponse.json(
+        { success: true, message: `Cleared ${type} cache` },
+        { headers: NO_STORE }
+      )
+    }
+
+    performanceCache.clear()
+    return NextResponse.json({ success: true, message: 'Cleared all cache' }, { headers: NO_STORE })
+  } catch (error) {
+    console.error('Performance DELETE API error:', error)
+    return NextResponse.json(
+      { success: false, error: 'Failed to clear cache' },
+      { status: 500, headers: NO_STORE }
     )
   }
 }
@@ -138,40 +200,81 @@ function calculateAverageAge(entries: any[]): number {
 
 // POST endpoint for performance actions
 export async function POST(req: Request) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
+  let rawBody: unknown
   try {
-    const { action } = await req.json()
+    rawBody = await req.json()
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
 
-    if (action === 'benchmark') {
-      // Run a simple benchmark test
-      const startTime = Date.now()
+  const parsed = PerformancePostSchema.safeParse(rawBody)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { success: false, error: 'Unknown or invalid action' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
 
-      // Simulate some cache operations
-      const testData = { test: 'benchmark', timestamp: Date.now() }
+  try {
+    const { action, type } = parsed.data
+    const audit = await recordAdminAction(toAdminAuditActor(access), {
+      action: `performance.${action}`,
+      targetType: 'performance_cache',
+      targetId: action === 'clear' ? (type ?? 'all') : 'benchmark',
+    })
+    if (!audit.recorded) {
+      return NextResponse.json(
+        { success: false, error: 'Audit log unavailable; mutation aborted' },
+        { status: 503, headers: NO_STORE }
+      )
+    }
 
-      for (let i = 0; i < 100; i++) {
-        performanceCache.set(`benchmark-${i}`, testData)
-        performanceCache.get(`benchmark-${i}`)
+    if (action === 'clear') {
+      if (type) {
+        performanceCache.clearType(type)
+        return NextResponse.json(
+          { success: true, message: `Cleared ${type} cache` },
+          { headers: NO_STORE }
+        )
       }
+      performanceCache.clear()
+      return NextResponse.json(
+        { success: true, message: 'Cleared all cache' },
+        { headers: NO_STORE }
+      )
+    }
 
-      const endTime = Date.now()
-      const duration = endTime - startTime
+    // Run a simple benchmark test in an isolated cache instance so the live cache is untouched
+    const startTime = Date.now()
+    const benchmarkCache = new PerformanceCache()
 
-      return NextResponse.json({
+    // Simulate some cache operations
+    const testData = { test: 'benchmark', timestamp: Date.now() }
+
+    for (let i = 0; i < 100; i++) {
+      benchmarkCache.set(`benchmark-${i}`, testData)
+      benchmarkCache.get(`benchmark-${i}`)
+    }
+
+    const endTime = Date.now()
+    const duration = endTime - startTime
+
+    return NextResponse.json(
+      {
         success: true,
         benchmark: {
           operations: 200, // 100 sets + 100 gets
           duration: `${duration}ms`,
-          operationsPerSecond: Math.round(200 / (duration / 1000)),
+          operationsPerSecond: duration > 0 ? Math.round(200 / (duration / 1000)) : 200,
         },
-      })
-    }
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Unknown action',
       },
-      { status: 400 }
+      { headers: NO_STORE }
     )
   } catch (error) {
     console.error('Performance POST API error:', error)
@@ -179,9 +282,8 @@ export async function POST(req: Request) {
       {
         success: false,
         error: 'Failed to process performance action',
-        message: error instanceof Error ? error.message : String(error),
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

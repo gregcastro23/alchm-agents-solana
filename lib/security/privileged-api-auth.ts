@@ -25,6 +25,7 @@ export type UserOrServiceAccess =
 export type AdminRequestAccess = { ok: true; admin: AdminAuthSuccess } | AccessFailure
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
 function configuredOrigins(request: Request): Set<string> {
   const origins = new Set<string>()
@@ -59,7 +60,20 @@ function hasValidMutationOrigin(request: Request): boolean {
 function invalidOrigin(): AccessFailure {
   return {
     ok: false,
-    response: NextResponse.json({ error: 'Invalid request origin' }, { status: 403 }),
+    response: NextResponse.json(
+      { error: 'Invalid request origin' },
+      { status: 403, headers: NO_STORE_HEADERS }
+    ),
+  }
+}
+
+function degradedAuthMutationBlocked(): AccessFailure {
+  return {
+    ok: false,
+    response: NextResponse.json(
+      { error: 'Mutations are disabled while database authentication is degraded' },
+      { status: 503, headers: NO_STORE_HEADERS }
+    ),
   }
 }
 
@@ -72,6 +86,9 @@ export async function requireAdminOrService(request: Request): Promise<AdminOrSe
   const admin = await requireAdmin()
   if (!admin.ok) return { ok: false, response: adminErrorResponse(admin) }
   if (!hasValidMutationOrigin(request)) return invalidOrigin()
+  if (!SAFE_METHODS.has(request.method.toUpperCase()) && admin.degradedAuth) {
+    return degradedAuthMutationBlocked()
+  }
 
   return { ok: true, kind: 'admin', admin }
 }
@@ -94,6 +111,9 @@ export async function requireAdminRequest(request: Request): Promise<AdminReques
   const admin = await requireAdmin()
   if (!admin.ok) return { ok: false, response: adminErrorResponse(admin) }
   if (!hasValidMutationOrigin(request)) return invalidOrigin()
+  if (!SAFE_METHODS.has(request.method.toUpperCase()) && admin.degradedAuth) {
+    return degradedAuthMutationBlocked()
+  }
 
   return { ok: true, admin }
 }
@@ -123,7 +143,7 @@ export async function requireUserOrService(
         ok: false,
         response: NextResponse.json(
           { error: 'Identity verification unavailable' },
-          { status: 503, headers: { 'Retry-After': '30' } }
+          { status: 503, headers: { ...NO_STORE_HEADERS, 'Retry-After': '30' } }
         ),
       }
     }
@@ -133,7 +153,10 @@ export async function requireUserOrService(
     }
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+      response: NextResponse.json(
+        { error: 'Authentication required' },
+        { status: 401, headers: NO_STORE_HEADERS }
+      ),
     }
   }
   if (!hasValidMutationOrigin(request)) return invalidOrigin()
@@ -166,7 +189,7 @@ export function resolveScopedUserId(
         ok: false,
         response: NextResponse.json(
           { error: 'userId is required for service requests' },
-          { status: 400 }
+          { status: 400, headers: NO_STORE_HEADERS }
         ),
       }
     }
@@ -176,14 +199,20 @@ export function resolveScopedUserId(
   if (access.kind === 'anonymous') {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+      response: NextResponse.json(
+        { error: 'Authentication required' },
+        { status: 401, headers: NO_STORE_HEADERS }
+      ),
     }
   }
 
   if (requested && requested !== access.user.id) {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
+      response: NextResponse.json(
+        { error: 'Forbidden' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      ),
     }
   }
 

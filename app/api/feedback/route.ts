@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { adminErrorResponse, requireAdmin } from '@/lib/admin-auth'
 import { withErrorHandling } from '@/lib/error-handling'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/structured-logger'
@@ -117,8 +118,11 @@ export async function POST(request: NextRequest) {
   return result as NextResponse
 }
 
-// Optional: GET endpoint to retrieve feedback statistics (admin only)
+// GET endpoint to retrieve feedback statistics (admin only)
 export async function GET(_request: NextRequest) {
+  const admin = await requireAdmin()
+  if (!admin.ok) return adminErrorResponse(admin)
+
   const result = await withErrorHandling(
     async () => {
       const [totalFeedback, ratingStats, categoryCounts, recentFeedback] = await Promise.all([
@@ -172,10 +176,13 @@ export async function GET(_request: NextRequest) {
         metadata: { totalFeedback },
       })
 
-      return NextResponse.json({
-        success: true,
-        data: stats,
-      })
+      return NextResponse.json(
+        {
+          success: true,
+          data: stats,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
     },
     {
       system: 'api',
@@ -191,8 +198,10 @@ export async function GET(_request: NextRequest) {
         error: result.userMessage,
         context: result.context,
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
-  return result as NextResponse
+  const response = result as NextResponse
+  response.headers.set('Cache-Control', 'no-store')
+  return response
 }

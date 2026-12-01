@@ -21,8 +21,12 @@ function pageHrefs(dir: string, prefix = '/admin'): string[] {
   })
 }
 
+const SKIP_DIRS = new Set(['node_modules', '.next', '.git', 'dist', '.claude', 'coverage'])
+
 function sourceFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return []
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (entry.isSymbolicLink() || SKIP_DIRS.has(entry.name)) return []
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) return sourceFiles(full)
     return /\.tsx?$/.test(entry.name) ? [full] : []
@@ -67,6 +71,32 @@ describe('admin navigation', () => {
     expect(ids.size).toBeGreaterThan(8)
     const unrouted = [...ids].filter(id => adminHref(`tab:${id}`) === '/admin' && id !== 'pulse')
     expect(unrouted).toEqual([])
+  })
+
+  it('routes every literal /admin/... path in admin code to an existing page', () => {
+    const validPages = new Set([...ADMIN_PAGE_HREFS, ...SUB_PAGES])
+    const adminDirs = [
+      path.join(ROOT, 'app/(admin)'),
+      path.join(ROOT, 'components/admin'),
+      path.join(ROOT, 'app/api/admin'),
+      path.join(ROOT, 'lib/admin'),
+    ]
+    const broken: Array<{ file: string; target: string }> = []
+
+    for (const dir of adminDirs) {
+      for (const file of sourceFiles(dir)) {
+        const src = fs.readFileSync(file, 'utf8')
+        // Match complete string or template literals starting with /admin (excluding dynamic prefixes like `/admin/users/${id}`)
+        for (const m of src.matchAll(/(['"`])(\/admin(?:\/[a-z0-9-]+)*)(?:[?#][^'"`]*)?\1/g)) {
+          const candidate = m[2]
+          if (!validPages.has(candidate)) {
+            broken.push({ file: path.relative(ROOT, file), target: candidate })
+          }
+        }
+      }
+    }
+
+    expect(broken).toEqual([])
   })
 
   it('passes admin paths through and sends unknown ids to the overview', () => {

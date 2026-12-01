@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
+
+export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
 
 interface MetricsSnapshot {
   users: {
@@ -29,7 +34,10 @@ interface MetricsSnapshot {
 }
 
 // Prometheus-compatible metrics endpoint
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
   try {
     const metrics = await generateMetrics()
 
@@ -39,11 +47,15 @@ export async function GET(_req: NextRequest) {
     return new Response(prometheusMetrics, {
       headers: {
         'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+        ...NO_STORE,
       },
     })
   } catch (error) {
     console.error('Metrics generation error:', error)
-    return NextResponse.json({ error: 'Failed to generate metrics' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Failed to generate metrics' },
+      { status: 500, headers: NO_STORE }
+    )
   }
 }
 
@@ -189,8 +201,12 @@ function formatPrometheusMetrics(metrics: MetricsSnapshot): string {
 
 // Health dashboard endpoint
 export async function POST(req: NextRequest) {
+  const access = await requireAdminOrService(req)
+  if (!access.ok) return access.response
+
   try {
-    const { action } = await req.json()
+    const body = (await req.json().catch(() => ({}))) as { action?: unknown }
+    const action = body?.action
 
     if (action === 'dashboard') {
       const metrics = await generateMetrics()
@@ -232,15 +248,21 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return NextResponse.json({
-        success: true,
-        data: systemMetrics,
-      })
+      return NextResponse.json(
+        {
+          success: true,
+          data: systemMetrics,
+        },
+        { headers: NO_STORE }
+      )
     }
 
-    return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
+    return NextResponse.json({ error: 'Invalid action' }, { status: 400, headers: NO_STORE })
   } catch (error) {
     console.error('Metrics dashboard error:', error)
-    return NextResponse.json({ error: 'Failed to generate dashboard' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Failed to generate dashboard' },
+      { status: 500, headers: NO_STORE }
+    )
   }
 }

@@ -12,6 +12,8 @@ import { requireAdminOrService, toAdminAuditActor } from '@/lib/security/privile
 
 export const dynamic = 'force-dynamic'
 
+const NO_STORE = { 'Cache-Control': 'no-store' }
+
 /**
  * GET /api/rag/cache
  * Get cache statistics
@@ -23,23 +25,26 @@ export async function GET(request: NextRequest) {
   try {
     const stats = ragCache.getStats()
 
-    return NextResponse.json({
-      success: true,
-      stats: {
-        ...stats,
-        // Add computed metrics
-        avgHitsPerEntry: stats.cacheSize > 0 ? stats.totalHits / stats.cacheSize : 0,
-        memoryUsageEstimate: `~${Math.round(stats.cacheSize * 2)}KB`, // Rough estimate
+    return NextResponse.json(
+      {
+        success: true,
+        stats: {
+          ...stats,
+          // Add computed metrics
+          avgHitsPerEntry: stats.cacheSize > 0 ? stats.totalHits / stats.cacheSize : 0,
+          memoryUsageEstimate: `~${Math.round(stats.cacheSize * 2)}KB`, // Rough estimate
+        },
       },
-    })
+      { headers: NO_STORE }
+    )
   } catch (error) {
     console.error('[RAG Cache API] Failed to get stats:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to get cache stats',
+        error: 'Failed to get cache stats',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }
@@ -63,25 +68,28 @@ export async function DELETE(request: NextRequest) {
     if (!audit.recorded) {
       return NextResponse.json(
         { success: false, error: `Mandatory audit write failed: ${audit.reason}` },
-        { status: 503 }
+        { status: 503, headers: NO_STORE }
       )
     }
 
     ragCache.clear()
 
-    return NextResponse.json({
-      success: true,
-      message: 'Cache cleared successfully',
-      audit,
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Cache cleared successfully',
+        audit,
+      },
+      { headers: NO_STORE }
+    )
   } catch (error) {
     console.error('[RAG Cache API] Failed to clear cache:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to clear cache',
+        error: 'Failed to clear cache',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }
@@ -94,8 +102,18 @@ export async function POST(request: NextRequest) {
   const access = await requireAdminOrService(request)
   if (!access.ok) return access.response
 
+  let rawBody: unknown
   try {
-    const body = await request.json()
+    rawBody = await request.json()
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
+
+  try {
+    const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {}
 
     const targetId = body.agentId ? String(body.agentId) : body.clearAll ? 'all' : null
     if (!targetId) {
@@ -104,7 +122,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: 'Invalid request: provide agentId or clearAll=true',
         },
-        { status: 400 }
+        { status: 400, headers: NO_STORE }
       )
     }
 
@@ -118,7 +136,7 @@ export async function POST(request: NextRequest) {
     if (!audit.recorded) {
       return NextResponse.json(
         { success: false, error: `Mandatory audit write failed: ${audit.reason}` },
-        { status: 503 }
+        { status: 503, headers: NO_STORE }
       )
     }
 
@@ -153,6 +171,7 @@ export async function POST(request: NextRequest) {
               headers: {
                 'X-Internal-Secret': internalSecret,
               },
+              signal: AbortSignal.timeout(10_000),
             }
           )
           if (response.ok) {
@@ -161,43 +180,52 @@ export async function POST(request: NextRequest) {
               remainingChunks: number
             }
           } else {
-            backendError = `Backend responded ${response.status}: ${await response.text()}`
+            const errorText = await response.text().catch(() => '')
+            console.error(`[RAG Cache API] Backend responded ${response.status}:`, errorText)
+            backendError = `Backend responded ${response.status}`
           }
         }
       } catch (err) {
-        backendError = err instanceof Error ? err.message : String(err)
+        console.error('[RAG Cache API] Backend invalidation error:', err)
+        backendError = 'Backend ChromaDB invalidation failed'
       }
 
-      return NextResponse.json({
-        success: backendError === null,
-        agentId,
-        inMemoryRemoved,
-        chromaDb: backendResult ?? { error: backendError },
-        audit,
-      })
+      return NextResponse.json(
+        {
+          success: backendError === null,
+          agentId,
+          inMemoryRemoved,
+          chromaDb: backendResult ?? { error: backendError },
+          audit,
+        },
+        { headers: NO_STORE }
+      )
     }
 
     if (body.clearAll) {
       ragCache.clear()
-      return NextResponse.json({
-        success: true,
-        message: 'All cache entries cleared',
-        audit,
-      })
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'All cache entries cleared',
+          audit,
+        },
+        { headers: NO_STORE }
+      )
     }
 
     return NextResponse.json(
       { success: false, error: 'Invalid cache invalidation request' },
-      { status: 400 }
+      { status: 400, headers: NO_STORE }
     )
   } catch (error) {
     console.error('[RAG Cache API] Failed to invalidate cache:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to invalidate cache',
+        error: 'Failed to invalidate cache',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

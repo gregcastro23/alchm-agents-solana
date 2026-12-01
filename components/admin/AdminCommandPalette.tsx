@@ -61,10 +61,10 @@ export function AdminCommandPalette({ triggerLabel = 'Quick jump' }: { triggerLa
     if (q.startsWith('@') && q.length > 1) {
       dynamic.push({
         id: `dynamic:email:${q}`,
-        label: `Inspect operator/user ${q}`,
+        label: `Inspect user ${q}`,
         group: 'Jump action',
-        href: adminHref(`/admin/agents?q=${encodeURIComponent(q.slice(1))}`),
-        hint: 'Search agents & user activity',
+        href: adminHref(`/admin/users?q=${encodeURIComponent(q.slice(1))}`),
+        hint: 'Open Users directory filtered by query',
       })
     } else if (lower.startsWith('agent:') && q.length > 6) {
       const term = q.slice(6).trim()
@@ -211,7 +211,7 @@ export function AdminCommandPalette({ triggerLabel = 'Quick jump' }: { triggerLa
                 navigateTo(results[clampedIdx].href)
               }
             }}
-            placeholder="Filter 20 admin consoles, type @user, agent:name, or /admin/..."
+            placeholder={`Filter ${baseItems.length} admin consoles, type @user, agent:name, or /admin/...`}
             className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/50 focus:outline-none"
           />
         </div>

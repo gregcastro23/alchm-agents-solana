@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { adminErrorResponse, requireAdmin } from '@/lib/admin-auth'
 import { recordAdminAction } from '@/lib/admin/audit'
@@ -12,6 +13,48 @@ import { requireAdminRequest } from '@/lib/security/privileged-api-auth'
  * `prisma.user` model and a divergent hardcoded email list).
  */
 
+export const dynamic = 'force-dynamic'
+
+const NO_STORE = { 'Cache-Control': 'no-store' }
+const MAX_TIME_RANGE_HOURS = 24 * 90
+const MAX_NOTIFICATION_RECIPIENTS = 100
+const MAX_EXPORT_ROWS = 1000
+
+const SystemStatsActionSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('clear_cache'),
+      data: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('send_system_notification'),
+      data: z
+        .object({
+          message: z.string().trim().min(1).max(2000),
+          type: z.string().trim().min(1).max(60).optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('export_data'),
+      data: z
+        .object({
+          format: z.enum(['json']).optional(),
+          tables: z
+            .array(z.enum(['users', 'interactions', 'evolutions']))
+            .max(3)
+            .optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+])
+
 export async function GET(req: NextRequest) {
   try {
     const admin = await requireAdmin()
@@ -20,7 +63,10 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url)
-    const timeRange = parseInt(searchParams.get('timeRange') || '24') // hours
+    const rawTimeRange = Number(searchParams.get('timeRange') ?? '24') // hours
+    const timeRange = Number.isFinite(rawTimeRange)
+      ? Math.max(1, Math.min(MAX_TIME_RANGE_HOURS, Math.round(rawTimeRange)))
+      : 24
 
     // Get system health from performance monitor
     const systemHealth = performanceMonitor.getSystemHealth()
@@ -141,52 +187,58 @@ export async function GET(req: NextRequest) {
       loadAverage: process.platform === 'linux' ? require('os').loadavg() : [0, 0, 0],
     }
 
-    return NextResponse.json({
-      success: true,
-      systemStats: {
-        overview: {
-          totalUsers,
-          activeUsers,
-          totalInteractions,
-          recentInteractions,
-          totalAgentEvolutions,
-          recentEvolutions,
-          timeRange: `${timeRange} hours`,
+    return NextResponse.json(
+      {
+        success: true,
+        systemStats: {
+          overview: {
+            totalUsers,
+            activeUsers,
+            totalInteractions,
+            recentInteractions,
+            totalAgentEvolutions,
+            recentEvolutions,
+            timeRange: `${timeRange} hours`,
+          },
+          performance: {
+            systemHealth,
+            slowEndpoints,
+            systemMetrics,
+          },
+          users: {
+            tierDistribution: tierDistribution.map((t: any) => ({
+              tier: t.tier,
+              count: t._count?.tier || 0,
+            })),
+            growthRate:
+              totalUsers > 0 && activeUsers > 0
+                ? `${((activeUsers / totalUsers) * 100).toFixed(1)}%`
+                : '0%',
+          },
+          agents: {
+            popularAgents: popularAgents.map((a: any) => ({
+              agentId: a.agentId,
+              interactionCount: a._count?.agentId || 0,
+            })),
+            evolutionLevels: evolutionLevels.map((l: any) => ({
+              level: l.currentLevel,
+              count: l._count?.currentLevel || 0,
+            })),
+          },
+          errors: {
+            recentErrorLogs: errorLogs.map((error: any) => ({
+              id: error.id,
+              timestamp: error.createdAt,
+              source: error.pageUrl,
+              message: error.monicaResponse?.substring(0, 200),
+            })),
+            errorRate: systemHealth.errorRate,
+          },
+          timestamp: now.toISOString(),
         },
-        performance: {
-          systemHealth,
-          slowEndpoints,
-          systemMetrics,
-        },
-        users: {
-          tierDistribution: tierDistribution.map((t: any) => ({
-            tier: t.tier,
-            count: t._count?.tier || 0,
-          })),
-          growthRate: activeUsers > 0 ? `${((activeUsers / totalUsers) * 100).toFixed(1)}%` : '0%',
-        },
-        agents: {
-          popularAgents: popularAgents.map((a: any) => ({
-            agentId: a.agentId,
-            interactionCount: a._count?.agentId || 0,
-          })),
-          evolutionLevels: evolutionLevels.map((l: any) => ({
-            level: l.currentLevel,
-            count: l._count?.currentLevel || 0,
-          })),
-        },
-        errors: {
-          recentErrorLogs: errorLogs.map((error: any) => ({
-            id: error.id,
-            timestamp: error.createdAt,
-            source: error.pageUrl,
-            message: error.monicaResponse?.substring(0, 200),
-          })),
-          errorRate: systemHealth.errorRate,
-        },
-        timestamp: now.toISOString(),
       },
-    })
+      { headers: NO_STORE }
+    )
   } catch (error) {
     console.error('Admin system stats error:', error)
     return NextResponse.json(
@@ -194,7 +246,7 @@ export async function GET(req: NextRequest) {
         success: false,
         error: 'Failed to get system statistics',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }
@@ -203,90 +255,93 @@ export async function POST(req: NextRequest) {
   const access = await requireAdminRequest(req)
   if (!access.ok) return access.response
 
+  let rawBody: unknown
   try {
-    const { action, data = {} } = await req.json()
-    if (!['clear_cache', 'send_system_notification', 'export_data'].includes(action)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid admin action',
-        },
-        { status: 400 }
-      )
-    }
+    rawBody = await req.json()
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Invalid JSON body' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
 
+  const parsed = SystemStatsActionSchema.safeParse(rawBody)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid admin action' },
+      { status: 400, headers: NO_STORE }
+    )
+  }
+
+  try {
     const audit = await recordAdminAction(access.admin, {
-      action: `system.${action}.requested`,
+      action: `system.${parsed.data.action}.requested`,
       targetType: 'system',
-      targetId: action,
+      targetId: parsed.data.action,
       after: { requested: true },
     })
     if (!audit.recorded) {
+      console.error('[admin/system-stats] Mandatory audit write failed:', audit.reason)
       return NextResponse.json(
-        { success: false, error: `Mandatory audit write failed: ${audit.reason}` },
-        { status: 503 }
+        { success: false, error: 'Mandatory audit log unavailable; mutation aborted' },
+        { status: 503, headers: NO_STORE }
       )
     }
 
-    switch (action) {
+    switch (parsed.data.action) {
       case 'clear_cache':
         // Clear performance metrics
         performanceMonitor.clearMetrics()
-        return NextResponse.json({
-          success: true,
-          message: 'Performance cache cleared',
-          audit,
-        })
+        return NextResponse.json(
+          {
+            success: true,
+            message: 'Performance cache cleared',
+            audit,
+          },
+          { headers: NO_STORE }
+        )
 
       case 'send_system_notification': {
-        // Send notification to all users
-        const { message, type } = data
-        try {
-          // Get all users
-          const users = await (prisma as any).users.findMany({
-            select: { id: true, email: true },
-          })
+        const { message, type } = parsed.data.data
+        const notificationType = type || 'system_announcement'
+        const users = await prisma.users.findMany({
+          take: MAX_NOTIFICATION_RECIPIENTS,
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        })
 
-          // Send notification to each user (would batch this in production)
-          for (const user of users.slice(0, 10)) {
-            // Limit to 10 for demo
-            await fetch(
-              `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/notifications`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  type: type || 'system_announcement',
-                  userId: user.email,
-                  metadata: { message, adminSent: true },
-                }),
-              }
-            )
-          }
-
-          return NextResponse.json({
-            success: true,
-            message: `System notification sent to ${users.length} users`,
-            audit,
+        if (users.length > 0) {
+          await prisma.notifications.createMany({
+            data: users.map(user => ({
+              userId: user.id,
+              type: notificationType,
+              title: 'System Announcement',
+              message,
+              data: { channel: 'system', adminSent: true },
+            })),
           })
-        } catch (error) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: 'Failed to send system notification',
-            },
-            { status: 500 }
-          )
         }
+
+        return NextResponse.json(
+          {
+            success: true,
+            deliveredCount: users.length,
+            message: `System notification recorded for ${users.length} user(s)`,
+            audit,
+          },
+          { headers: NO_STORE }
+        )
       }
 
       case 'export_data': {
-        // Export system data for backup
-        const { format, tables } = data
-        const exportData: any = {}
+        const format = parsed.data.data?.format ?? 'json'
+        const tables = parsed.data.data?.tables ?? []
+        const exportData: Record<string, unknown> = {}
 
-        if (tables?.includes('users')) {
-          exportData.users = await (prisma as any).users.findMany({
+        if (tables.includes('users')) {
+          exportData.users = await prisma.users.findMany({
+            take: MAX_EXPORT_ROWS,
+            orderBy: { createdAt: 'desc' },
             select: {
               email: true,
               name: true,
@@ -297,28 +352,30 @@ export async function POST(req: NextRequest) {
           })
         }
 
-        if (tables?.includes('interactions')) {
-          exportData.interactions = await (prisma as any).consciousness_interactions.findMany({
-            take: 1000, // Limit for demo
+        if (tables.includes('interactions')) {
+          exportData.interactions = await prisma.consciousness_interactions.findMany({
+            take: MAX_EXPORT_ROWS,
             orderBy: { timestamp: 'desc' },
           })
         }
 
-        if (tables?.includes('evolutions')) {
-          exportData.evolutions = await (prisma as any).agent_evolution_states.findMany()
+        if (tables.includes('evolutions')) {
+          exportData.evolutions = await prisma.agent_evolution_states.findMany({
+            take: MAX_EXPORT_ROWS,
+          })
         }
 
-        return NextResponse.json({
-          success: true,
-          exportData,
-          timestamp: new Date().toISOString(),
-          format: format || 'json',
-          audit,
-        })
+        return NextResponse.json(
+          {
+            success: true,
+            exportData,
+            timestamp: new Date().toISOString(),
+            format,
+            audit,
+          },
+          { headers: NO_STORE }
+        )
       }
-
-      default:
-        return NextResponse.json({ success: false, error: 'Invalid admin action' }, { status: 400 })
     }
   } catch (error) {
     console.error('Admin action error:', error)
@@ -327,7 +384,7 @@ export async function POST(req: NextRequest) {
         success: false,
         error: 'Failed to execute admin action',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     )
   }
 }

@@ -59,7 +59,10 @@ export function isAdminSession(user?: AdminSessionUser | null) {
 }
 
 export function adminErrorResponse(result: AdminAuthFailure) {
-  return NextResponse.json({ error: result.error }, { status: result.status })
+  return NextResponse.json(
+    { error: result.error },
+    { status: result.status, headers: { 'Cache-Control': 'no-store' } }
+  )
 }
 
 async function getSessionUser(): Promise<AdminSessionUser | null> {

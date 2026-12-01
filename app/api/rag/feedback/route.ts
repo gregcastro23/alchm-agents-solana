@@ -189,25 +189,28 @@ export async function GET(request: NextRequest) {
       where: { ...where, sourcesHelpful: true },
     })
 
-    return NextResponse.json({
-      feedback: feedback.map(f => ({ ...f, timestamp: f.timestamp.toISOString() })),
-      pagination: {
-        total: totalCount,
-        limit,
-        offset,
-        hasMore: offset + limit < totalCount,
+    return NextResponse.json(
+      {
+        feedback: feedback.map(f => ({ ...f, timestamp: f.timestamp.toISOString() })),
+        pagination: {
+          total: totalCount,
+          limit,
+          offset,
+          hasMore: offset + limit < totalCount,
+        },
+        stats: {
+          totalFeedback: stats._count.id,
+          avgStarRating: stats._avg.starRating || 0,
+          positiveCount,
+          negativeCount,
+          sourcesHelpfulCount,
+          positiveRate: stats._count.id > 0 ? positiveCount / stats._count.id : 0,
+          feedbackWithRating: stats._count.starRating || 0,
+          feedbackWithThumb: stats._count.thumbsUp || 0,
+        },
       },
-      stats: {
-        totalFeedback: stats._count.id,
-        avgStarRating: stats._avg.starRating || 0,
-        positiveCount,
-        negativeCount,
-        sourcesHelpfulCount,
-        positiveRate: stats._count.id > 0 ? positiveCount / stats._count.id : 0,
-        feedbackWithRating: stats._count.starRating || 0,
-        feedbackWithThumb: stats._count.thumbsUp || 0,
-      },
-    })
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('[RAG Feedback API] Error querying feedback:', error)
     return NextResponse.json(
@@ -215,7 +218,7 @@ export async function GET(request: NextRequest) {
         error: 'Failed to query feedback',
         details: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
 }

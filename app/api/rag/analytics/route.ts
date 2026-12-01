@@ -217,36 +217,39 @@ export async function GET(request: NextRequest) {
               ? ('fair' as const)
               : ('poor' as const)
 
-    return NextResponse.json({
-      contract: {
-        version: 1,
-        generatedAt: new Date().toISOString(),
-        source: 'postgres',
-        status: dataStatus,
-        healthStatus,
-        content: 'redacted',
+    return NextResponse.json(
+      {
+        contract: {
+          version: 1,
+          generatedAt: new Date().toISOString(),
+          source: 'postgres',
+          status: dataStatus,
+          healthStatus,
+          content: 'redacted',
+        },
+        queries: queries.map(q => ({
+          ...q,
+          timestamp: q.timestamp.toISOString(),
+        })),
+        pagination: {
+          total: totalCount,
+          limit,
+          offset,
+          hasMore: offset + limit < totalCount,
+        },
+        stats: {
+          totalQueries: stats._count.id,
+          ragUsageRate: stats._count.id > 0 ? ragUsedCount / stats._count.id : 0,
+          successRate: stats._count.id > 0 ? successCount / stats._count.id : 0,
+          avgRetrievalTime: stats._avg.retrievalTime || 0,
+          avgGenerationTime: stats._avg.generationTime || 0,
+          avgTotalTime: stats._avg.totalTime || 0,
+          avgRelevance: stats._avg.avgRelevance || 0,
+          totalSources: stats._sum.sourcesRetrieved || 0,
+        },
       },
-      queries: queries.map(q => ({
-        ...q,
-        timestamp: q.timestamp.toISOString(),
-      })),
-      pagination: {
-        total: totalCount,
-        limit,
-        offset,
-        hasMore: offset + limit < totalCount,
-      },
-      stats: {
-        totalQueries: stats._count.id,
-        ragUsageRate: stats._count.id > 0 ? ragUsedCount / stats._count.id : 0,
-        successRate: stats._count.id > 0 ? successCount / stats._count.id : 0,
-        avgRetrievalTime: stats._avg.retrievalTime || 0,
-        avgGenerationTime: stats._avg.generationTime || 0,
-        avgTotalTime: stats._avg.totalTime || 0,
-        avgRelevance: stats._avg.avgRelevance || 0,
-        totalSources: stats._sum.sourcesRetrieved || 0,
-      },
-    })
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('[RAG Analytics API] Error querying analytics:', error)
     return NextResponse.json(
@@ -254,7 +257,7 @@ export async function GET(request: NextRequest) {
         error: 'Failed to query analytics',
         details: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
 }
