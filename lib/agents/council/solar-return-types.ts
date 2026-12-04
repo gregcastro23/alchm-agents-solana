@@ -9,7 +9,7 @@ import { CANONICAL_SIGNS, type CanonicalSign, type SpeechAct } from './council-s
 export { COUNCIL_PLANETS }
 export type { CouncilPlanet, CouncilPlanetKey, CouncilSpeakerKey, CanonicalSign, SpeechAct }
 
-export const SOLAR_RETURN_COUNCIL_VERSION = 'solar-return-council-v1'
+export const SOLAR_RETURN_COUNCIL_VERSION = 'solar-return-council-v2'
 
 export type EphemerisQuality = 'verified' | 'approximate'
 export type EphemerisSource = 'swiss-ephemeris' | 'vsop87-approximation'
@@ -82,6 +82,34 @@ export interface SolarAlignment {
   minute: number
 }
 
+export interface SolarReturnAspectSummary {
+  bodyA: CouncilPlanet
+  bodyB: CouncilPlanet
+  aspectName: string
+  quality: 'harmonious' | 'dynamic' | 'neutral'
+  orb: number
+  phase: 'applying' | 'separating' | 'exact' | 'unknown'
+  scope: 'return' | 'reference' | 'cross-epoch'
+}
+
+export interface SolarReturnLunarSummary {
+  phase: string
+  elongation: number
+  illumination: number
+  sign: CanonicalSign
+}
+
+export interface SolarReturnPlacementContext {
+  returnSign: CanonicalSign
+  referenceSign: CanonicalSign
+  returnRetrograde: boolean
+  referenceRetrograde: boolean
+  returnDignity: string
+  referenceDignity: string
+  highlightAspect?: string
+  lunarPhase?: string
+}
+
 export interface YearOverYearTelemetry {
   solarAlignment: SolarAlignment
   returnSky: SolarReturnSkySnapshot
@@ -103,6 +131,11 @@ export interface YearOverYearTelemetry {
     heat: number
     reactivity: number
   }
+  returnAspects?: SolarReturnAspectSummary[]
+  referenceAspects?: SolarReturnAspectSummary[]
+  crossEpochAspects?: SolarReturnAspectSummary[]
+  returnLunar?: SolarReturnLunarSummary
+  referenceLunar?: SolarReturnLunarSummary
 }
 
 export type SolarReturnTurnRole = 'opening' | 'integration' | 'planetary-reading' | 'closing'
@@ -125,6 +158,7 @@ export interface SolarReturnCouncilTurn {
   coverageIds: string[]
   targetTurnId?: string
   provenance: SolarReturnTurnProvenance
+  placementContext?: SolarReturnPlacementContext
 }
 
 export interface SolarReturnCouncilEdition {

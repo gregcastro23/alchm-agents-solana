@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Calendar,
@@ -12,6 +12,7 @@ import {
   Flame,
   Globe,
   Layers,
+  MessageSquare,
   RefreshCw,
   Send,
   Sparkles,
@@ -21,6 +22,7 @@ import NatalWheelSvg, { type WheelBody } from '@/components/charts/natal-wheel-s
 import { useSolarReturnCouncil } from '@/hooks/useSolarReturnCouncil'
 import { DailyPlanetaryCouncil } from './daily-planetary-council'
 import { ModeSwitcher } from './council-mode-switcher'
+import { SolarReturnCouncilTurnSchema } from '@/lib/agents/council/solar-return-edition-schema'
 import {
   COUNCIL_PLANETS,
   type CouncilPlanet,
@@ -28,6 +30,7 @@ import {
   type ShiftedRuler,
   type SolarReturnCouncilEdition,
   type SolarReturnCouncilTurn,
+  type SolarReturnPlacementContext,
   type SolarReturnPlanetPlacement,
   type YearOverYearTelemetry,
 } from '@/lib/agents/council/solar-return-types'
@@ -106,10 +109,12 @@ function DualSolarReturnWheels({
   telemetry,
   yearsAgo,
   anchorDate,
+  onAskPlanet,
 }: {
   telemetry: YearOverYearTelemetry
   yearsAgo: number
   anchorDate: string
+  onAskPlanet?: (planet: CouncilPlanet) => void
 }) {
   const [selectedPlanet, setSelectedPlanet] = useState<string | null>(null)
   const [showLedger, setShowLedger] = useState(false)
@@ -202,7 +207,7 @@ function DualSolarReturnWheels({
             <span className="text-base text-amber-300">{PLANET_GLYPH[activePlanetKey]}</span>
             <span className="font-semibold text-[#e0e4d2]">{`${activePlanetKey} Cycle Shift`}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
             <span className="text-amber-200">
               {`${returnYear}: ${selectedReturnPos.sign} ${selectedReturnPos.degree.toFixed(1)}°${selectedReturnPos.retrograde ? ' ℞' : ''} (${selectedReturnPos.dignity})`}
             </span>
@@ -210,6 +215,16 @@ function DualSolarReturnWheels({
             <span className="text-[#b8fc4b]">
               {`${refYear}: ${selectedRefPos.sign} ${selectedRefPos.degree.toFixed(1)}°${selectedRefPos.retrograde ? ' ℞' : ''} (${selectedRefPos.dignity})`}
             </span>
+            {onAskPlanet && (
+              <button
+                type="button"
+                onClick={() => onAskPlanet(activePlanetKey)}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1 font-sans text-[11px] font-medium text-amber-200 hover:bg-amber-400/25"
+              >
+                <MessageSquare className="h-3 w-3" />
+                <span>{`Ask ${activePlanetKey} about this shift`}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -523,10 +538,51 @@ function DualSkyComparisonStrip({ telemetry }: { telemetry: YearOverYearTelemetr
   )
 }
 
-function TurnCard({ turn }: { turn: SolarReturnCouncilTurn }) {
+function resolveTurnPlacementContext(
+  turn: SolarReturnCouncilTurn,
+  telemetry?: YearOverYearTelemetry
+): SolarReturnPlacementContext | null {
+  if (turn.placementContext) return turn.placementContext
+  if (!telemetry || turn.speakerKey === 'gregory') return null
+  const planet = COUNCIL_PLANETS.find(p => p.toLowerCase() === turn.speakerKey)
+  if (!planet) return null
+  const ret = telemetry.returnSky.positions[planet]
+  const ref = telemetry.referenceSky.positions[planet]
+  if (!ret || !ref) return null
+  const aspect = telemetry.returnAspects?.find(a => a.bodyA === planet || a.bodyB === planet)
+  const highlightAspect = aspect
+    ? `${aspect.aspectName} ${aspect.bodyA === planet ? aspect.bodyB : aspect.bodyA}`
+    : undefined
+  const lunarPhase =
+    planet === 'Moon' && telemetry.returnLunar && telemetry.referenceLunar
+      ? `${telemetry.returnLunar.phase} → ${telemetry.referenceLunar.phase}`
+      : undefined
+  return {
+    returnSign: ret.sign,
+    referenceSign: ref.sign,
+    returnRetrograde: ret.retrograde,
+    referenceRetrograde: ref.retrograde,
+    returnDignity: ret.dignity,
+    referenceDignity: ref.dignity,
+    highlightAspect,
+    lunarPhase,
+  }
+}
+
+function TurnCard({
+  turn,
+  telemetry,
+}: {
+  turn: SolarReturnCouncilTurn
+  telemetry?: YearOverYearTelemetry
+}) {
   const [expanded, setExpanded] = useState(false)
   const style = SPEAKER_STYLE[turn.speakerKey] || SPEAKER_STYLE.gregory
   const isHost = turn.speakerKey === 'gregory'
+  const placementCtx = useMemo(
+    () => resolveTurnPlacementContext(turn, telemetry),
+    [turn, telemetry]
+  )
 
   const hostRoleBadge =
     turn.role === 'opening'
@@ -536,6 +592,16 @@ function TurnCard({ turn }: { turn: SolarReturnCouncilTurn }) {
         : turn.role === 'closing'
           ? 'Conclave Synthesis'
           : 'Host'
+
+  const motionBadge = placementCtx
+    ? placementCtx.returnRetrograde && !placementCtx.referenceRetrograde
+      ? '℞ → Direct'
+      : !placementCtx.returnRetrograde && placementCtx.referenceRetrograde
+        ? 'Direct → ℞'
+        : placementCtx.returnRetrograde
+          ? '℞ Station'
+          : null
+    : null
 
   return (
     <li
@@ -562,6 +628,43 @@ function TurnCard({ turn }: { turn: SolarReturnCouncilTurn }) {
           {isHost && (
             <span className="rounded bg-[#b8fc4b]/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#b8fc4b]">
               {hostRoleBadge}
+            </span>
+          )}
+
+          {placementCtx && (
+            <span
+              data-testid={`placement-chip-${turn.id}`}
+              className="inline-flex items-center gap-1 rounded border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200"
+            >
+              {placementCtx.returnSign === placementCtx.referenceSign
+                ? `${placementCtx.returnSign} (Continuous)`
+                : `${placementCtx.returnSign} → ${placementCtx.referenceSign}`}
+            </span>
+          )}
+
+          {placementCtx && (
+            <span className="rounded border border-[#424936]/60 bg-[#050506] px-2 py-0.5 font-mono text-[10px] text-[#c2cab0]">
+              {placementCtx.returnDignity === placementCtx.referenceDignity
+                ? placementCtx.returnDignity
+                : `${placementCtx.returnDignity} → ${placementCtx.referenceDignity}`}
+            </span>
+          )}
+
+          {motionBadge && (
+            <span className="rounded border border-purple-400/30 bg-purple-500/10 px-1.5 py-0.5 font-mono text-[10px] text-purple-200">
+              {motionBadge}
+            </span>
+          )}
+
+          {placementCtx?.highlightAspect && (
+            <span className="rounded border border-[#7bd1fa]/30 bg-[#7bd1fa]/10 px-2 py-0.5 font-mono text-[10px] text-[#7bd1fa]">
+              {placementCtx.highlightAspect}
+            </span>
+          )}
+
+          {placementCtx?.lunarPhase && (
+            <span className="rounded border border-slate-400/30 bg-slate-500/10 px-2 py-0.5 font-mono text-[10px] text-slate-200">
+              {placementCtx.lunarPhase}
             </span>
           )}
 
@@ -618,52 +721,317 @@ function TurnCard({ turn }: { turn: SolarReturnCouncilTurn }) {
 
 export { ModeSwitcher }
 
-function FollowUpContainer() {
+interface SolarChatExchange {
+  question: string
+  targetDelegate: CouncilSpeakerKey | null
+  turns: SolarReturnCouncilTurn[]
+}
+
+function buildStarterPrompts(
+  edition: SolarReturnCouncilEdition,
+  yearsAgo: number
+): Array<{ label: string; question: string; delegate?: CouncilSpeakerKey }> {
+  const { telemetry } = edition
+  const returnYear = new Date(telemetry.returnSky.iso).getUTCFullYear()
+  const refYear = new Date(telemetry.referenceSky.iso).getUTCFullYear()
+  const moonShift = telemetry.shiftedRulers.find(r => r.planet === 'Moon')
+  const topAspect = telemetry.returnAspects?.[0]
+
+  const prompts: Array<{ label: string; question: string; delegate?: CouncilSpeakerKey }> = []
+
+  if (moonShift?.shifted) {
+    prompts.push({
+      label: `Moon: ${moonShift.fromSign} → ${moonShift.toSign}`,
+      question: `How does Moon shifting from ${moonShift.fromSign} to ${moonShift.toSign} change my daily emotional rhythm?`,
+      delegate: 'moon',
+    })
+  } else {
+    const moonSign = telemetry.returnSky.positions.Moon.sign
+    const phase = telemetry.returnLunar?.phase ?? 'return'
+    prompts.push({
+      label: `Moon in ${moonSign}`,
+      question: `How does the ${phase} Moon in ${moonSign} shape my inner grounding across this cycle?`,
+      delegate: 'moon',
+    })
+  }
+
+  if (topAspect) {
+    prompts.push({
+      label: `${topAspect.bodyA} ${topAspect.aspectName} ${topAspect.bodyB}`,
+      question: `What does ${topAspect.bodyA} holding a ${topAspect.aspectName.toLowerCase()} with ${topAspect.bodyB} ask of me between ${returnYear} and ${refYear}?`,
+      delegate: topAspect.bodyA.toLowerCase() as CouncilSpeakerKey,
+    })
+  } else {
+    prompts.push({
+      label: `${telemetry.solarAlignment.sign} Solar Axis`,
+      question: `How do I align my ${telemetry.solarAlignment.sign} solar return priorities with today's sky?`,
+      delegate: 'sun',
+    })
+  }
+
+  prompts.push({
+    label: yearsAgo === 1 ? 'Carry Forward vs Release' : `${yearsAgo}Y Cycle Audit`,
+    question: `What commitments from ${returnYear} are ready to mature or be released in ${refYear}?`,
+    delegate: 'saturn',
+  })
+
+  return prompts
+}
+
+function SolarReturnChatPanel({
+  edition,
+  anchorDate,
+  yearsAgo,
+  selectedDelegate,
+  onSelectDelegate,
+  chatSectionRef,
+}: {
+  edition: SolarReturnCouncilEdition
+  anchorDate: string
+  yearsAgo: number
+  selectedDelegate: CouncilSpeakerKey | null
+  onSelectDelegate: (key: CouncilSpeakerKey | null) => void
+  chatSectionRef?: React.RefObject<HTMLDivElement | null>
+}) {
   const [question, setQuestion] = useState('')
-  const [submitted, setSubmitted] = useState<string | null>(null)
+  const [exchanges, setExchanges] = useState<SolarChatExchange[]>([])
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const requestRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    setExchanges([])
+    setError(null)
+    setSending(false)
+    return () => requestRef.current?.abort()
+  }, [edition.id])
+
+  const starterPrompts = useMemo(
+    () => buildStarterPrompts(edition, yearsAgo),
+    [edition, yearsAgo]
+  )
+
+  const submitQuestion = async (
+    rawText: string,
+    overrideDelegate?: CouncilSpeakerKey | null
+  ) => {
+    const text = rawText.trim()
+    if (!text || sending) return
+    const activeDelegate = overrideDelegate !== undefined ? overrideDelegate : selectedDelegate
+
+    const controller = new AbortController()
+    requestRef.current = controller
+    setSending(true)
+    setError(null)
+
+    try {
+      const response = await fetch('/api/agents/council-solar-return/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          date: anchorDate || edition.date,
+          yearsAgo,
+          question: text,
+          targetDelegate: activeDelegate ?? undefined,
+          recentTurns: exchanges
+            .flatMap(ex => ex.turns)
+            .slice(-6)
+            .map(t => ({
+              id: t.id,
+              speakerKey: t.speakerKey,
+              speakerName: t.speakerName,
+              text: t.text,
+              newClaim: t.newClaim,
+              speechAct: t.speechAct,
+            })),
+        }),
+      })
+
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(
+          payload.error ||
+            payload.message ||
+            'The Solar Return Council could not answer right now. Please try again.'
+        )
+      }
+
+      const parsedTurns = SolarReturnCouncilTurnSchema.array()
+        .min(1)
+        .max(6)
+        .safeParse(payload.turns)
+      if (!parsedTurns.success) {
+        throw new Error('The council returned an unreadable reply. Please try again.')
+      }
+
+      if (controller.signal.aborted) return
+      setExchanges(prev => [
+        ...prev,
+        {
+          question: text,
+          targetDelegate: activeDelegate,
+          turns: parsedTurns.data as SolarReturnCouncilTurn[],
+        },
+      ])
+      setQuestion('')
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : 'Unable to reach the Solar Return Council right now.'
+        )
+      }
+    } finally {
+      if (requestRef.current === controller) {
+        setSending(false)
+        requestRef.current = null
+      }
+    }
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!question.trim()) return
-    setSubmitted(question.trim())
-    setQuestion('')
+    void submitQuestion(question)
   }
 
   return (
-    <div className="rounded-xl border border-[#424936]/60 bg-[#090b0e] p-4 sm:p-5">
-      <h4 className="font-headline-sm text-sm text-[#7bd1fa]">
-        Inquire into the Solar Return Conclave
-      </h4>
-      <p className="mt-1 text-xs text-[#8c947c]">
-        Ask Gregory and the planetary delegates how this 1-year celestial delta influences your
-        current cycle.
-      </p>
+    <div
+      ref={chatSectionRef}
+      className="rounded-xl border border-[#424936]/70 bg-[#090b0e] p-4 sm:p-5 space-y-4"
+    >
+      <div>
+        <h4 className="font-headline-sm text-sm text-[#7bd1fa]">
+          Inquire into the Solar Return Conclave
+        </h4>
+        <p className="mt-1 text-xs text-[#8c947c]">
+          Address the whole circle or pick a specific planetary delegate to hear how this{' '}
+          {yearsAgo === 1 ? '1-year' : `${yearsAgo}-year`} placement shift answers your question.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
+      {/* Delegate targeting pills */}
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Target planetary delegate">
+        <button
+          type="button"
+          onClick={() => onSelectDelegate(null)}
+          aria-pressed={selectedDelegate === null}
+          className={`rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+            selectedDelegate === null
+              ? 'border-[#b8fc4b] bg-[#b8fc4b]/15 font-semibold text-[#b8fc4b]'
+              : 'border-[#424936]/70 bg-[#050506] text-[#c2cab0] hover:border-[#b8fc4b]/40'
+          }`}
+        >
+          ✦ All Council
+        </button>
+        {COUNCIL_PLANETS.map(planet => {
+          const key = planet.toLowerCase() as CouncilSpeakerKey
+          const style = SPEAKER_STYLE[key]
+          const active = selectedDelegate === key
+          return (
+            <button
+              key={planet}
+              type="button"
+              onClick={() => onSelectDelegate(active ? null : key)}
+              aria-pressed={active}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                active
+                  ? 'border-amber-400 bg-amber-400/20 font-semibold text-amber-200'
+                  : 'border-[#424936]/70 bg-[#050506] text-[#c2cab0] hover:border-amber-400/40'
+              }`}
+            >
+              <span style={{ color: style.color }}>{style.glyph}</span>
+              <span>{planet}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Contextual starter prompts */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-[#8c947c] mr-1">
+          Try:
+        </span>
+        {starterPrompts.map(starter => (
+          <button
+            key={starter.label}
+            type="button"
+            disabled={sending}
+            onClick={() => {
+              if (starter.delegate) onSelectDelegate(starter.delegate)
+              setQuestion(starter.question)
+              void submitQuestion(starter.question, starter.delegate ?? selectedDelegate)
+            }}
+            className="rounded-lg border border-[#7bd1fa]/25 bg-[#7bd1fa]/[0.05] px-2.5 py-1 text-[11px] text-[#c2cab0] hover:border-[#7bd1fa]/60 hover:text-[#e0e4d2] disabled:opacity-50"
+          >
+            {starter.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Live multi-turn exchanges */}
+      {exchanges.length > 0 && (
+        <div className="space-y-4 border-t border-[#424936]/50 pt-4" aria-live="polite">
+          {exchanges.map((exchange, idx) => (
+            <div key={`${idx}-${exchange.question.slice(0, 16)}`} className="space-y-3">
+              <div className="rounded-lg border border-amber-400/30 bg-amber-400/[0.05] p-3 text-xs text-[#e0e4d2]">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300 block mb-1">
+                  {exchange.targetDelegate
+                    ? `Your question to ${exchange.targetDelegate.charAt(0).toUpperCase() + exchange.targetDelegate.slice(1)}`
+                    : 'Your question to the Solar Return Council'}
+                </span>
+                <p>{exchange.question}</p>
+              </div>
+              <ol className="space-y-2.5" aria-label="Solar Return Follow-Up Replies">
+                {exchange.turns.map(turn => (
+                  <TurnCard key={turn.id} turn={turn} telemetry={edition.telemetry} />
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {sending && (
+        <div className="flex items-center gap-2 rounded-lg border border-[#424936]/50 bg-[#050506] px-3 py-2.5 text-xs text-amber-200">
+          <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
+          <span>
+            Convening{' '}
+            {selectedDelegate
+              ? `${selectedDelegate.charAt(0).toUpperCase() + selectedDelegate.slice(1)} and council delegates`
+              : 'the Solar Return delegates'}
+            …
+          </span>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="flex gap-2">
         <input
           type="text"
           value={question}
           onChange={e => setQuestion(e.target.value)}
           placeholder="Ask about your year-over-year elemental shift..."
           aria-label="Private question for the Solar Return Council"
-          className="min-w-0 flex-1 rounded-lg border border-[#424936] bg-[#050506] px-3 py-2 text-xs text-[#e0e4d2] placeholder-[#8c947c] focus:border-amber-400 focus:outline-none"
+          disabled={sending}
+          className="min-w-0 flex-1 rounded-lg border border-[#424936] bg-[#050506] px-3 py-2 text-xs text-[#e0e4d2] placeholder-[#8c947c] focus:border-amber-400 focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
+          disabled={sending || !question.trim()}
           aria-label="Submit question to Solar Return Council"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-semibold text-[#050506] hover:bg-amber-300"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-semibold text-[#050506] hover:bg-amber-300 disabled:opacity-50"
         >
           <Send className="h-3 w-3" />
-          <span>Ask</span>
+          <span>{sending ? 'Sending…' : 'Ask'}</span>
         </button>
       </form>
-
-      {submitted && (
-        <div className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/[0.04] p-3 text-xs text-[#c2cab0]">
-          <p className="font-medium text-amber-300">Council reflection queued:</p>
-          <p className="mt-0.5 text-[#e0e4d2]">&ldquo;{submitted}&rdquo;</p>
-        </div>
-      )}
     </div>
   )
 }
@@ -686,16 +1054,31 @@ export function SolarReturnCouncil({
   const [activeMode, setActiveMode] = useState<'live' | 'solar-return'>(defaultMode)
   const [yearsAgo, setYearsAgo] = useState<number>(1)
   const [anchorDate, setAnchorDate] = useState<string>('')
+  const [selectedDelegate, setSelectedDelegate] = useState<CouncilSpeakerKey | null>(null)
+  const [voicedOverride, setVoicedOverride] = useState<SolarReturnCouncilEdition | null>(null)
+  const [voicing, setVoicing] = useState(false)
+  const chatSectionRef = useRef<HTMLDivElement | null>(null)
 
   const { state, refresh } = useSolarReturnCouncil({
     date: anchorDate || undefined,
     yearsAgo,
   })
 
+  useEffect(() => {
+    setVoicedOverride(null)
+  }, [anchorDate, yearsAgo])
+
   const useInitial = Boolean(initialEdition && yearsAgo === 1 && !anchorDate)
-  const edition = useInitial ? initialEdition : state.edition
+  const baseEdition = useInitial ? initialEdition : state.edition
+  const edition =
+    voicedOverride && baseEdition && voicedOverride.id === baseEdition.id
+      ? voicedOverride
+      : baseEdition
   const loading = !useInitial && state.loading
   const error = !useInitial ? state.error : null
+  const isBriefingOnly = Boolean(
+    edition && edition.turns.every(t => t.provenance.source === 'grounded_briefing')
+  )
 
   const refYear = useMemo(() => {
     if (anchorDate) {
@@ -712,6 +1095,37 @@ export function SolarReturnCouncil({
   const handleModeChange = (next: 'live' | 'solar-return') => {
     setActiveMode(next)
     onModeSelect?.(next)
+  }
+
+  const handleAskPlanet = (planet: CouncilPlanet) => {
+    const key = planet.toLowerCase() as CouncilSpeakerKey
+    setSelectedDelegate(key)
+    chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  const handleChannelVoice = async () => {
+    if (!edition || voicing) return
+    setVoicing(true)
+    try {
+      const res = await fetch('/api/agents/council-solar-return', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: anchorDate || edition.date,
+          yearsAgo,
+        }),
+      })
+      if (res.ok) {
+        const json = await res.json()
+        if (json?.edition) {
+          setVoicedOverride(json.edition)
+        }
+      }
+    } catch {
+      // Non-fatal; keep showing placement-specific briefing
+    } finally {
+      setVoicing(false)
+    }
   }
 
   if (activeMode === 'live') {
@@ -733,16 +1147,30 @@ export function SolarReturnCouncil({
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <ModeSwitcher mode={activeMode} onModeChange={handleModeChange} />
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={loading}
-          aria-label="Refresh Solar Return Council Edition"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#424936] px-3 py-1.5 text-xs text-[#c2cab0] hover:text-[#e0e4d2] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isBriefingOnly && (
+            <button
+              type="button"
+              onClick={() => void handleChannelVoice()}
+              disabled={voicing || loading}
+              aria-label="Channel Live Council Voice"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/20 disabled:opacity-50"
+            >
+              <Sparkles className={`h-3 w-3 ${voicing ? 'animate-pulse' : ''}`} />
+              <span>{voicing ? 'Channeling…' : 'Channel Live Voice'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={loading}
+            aria-label="Refresh Solar Return Council Edition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#424936] px-3 py-1.5 text-xs text-[#c2cab0] hover:text-[#e0e4d2] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Multi-Year Solar Return Time Machine Controls */}
@@ -856,6 +1284,7 @@ export function SolarReturnCouncil({
               telemetry={edition.telemetry}
               yearsAgo={edition.yearsAgo ?? yearsAgo}
               anchorDate={anchorDate}
+              onAskPlanet={handleAskPlanet}
             />
 
             <div>
@@ -875,12 +1304,19 @@ export function SolarReturnCouncil({
               </h3>
               <ol className="space-y-3" aria-label="Solar Return Conclave Conversation">
                 {edition.turns.map(turn => (
-                  <TurnCard key={turn.id} turn={turn} />
+                  <TurnCard key={turn.id} turn={turn} telemetry={edition.telemetry} />
                 ))}
               </ol>
             </div>
 
-            <FollowUpContainer />
+            <SolarReturnChatPanel
+              edition={edition}
+              anchorDate={anchorDate}
+              yearsAgo={edition.yearsAgo ?? yearsAgo}
+              selectedDelegate={selectedDelegate}
+              onSelectDelegate={setSelectedDelegate}
+              chatSectionRef={chatSectionRef}
+            />
           </>
         ) : loading ? (
           <div className="flex items-center gap-3 py-12 text-sm text-[#8c947c]">

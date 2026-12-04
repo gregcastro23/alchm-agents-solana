@@ -2,6 +2,8 @@ import { getPlanetaryDignity, getSignElement } from '@/lib/astrological-data'
 import { getCurrentPlanetaryPositions } from '@/lib/calculate-transits'
 import { getAllPlanetaryPositions } from '@/lib/swiss-ephemeris-service'
 import { calculateThermodynamics } from '@/lib/thermodynamics/kalchm'
+import { detectAspect } from './aspect-dialogue-engine'
+import { buildLunarState } from './lunar-state'
 import {
   COUNCIL_PLANETS,
   type CanonicalSign,
@@ -13,6 +15,8 @@ import {
   type ESMSBalance,
   type ShiftedRuler,
   type SolarAlignment,
+  type SolarReturnAspectSummary,
+  type SolarReturnLunarSummary,
   type SolarReturnPlanetPlacement,
   type SolarReturnSkySnapshot,
   type ThermodynamicState,
@@ -400,6 +404,63 @@ export function snapSunCusp(
   }
 }
 
+export function computeSkyAspects(
+  placements: Record<CouncilPlanet, SolarReturnPlanetPlacement>,
+  scope: 'return' | 'reference'
+): SolarReturnAspectSummary[] {
+  const aspects: SolarReturnAspectSummary[] = []
+  for (let i = 0; i < COUNCIL_PLANETS.length; i++) {
+    for (let j = i + 1; j < COUNCIL_PLANETS.length; j++) {
+      const bodyA = COUNCIL_PLANETS[i]
+      const bodyB = COUNCIL_PLANETS[j]
+      const a = placements[bodyA]
+      const b = placements[bodyB]
+      if (!a || !b) continue
+      const hit = detectAspect(a.longitude, b.longitude, a.speed, b.speed)
+      if (!hit || !hit.definition.major) continue
+      aspects.push({
+        bodyA,
+        bodyB,
+        aspectName: hit.name,
+        quality: hit.quality,
+        orb: Number(hit.orb.toFixed(2)),
+        phase: hit.phase,
+        scope,
+      })
+    }
+  }
+  return aspects.sort((x, y) => x.orb - y.orb).slice(0, 12)
+}
+
+export function computeCrossEpochAspects(
+  returnPlacements: Record<CouncilPlanet, SolarReturnPlanetPlacement>,
+  referencePlacements: Record<CouncilPlanet, SolarReturnPlanetPlacement>
+): SolarReturnAspectSummary[] {
+  const aspects: SolarReturnAspectSummary[] = []
+  for (const bodyA of COUNCIL_PLANETS) {
+    for (const bodyB of COUNCIL_PLANETS) {
+      if (bodyA === 'Sun' && bodyB === 'Sun') continue
+      const a = returnPlacements[bodyA]
+      const b = referencePlacements[bodyB]
+      if (!a || !b) continue
+      const hit = detectAspect(a.longitude, b.longitude)
+      if (!hit || !hit.definition.major || hit.orb > 4.5) continue
+      // Skip same-planet conjunctions (trivial when a slow outer planet barely moved in 1Y)
+      if (bodyA === bodyB && hit.name === 'Conjunction') continue
+      aspects.push({
+        bodyA,
+        bodyB,
+        aspectName: hit.name,
+        quality: hit.quality,
+        orb: Number(hit.orb.toFixed(2)),
+        phase: 'unknown',
+        scope: 'cross-epoch',
+      })
+    }
+  }
+  return aspects.sort((x, y) => x.orb - y.orb).slice(0, 10)
+}
+
 export function assembleYearOverYearTelemetry(params: {
   referenceDate: Date
   returnDate: Date
@@ -464,6 +525,33 @@ export function assembleYearOverYearTelemetry(params: {
   }
 
   const shiftedRulers = identifyShiftedRulers(returnPlacements, referencePlacements)
+  const returnAspects = computeSkyAspects(returnPlacements, 'return')
+  const referenceAspects = computeSkyAspects(referencePlacements, 'reference')
+  const crossEpochAspects = computeCrossEpochAspects(returnPlacements, referencePlacements)
+
+  const rawReturnLunar = buildLunarState(
+    returnPlacements.Sun.longitude,
+    returnPlacements.Moon.longitude,
+    returnPlacements.Moon.sign
+  )
+  const rawRefLunar = buildLunarState(
+    referencePlacements.Sun.longitude,
+    referencePlacements.Moon.longitude,
+    referencePlacements.Moon.sign
+  )
+
+  const returnLunar: SolarReturnLunarSummary = {
+    phase: rawReturnLunar.phase,
+    elongation: Number(rawReturnLunar.elongation.toFixed(2)),
+    illumination: Number(rawReturnLunar.illumination.toFixed(4)),
+    sign: returnPlacements.Moon.sign,
+  }
+  const referenceLunar: SolarReturnLunarSummary = {
+    phase: rawRefLunar.phase,
+    elongation: Number(rawRefLunar.elongation.toFixed(2)),
+    illumination: Number(rawRefLunar.illumination.toFixed(4)),
+    sign: referencePlacements.Moon.sign,
+  }
 
   return {
     solarAlignment,
@@ -486,6 +574,11 @@ export function assembleYearOverYearTelemetry(params: {
       heat: returnAlch.thermodynamics.heat - refAlch.thermodynamics.heat,
       reactivity: returnAlch.thermodynamics.reactivity - refAlch.thermodynamics.reactivity,
     },
+    returnAspects,
+    referenceAspects,
+    crossEpochAspects,
+    returnLunar,
+    referenceLunar,
   }
 }
 

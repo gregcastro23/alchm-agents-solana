@@ -109,6 +109,34 @@ export const SolarAlignmentSchema = z.object({
   minute: z.number().finite().min(0).lt(60),
 })
 
+export const SolarReturnAspectSummarySchema = z.object({
+  bodyA: z.enum(COUNCIL_PLANETS),
+  bodyB: z.enum(COUNCIL_PLANETS),
+  aspectName: z.string().min(1),
+  quality: z.enum(['harmonious', 'dynamic', 'neutral']),
+  orb: z.number().finite().nonnegative(),
+  phase: z.enum(['applying', 'separating', 'exact', 'unknown']),
+  scope: z.enum(['return', 'reference', 'cross-epoch']),
+})
+
+export const SolarReturnLunarSummarySchema = z.object({
+  phase: z.string().min(1),
+  elongation: z.number().finite(),
+  illumination: z.number().finite().min(0).max(1),
+  sign: z.enum(CANONICAL_SIGNS),
+})
+
+export const SolarReturnPlacementContextSchema = z.object({
+  returnSign: z.enum(CANONICAL_SIGNS),
+  referenceSign: z.enum(CANONICAL_SIGNS),
+  returnRetrograde: z.boolean(),
+  referenceRetrograde: z.boolean(),
+  returnDignity: z.string().min(1),
+  referenceDignity: z.string().min(1),
+  highlightAspect: z.string().optional(),
+  lunarPhase: z.string().optional(),
+})
+
 export const YearOverYearTelemetrySchema = z.object({
   solarAlignment: SolarAlignmentSchema,
   returnSky: SolarReturnSkySnapshotSchema,
@@ -130,6 +158,11 @@ export const YearOverYearTelemetrySchema = z.object({
     heat: z.number().finite(),
     reactivity: z.number().finite(),
   }),
+  returnAspects: z.array(SolarReturnAspectSummarySchema).optional(),
+  referenceAspects: z.array(SolarReturnAspectSummarySchema).optional(),
+  crossEpochAspects: z.array(SolarReturnAspectSummarySchema).optional(),
+  returnLunar: SolarReturnLunarSummarySchema.optional(),
+  referenceLunar: SolarReturnLunarSummarySchema.optional(),
 })
 
 export const SolarReturnCouncilTurnSchema = z
@@ -149,6 +182,7 @@ export const SolarReturnCouncilTurnSchema = z
       modelFamily: z.enum(['fast', 'substantive']).optional(),
       latencyMs: z.number().finite().nonnegative().optional(),
     }),
+    placementContext: SolarReturnPlacementContextSchema.optional(),
   })
   .refine(turn => !containsForbiddenTelemetry(turn.text), {
     message: 'Turn text contains forbidden telemetry',

@@ -1,6 +1,6 @@
 import React from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { SolarReturnCouncil } from '@/components/landing/solar-return-council'
 import type { SolarReturnCouncilEdition } from '@/lib/agents/council/solar-return-types'
 
@@ -436,9 +436,71 @@ describe('SolarReturnCouncil Component', () => {
     expect(handleModeSelect).toHaveBeenCalledWith('live')
   })
 
-  it('allows submitting private follow-up questions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('submits follow-up questions to the live Solar Return chat endpoint and renders delegate replies', async () => {
     const mockEdition = createMockSolarReturnEdition()
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        editionId: mockEdition.id,
+        turns: [
+          {
+            id: 'q1:0',
+            speakerKey: 'moon',
+            speakerName: 'Moon',
+            role: 'planetary-reading',
+            text: 'Moving from Capricorn containment into Taurus steadiness lets daily emotional focus settle into practical routine rather than defensive endurance.',
+            newClaim: 'Moon shifting from Capricorn to Taurus grounds daily emotional focus.',
+            speechAct: 'support',
+            usedEvidenceIds: ['placement-moon'],
+            coverageIds: ['placement-moon'],
+            provenance: { source: 'grounded_briefing' },
+            placementContext: {
+              returnSign: 'Capricorn',
+              referenceSign: 'Taurus',
+              returnRetrograde: false,
+              referenceRetrograde: false,
+              returnDignity: 'Detriment',
+              referenceDignity: 'Exaltation',
+            },
+          },
+          {
+            id: 'q1:1',
+            speakerKey: 'mars',
+            speakerName: 'Mars',
+            role: 'planetary-reading',
+            text: 'Moon prefers steady shelter, yet shifting from Scorpio stillness into Leo expression demands visible courage instead of waiting passively.',
+            newClaim: 'Mars in Leo turns quiet strategy into visible initiative.',
+            speechAct: 'challenge',
+            usedEvidenceIds: ['placement-mars'],
+            coverageIds: ['placement-mars'],
+            provenance: { source: 'grounded_briefing' },
+          },
+          {
+            id: 'q1:2',
+            speakerKey: 'gregory',
+            speakerName: 'Gregory Castro',
+            role: 'closing',
+            text: 'Holding Moon and Mars together, establish one calm physical anchor first, then take one visible step forward today.',
+            newClaim: 'Combining steadiness with decisive expression honors both sky horizons.',
+            speechAct: 'synthesize',
+            usedEvidenceIds: ['closing-synthesis'],
+            coverageIds: ['closing-synthesis'],
+            provenance: { source: 'grounded_briefing' },
+          },
+        ],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
     render(<SolarReturnCouncil initialEdition={mockEdition} />)
+
+    const saturnPill = screen.getByRole('button', { name: /Saturn/i })
+    fireEvent.click(saturnPill)
+    expect(saturnPill).toHaveAttribute('aria-pressed', 'true')
 
     const input = screen.getByPlaceholderText(/Ask about your year-over-year elemental shift/i)
     const askButton = screen.getByRole('button', {
@@ -448,8 +510,34 @@ describe('SolarReturnCouncil Component', () => {
     fireEvent.change(input, { target: { value: 'How does my shifted Moon affect focus?' } })
     fireEvent.click(askButton)
 
-    expect(screen.getByText(/Council reflection queued:/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText(/Moving from Capricorn containment into Taurus steadiness/i)).toBeInTheDocument()
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/agents/council-solar-return/question',
+      expect.objectContaining({ method: 'POST' })
+    )
     expect(screen.getByText(/How does my shifted Moon affect focus\?/i)).toBeInTheDocument()
+    expect(screen.getByText(/Combining steadiness with decisive expression/i)).toBeInTheDocument()
+  })
+
+  it('renders placement context chips and wheel-to-chat planet targeting', () => {
+    const mockEdition = createMockSolarReturnEdition()
+    render(<SolarReturnCouncil initialEdition={mockEdition} />)
+
+    expect(screen.getByTestId('placement-chip-turn-2')).toHaveTextContent('Capricorn → Taurus')
+
+    // Click Mars row in the 10-planet table to trigger activePlanetKey banner & Ask button
+    const tableToggle = screen.getByRole('button', { name: /View 10-Planet Table/i })
+    fireEvent.click(tableToggle)
+    fireEvent.click(screen.getByText(/♂ Mars Body/i))
+
+    const askMarsBtn = screen.getByRole('button', { name: /Ask Mars about this shift/i })
+    fireEvent.click(askMarsBtn)
+
+    const marsDelegatePill = screen.getByRole('button', { name: /^♂ Mars$/i })
+    expect(marsDelegatePill).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('renders Dual Solar Return Zodiac Wheels, 10-planet table toggle, and multi-year cycle controls', () => {
