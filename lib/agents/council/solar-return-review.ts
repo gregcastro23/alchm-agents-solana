@@ -92,7 +92,8 @@ export function validateTurnAgainstTelemetry(
 export async function inspectSolarReturnDialogue(
   telemetry: YearOverYearTelemetry,
   turns: SolarReturnCouncilTurn[],
-  deadlineMs: number
+  deadlineMs: number,
+  yearsAgo: number = 1
 ): Promise<SolarEditorialVerdict> {
   const turnIds = turns.map(t => t.id)
   const localIssues: SolarEditorialIssue[] = []
@@ -128,8 +129,9 @@ export async function inspectSolarReturnDialogue(
   })
 
   try {
+    const horizonLabel = yearsAgo <= 1 ? '1-year-ago' : `${yearsAgo}-year-ago`
     const systemPrompt =
-      'You are the internal editor of the Solar Return Historical Planetary Council. Review the dialogue for factual contradictions with the historical 1-year-ago sky snapshot, missing planet coverage, and conversation flow. No raw degrees or coordinate telemetry are permitted in dialogue. Gregory must open with observation quality, integrate personal and collective currents midway, and close by synthesizing delegate claims with two practical year-over-year reflections. Return {"acceptable": boolean, "issues": [{"kind": "factual"|"coverage"|"conversation", "turnId": "...", "reason": "..."}]}. If acceptable, issues must be empty.'
+      `You are the internal editor of the Solar Return Historical Planetary Council. Review the dialogue for factual contradictions with the historical ${horizonLabel} sky snapshot, missing planet coverage, and conversation flow. No raw degrees, percent signs, or raw dignity jargon are permitted in dialogue. Gregory must open with observation quality, integrate personal and collective currents midway, and close by synthesizing delegate claims with two practical cycle reflections. Return {"acceptable": boolean, "issues": [{"kind": "factual"|"coverage"|"conversation", "turnId": "...", "reason": "..."}]}. If acceptable, issues must be empty.`
 
     const prompt = JSON.stringify({
       historicalReturnSky: {
