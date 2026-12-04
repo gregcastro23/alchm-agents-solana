@@ -6,6 +6,7 @@ import { DEMO_CARD_DATA } from '@/lib/context-card/demo-data'
 import { buildContextCardDataFromChart } from '@/lib/context-card/from-natal-chart'
 import { getLiveSky } from '@/lib/context-card/live-sky'
 import { hasUnlockedCard } from '@/lib/context-card/entitlement'
+import { computeAnnualProfection } from '@/lib/context-card/chart-analysis'
 import { computeTransits, DEMO_SKY, type SkySource } from '@/lib/context-card/transit-engine'
 import type { ContextCardData } from '@/lib/context-card/types'
 import './context-card.css'
@@ -54,7 +55,14 @@ export default async function ContextCardPage() {
   }
 
   // Overlay the current sky on whichever chart we resolved.
-  data = { ...data, transits: computeTransits(data.points, sky) }
+  const transits = computeTransits(data.points, sky, 16, data.houses)
+  const profection = computeAnnualProfection(
+    data.birth,
+    sky.meta.isoTimestamp || new Date(),
+    data.houses,
+    data.points.filter(p => p.kind === 'planet')
+  )
+  data = { ...data, transits: { ...transits, profection } }
 
   return <ContextCardStudio data={data} sky={sky} initialUnlocked={initialUnlocked} />
 }

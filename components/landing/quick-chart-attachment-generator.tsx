@@ -64,7 +64,7 @@ const DEFAULT_OPTS: ExportOptions = {
   minorAspects: true,
   transits: true,
   alchm: true,
-  annotated: true,
+  annotated: false,
 }
 
 // Background lookup mapping common city names to ephemeris coordinates
@@ -563,7 +563,7 @@ export function QuickChartAttachmentGenerator({
               <Calendar className="w-4 h-4" /> Birth Parameters Form
             </h3>
             <span className="text-[11px] font-mono text-[#8c947c]">
-              Generates high-precision Ascendant & Placidus houses
+              Generates high-precision Ascendant & Equal House cusps
             </span>
           </div>
 
@@ -722,7 +722,6 @@ export function QuickChartAttachmentGenerator({
             { key: 'minorAspects', label: 'Minor Aspects' },
             { key: 'transits', label: 'Live Transits Overlay' },
             { key: 'alchm', label: 'Alchm Energy Layer' },
-            { key: 'annotated', label: 'Placement Annotations' },
           ].map(item => {
             const k = item.key as keyof ExportOptions
             const active = opts[k]
