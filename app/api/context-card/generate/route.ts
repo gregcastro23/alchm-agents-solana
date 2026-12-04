@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { getPrimaryNatalChart, getUserNatalCharts } from '@/lib/services/natal-chart-storage'
 import { DEMO_CARD_DATA } from '@/lib/context-card/demo-data'
 import { buildContextCardDataFromChart } from '@/lib/context-card/from-natal-chart'
+import { computeAnnualProfection } from '@/lib/context-card/chart-analysis'
 import { getLiveSky } from '@/lib/context-card/live-sky'
 import { computeTransits, DEMO_SKY, type SkySource } from '@/lib/context-card/transit-engine'
 import type { ContextCardData } from '@/lib/context-card/types'
@@ -54,14 +55,21 @@ export async function GET(req: NextRequest) {
       sky = DEMO_SKY
     }
 
-    data = { ...data, transits: computeTransits(data.points, sky) }
+    const transits = computeTransits(data.points, sky, 16, data.houses)
+    const profection = computeAnnualProfection(
+      data.birth,
+      sky.meta.isoTimestamp || new Date(),
+      data.houses,
+      data.points.filter(p => p.kind === 'planet')
+    )
+    data = { ...data, transits: { ...transits, profection } }
 
     return NextResponse.json({
       success: true,
       data,
       isPrimaryChart,
       userCharts,
-      skyTimestamp: sky.meta?.when || new Date().toISOString(),
+      skyTimestamp: sky.meta?.isoTimestamp || sky.meta?.when || new Date().toISOString(),
     })
   } catch (error) {
     console.error('[api/context-card/generate] Error generating chart data:', error)
@@ -107,13 +115,20 @@ export async function POST(req: NextRequest) {
       sky = DEMO_SKY
     }
 
-    data = { ...data, transits: computeTransits(data.points, sky) }
+    const transits = computeTransits(data.points, sky, 16, data.houses)
+    const profection = computeAnnualProfection(
+      data.birth,
+      sky.meta.isoTimestamp || new Date(),
+      data.houses,
+      data.points.filter(p => p.kind === 'planet')
+    )
+    data = { ...data, transits: { ...transits, profection } }
 
     return NextResponse.json({
       success: true,
       data,
       chart: customChart,
-      skyTimestamp: sky.meta?.when || new Date().toISOString(),
+      skyTimestamp: sky.meta?.isoTimestamp || sky.meta?.when || new Date().toISOString(),
     })
   } catch (error) {
     console.error('[api/context-card/generate] POST error:', error)

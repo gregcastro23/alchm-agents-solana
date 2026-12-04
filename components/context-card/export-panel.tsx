@@ -26,7 +26,6 @@ const OPTS: { key: keyof ExportOptions; label: string }[] = [
   { key: 'minorAspects', label: 'Minor aspects' },
   { key: 'transits', label: 'Transits' },
   { key: 'alchm', label: 'Alchm layer' },
-  { key: 'annotated', label: 'Plain-English notes' },
 ]
 
 function download(text: string, mime: string, ext: string) {

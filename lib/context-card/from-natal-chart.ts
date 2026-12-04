@@ -1,15 +1,29 @@
 import 'server-only'
-import { getLegacyPlanetaryPositions } from '@/lib/backend'
-import { getAlchemicalQuantitiesAction } from '@/lib/actions/backend-actions'
 import { getPlanetaryDignity, getRulingPlanet } from '@/lib/astrological-data'
 import { deriveStatsFromChart } from '@/lib/sacred-7-stats'
-import { calculateKalchm as calculateCanonicalKalchm } from '@/lib/thermodynamics/kalchm'
+import {
+  calculateKalchm as calculateCanonicalKalchm,
+  calculateMonica,
+  calculateThermodynamics,
+} from '@/lib/thermodynamics/kalchm'
 import {
   calculateAllPlanets,
   calculateProfessionalHouses,
   utcDateFromParts,
 } from '@/lib/enhanced-astronomical-calculator'
 import { computeExtendedPoints, lonToSignDeg } from './extended-points'
+import {
+  assignHouse,
+  computeAngleAndNodeAspects,
+  computeAspectPatterns,
+  computeChartRulerDetail,
+  computeChartShapeAndHemisphere,
+  computeDispositorSummary,
+  computeSect,
+  computeStelliums,
+  enrichHousesWithRulers,
+  formatIsoWithOffset,
+} from './chart-analysis'
 import {
   SIGN_ORDER,
   SIGN_ELEMENTS,
@@ -74,12 +88,34 @@ const PLANET_ORDER = [
   'Pluto',
 ]
 
+const HOUSE_SYSTEM_LABELS: Record<string, string> = {
+  equal: 'Equal House',
+  placidus: 'Placidus',
+  koch: 'Koch',
+  campanus: 'Campanus',
+  regiomontanus: 'Regiomontanus',
+}
+
+const TZ_OFFSETS_MIN: Record<string, { offsetMin: number; label: string }> = {
+  EDT: { offsetMin: -240, label: 'EDT (UTC-4)' },
+  EST: { offsetMin: -300, label: 'EST (UTC-5)' },
+  CDT: { offsetMin: -300, label: 'CDT (UTC-5)' },
+  CST: { offsetMin: -360, label: 'CST (UTC-6)' },
+  MDT: { offsetMin: -360, label: 'MDT (UTC-6)' },
+  MST: { offsetMin: -420, label: 'MST (UTC-7)' },
+  PDT: { offsetMin: -420, label: 'PDT (UTC-7)' },
+  PST: { offsetMin: -480, label: 'PST (UTC-8)' },
+  UTC: { offsetMin: 0, label: 'UTC (UTC+0)' },
+  GMT: { offsetMin: 0, label: 'GMT (UTC+0)' },
+}
+
 const signIdx = (sign: string) => {
   const norm = normalizeSign(sign)
   const i = SIGN_ORDER.indexOf(norm)
   return i < 0 ? 0 : i
 }
 const absLon = (sign: string, deg: number) => signIdx(sign) * 30 + deg
+const round2 = (n: number) => Math.round(n * 100) / 100
 
 const MAJOR_ASPECTS = [
   { type: 'conjunction', angle: 0, orb: 8 },
@@ -89,36 +125,91 @@ const MAJOR_ASPECTS = [
   { type: 'sextile', angle: 60, orb: 5 },
 ]
 
-function birthMoment(chart: StoredChart): Date {
+function resolveTimezoneOffset(
+  tzRaw: string | undefined,
+  month: number
+): { offsetMin: number; label: string } {
+  const tz = (tzRaw || '').trim()
+  if (tz) {
+    const upper = tz.toUpperCase()
+    for (const [abbr, info] of Object.entries(TZ_OFFSETS_MIN)) {
+      if (upper === abbr || upper.includes(abbr)) {
+        return info
+      }
+    }
+    const hmMatch = tz.match(/([+-])(\d{1,2}):?(\d{2})/)
+    if (hmMatch) {
+      const sign = hmMatch[1] === '-' ? -1 : 1
+      const hrs = parseInt(hmMatch[2], 10)
+      const mins = parseInt(hmMatch[3], 10)
+      const offsetMin = sign * (hrs * 60 + mins)
+      return {
+        offsetMin,
+        label: `UTC${hmMatch[1]}${hrs}${mins ? `:${String(mins).padStart(2, '0')}` : ''}`,
+      }
+    }
+    const hMatch = tz.match(/(?:UTC|GMT)\s*([+-]\d{1,2})/i)
+    if (hMatch) {
+      const hrs = parseInt(hMatch[1], 10)
+      return { offsetMin: hrs * 60, label: `UTC${hrs >= 0 ? `+${hrs}` : hrs}` }
+    }
+    if (/new_york|eastern/i.test(tz)) {
+      const isDst = month >= 3 && month <= 10
+      return isDst ? TZ_OFFSETS_MIN.EDT : TZ_OFFSETS_MIN.EST
+    }
+  }
+  const isDst = month >= 3 && month <= 10
+  return isDst ? TZ_OFFSETS_MIN.EDT : TZ_OFFSETS_MIN.EST
+}
+
+function birthMoment(chart: StoredChart): {
+  utcDate: Date
+  localDateFormatted: string
+  localTimeFormatted: string
+  tzLabel: string
+  isoTimestamp: string
+} {
   const d = chart.birthDate ? new Date(chart.birthDate) : new Date()
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth() + 1
+  const day = d.getUTCDate()
+
   let h = 12
   let m = 0
   if (typeof chart.birthTime === 'string') {
-    const match = chart.birthTime.match(/(\d{1,2}):(\d{2})/)
+    const match = chart.birthTime.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i)
     if (match) {
       h = parseInt(match[1], 10)
       m = parseInt(match[2], 10)
+      const mer = match[3]?.toUpperCase()
+      if (mer === 'PM' && h < 12) h += 12
+      if (mer === 'AM' && h === 12) h = 0
     }
   }
-  let tzOffsetHours = 4
-  if (chart.birthLocation?.timezone) {
-    if (chart.birthLocation.timezone.includes('-4') || chart.birthLocation.timezone.includes('EDT'))
-      tzOffsetHours = 4
-    if (chart.birthLocation.timezone.includes('-5') || chart.birthLocation.timezone.includes('EST'))
-      tzOffsetHours = 5
+
+  const { offsetMin, label } = resolveTimezoneOffset(chart.birthLocation?.timezone, month)
+  const utcMinutesTotal = h * 60 + m - offsetMin
+  const utcHour = Math.floor(utcMinutesTotal / 60)
+  const utcMinute = ((utcMinutesTotal % 60) + 60) % 60
+  const utcDate = utcDateFromParts(year, month, day, utcHour, utcMinute)
+
+  const localDisplayDate = utcDateFromParts(year, month, day, 12, 0)
+  const localDateFormatted = localDisplayDate.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  const localTimeFormatted =
+    typeof chart.birthTime === 'string' && chart.birthTime.trim() ? chart.birthTime.trim() : '12:00'
+
+  return {
+    utcDate,
+    localDateFormatted,
+    localTimeFormatted,
+    tzLabel: label,
+    isoTimestamp: formatIsoWithOffset(utcDate, offsetMin),
   }
-  // `Date.UTC` remaps years 0-99 to 1900-1999, silently. `d` here is a parsed
-  // birthDate, so an ancient chart (cleopatra is stored as '0069-01-01') would
-  // arrive as year 69 and leave as 1969 — and because this Date is handed
-  // straight to calculateAllPlanets/calculateProfessionalHouses below, it would
-  // defeat the correct construction those functions now use internally.
-  return utcDateFromParts(
-    d.getUTCFullYear(),
-    d.getUTCMonth() + 1,
-    d.getUTCDate(),
-    h + tzOffsetHours,
-    m
-  )
 }
 
 export function computeKalchm(
@@ -141,10 +232,69 @@ function closestMajor(sep: number) {
   return best
 }
 
+const PLANETARY_ALCHEMY: Record<
+  string,
+  { Spirit: number; Essence: number; Matter: number; Substance: number }
+> = {
+  Sun: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 },
+  Moon: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+  Mercury: { Spirit: 1, Essence: 0, Matter: 0, Substance: 1 },
+  Venus: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+  Mars: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+  Jupiter: { Spirit: 1, Essence: 1, Matter: 0, Substance: 0 },
+  Saturn: { Spirit: 1, Essence: 0, Matter: 1, Substance: 0 },
+  Uranus: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+  Neptune: { Spirit: 0, Essence: 1, Matter: 0, Substance: 1 },
+  Pluto: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+}
+
+const DIGNITY_MULTIPLIER: Record<string, number> = {
+  domicile: 1.1,
+  exaltation: 1.2,
+  detriment: 1.1,
+  fall: 1.2,
+  peregrine: 1.0,
+}
+
+function deriveEsmsFromPlacements(placements: ContextCardPlacement[]): {
+  spirit: number
+  essence: number
+  matter: number
+  substance: number
+} {
+  let spirit = 0
+  let essence = 0
+  let matter = 0
+  let substance = 0
+
+  for (const p of placements) {
+    const weights = PLANETARY_ALCHEMY[p.body]
+    if (!weights) continue
+    const mult = DIGNITY_MULTIPLIER[(p.dignity || 'peregrine').toLowerCase()] ?? 1.0
+    spirit += weights.Spirit * mult
+    essence += weights.Essence * mult
+    matter += weights.Matter * mult
+    substance += weights.Substance * mult
+  }
+
+  return {
+    spirit: round2(spirit),
+    essence: round2(essence),
+    matter: round2(matter),
+    substance: round2(substance),
+  }
+}
+
 export async function buildContextCardDataFromChart(chart: StoredChart): Promise<ContextCardData> {
   const lat = chart.birthLocation?.lat ?? 40.7128
   const lon = chart.birthLocation?.lon ?? -74.006
-  const date = birthMoment(chart)
+  const {
+    utcDate: date,
+    localDateFormatted,
+    localTimeFormatted,
+    tzLabel,
+    isoTimestamp,
+  } = birthMoment(chart)
 
   const birthInfo = {
     year: date.getUTCFullYear(),
@@ -157,10 +307,12 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
   }
 
   const { planets: calcPlanets, ascendant: calcAsc } = calculateAllPlanets(birthInfo)
-  const houseResult = calculateProfessionalHouses(birthInfo, 'placidus')
+  const houseResult = calculateProfessionalHouses(birthInfo, 'equal')
+  const cuspLons = (houseResult?.houses || []).map(h => h.longitude)
+  const houseSystemLabel = HOUSE_SYSTEM_LABELS[houseResult.system] || 'Equal House'
 
-  let placements: ContextCardPlacement[] = []
-  let absByBody: Record<string, number> = {}
+  const placements: ContextCardPlacement[] = []
+  const absByBody: Record<string, number> = {}
 
   for (const name of PLANET_ORDER) {
     const p = calcPlanets[name]
@@ -168,19 +320,7 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
     const normSign = normalizeSign(p.sign)
     absByBody[name] = p.longitude
 
-    let houseNum = 1
-    if (houseResult?.houses?.length === 12) {
-      for (let h = 0; h < 12; h++) {
-        const curr = houseResult.houses[h].longitude
-        const next = houseResult.houses[(h + 1) % 12].longitude
-        const pLon = p.longitude
-        if (curr < next) {
-          if (pLon >= curr && pLon < next) houseNum = h + 1
-        } else {
-          if (pLon >= curr || pLon < next) houseNum = h + 1
-        }
-      }
-    }
+    const houseNum = assignHouse(p.longitude, cuspLons, name)
 
     placements.push({
       body: name,
@@ -193,12 +333,13 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
     })
   }
 
-  const houses: ContextCardHouse[] = (houseResult?.houses || []).map(h => ({
+  const rawHouses: ContextCardHouse[] = (houseResult?.houses || []).map(h => ({
     house: h.houseNumber,
     sign: normalizeSign(h.sign),
     deg: Math.round(h.signDegree * 100) / 100,
     ruler: getRulingPlanet(h.sign),
   }))
+  const houses = enrichHousesWithRulers(rawHouses, placements)
 
   const risingSign = normalizeSign(calcAsc?.sign || houses.find(h => h.house === 1)?.sign || 'Leo')
   const ascendantLon = calcAsc?.longitude ?? absLon(risingSign, 0)
@@ -214,18 +355,8 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
     for (const e of ext) {
       const { sign, deg } = lonToSignDeg(e.lon)
       const normSign = normalizeSign(sign)
-      let houseNum = 1
-      if (houseResult?.houses?.length === 12) {
-        for (let h = 0; h < 12; h++) {
-          const curr = houseResult.houses[h].longitude
-          const next = houseResult.houses[(h + 1) % 12].longitude
-          if (curr < next) {
-            if (e.lon >= curr && e.lon < next) houseNum = h + 1
-          } else {
-            if (e.lon >= curr || e.lon < next) houseNum = h + 1
-          }
-        }
-      }
+      absByBody[e.body] = e.lon
+      const houseNum = assignHouse(e.lon, cuspLons, e.body)
       extPlacements.push({
         body: e.body,
         kind: 'point',
@@ -241,7 +372,7 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
 
   const allPoints = [...placements, ...extPlacements]
 
-  const aspects: ContextCardAspect[] = []
+  const planetAspects: ContextCardAspect[] = []
   if (placements.length) {
     for (let i = 0; i < placements.length; i++) {
       for (let j = i + 1; j < placements.length; j++) {
@@ -254,64 +385,36 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
         if (sep > 180) sep = 360 - sep
         const asp = closestMajor(sep)
         if (asp) {
-          const diff = (la - lb + 360) % 360
-          const applying = a.retro ? diff < asp.angle : diff > asp.angle
-          aspects.push({
+          const speedA = calcPlanets[a.body]?.speed ?? 0
+          const speedB = calcPlanets[b.body]?.speed ?? 0
+          const laNext = (la + speedA * 0.01 + 360) % 360
+          const lbNext = (lb + speedB * 0.01 + 360) % 360
+          let sepNext = Math.abs(laNext - lbNext) % 360
+          if (sepNext > 180) sepNext = 360 - sepNext
+          const applying = Math.abs(sepNext - asp.angle) < Math.abs(sep - asp.angle)
+          planetAspects.push({
             a: a.body,
             b: b.body,
             type: asp.type,
             orb: asp.orb,
             applying,
             klass: 'major',
+            category: 'planet',
           })
         }
       }
     }
-    aspects.sort((x, y) => x.orb - y.orb)
+    planetAspects.sort((x, y) => x.orb - y.orb)
   }
+
+  const angleNodeAspects = computeAngleAndNodeAspects(placements, extPlacements, absByBody)
+  const aspects = [...planetAspects, ...angleNodeAspects]
 
   const signOf = (body: string) => placements.find(p => p.body === body)?.sign || 'Aries'
   const bigThree = {
     sun: signOf('Sun'),
     moon: signOf('Moon'),
     rising: risingSign,
-  }
-  const chartMonica =
-    typeof chart.monicaConstant === 'number' && Number.isFinite(chart.monicaConstant)
-      ? chart.monicaConstant
-      : null
-
-  let sacred7: Record<string, number> = {}
-  let planetary12: Record<string, number> = {}
-  if (chartMonica !== null) {
-    try {
-      const stats = deriveStatsFromChart({
-        monicaConstant: chartMonica,
-        sunLongitude: absByBody.Sun ?? 0,
-        moonLongitude: absByBody.Moon ?? 0,
-        mercuryLongitude: absByBody.Mercury ?? 0,
-        venusLongitude: absByBody.Venus ?? 0,
-        marsLongitude: absByBody.Mars ?? 0,
-        ascendantLongitude: ascendantLon,
-      }) as unknown as Record<string, number>
-      sacred7 = Object.fromEntries(
-        SACRED7_KEYS.flatMap(key =>
-          typeof stats[key] === 'number' && Number.isFinite(stats[key])
-            ? [[key, Math.round(stats[key])]]
-            : []
-        )
-      )
-      planetary12 = Object.fromEntries(
-        PLANETARY12_KEYS.flatMap(key =>
-          typeof stats[key] === 'number' && Number.isFinite(stats[key])
-            ? [[key, Math.round(stats[key])]]
-            : []
-        )
-      )
-    } catch {
-      sacred7 = {}
-      planetary12 = {}
-    }
   }
 
   const elementTally: Record<string, number> = { Fire: 0, Water: 0, Earth: 0, Air: 0 }
@@ -382,24 +485,114 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
     }
   }
 
-  const spirit = Number(chart.spiritScore) || 25
-  const essence = Number(chart.essenceScore) || 25
-  const matter = Number(chart.matterScore) || 25
-  const substance = Number(chart.substanceScore) || 25
-  const kalchm = computeKalchm(spirit, essence, matter, substance)
+  const hasStoredEsms =
+    typeof chart.spiritScore === 'number' &&
+    Number.isFinite(chart.spiritScore) &&
+    chart.spiritScore > 0 &&
+    typeof chart.essenceScore === 'number' &&
+    Number.isFinite(chart.essenceScore) &&
+    chart.essenceScore > 0 &&
+    typeof chart.matterScore === 'number' &&
+    Number.isFinite(chart.matterScore) &&
+    chart.matterScore > 0 &&
+    typeof chart.substanceScore === 'number' &&
+    Number.isFinite(chart.substanceScore) &&
+    chart.substanceScore > 0
+
+  const esms = hasStoredEsms
+    ? {
+        spirit: round2(chart.spiritScore!),
+        essence: round2(chart.essenceScore!),
+        matter: round2(chart.matterScore!),
+        substance: round2(chart.substanceScore!),
+      }
+    : deriveEsmsFromPlacements(placements)
+
+  const kalchm = round2(computeKalchm(esms.spirit, esms.essence, esms.matter, esms.substance))
+  const thermo = calculateThermodynamics({
+    spirit: esms.spirit,
+    essence: esms.essence,
+    matter: esms.matter,
+    substance: esms.substance,
+    fire: elementTally.Fire,
+    water: elementTally.Water,
+    air: elementTally.Air,
+    earth: elementTally.Earth,
+  })
+
+  const rawComputedMonica = calculateMonica({
+    energy: thermo.gregsEnergy,
+    reactivity: thermo.reactivity,
+    kalchm,
+  })
+  const storedMonica =
+    typeof chart.monicaConstant === 'number' && Number.isFinite(chart.monicaConstant)
+      ? chart.monicaConstant
+      : null
+  const chartMonica =
+    storedMonica !== null
+      ? storedMonica
+      : rawComputedMonica !== null
+        ? round2(rawComputedMonica)
+        : null
+
+  let sacred7: Record<string, number> = {}
+  let planetary12: Record<string, number> = {}
+  if (chartMonica !== null) {
+    try {
+      const stats = deriveStatsFromChart({
+        monicaConstant: chartMonica,
+        sunLongitude: absByBody.Sun ?? 0,
+        moonLongitude: absByBody.Moon ?? 0,
+        mercuryLongitude: absByBody.Mercury ?? 0,
+        venusLongitude: absByBody.Venus ?? 0,
+        marsLongitude: absByBody.Mars ?? 0,
+        ascendantLongitude: ascendantLon,
+      }) as unknown as Record<string, number>
+      sacred7 = Object.fromEntries(
+        SACRED7_KEYS.flatMap(key =>
+          typeof stats[key] === 'number' && Number.isFinite(stats[key])
+            ? [[key, Math.round(stats[key])]]
+            : []
+        )
+      )
+      planetary12 = Object.fromEntries(
+        PLANETARY12_KEYS.flatMap(key =>
+          typeof stats[key] === 'number' && Number.isFinite(stats[key])
+            ? [[key, Math.round(stats[key])]]
+            : []
+        )
+      )
+    } catch {
+      sacred7 = {}
+      planetary12 = {}
+    }
+  }
+
+  const sect = computeSect(
+    absByBody.Sun ?? null,
+    ascendantLon,
+    placements.find(p => p.body === 'Sun')?.house
+  )
+  const chartRulerDetail = computeChartRulerDetail(houses, placements, risingSign)
+  const dispositors = computeDispositorSummary(placements)
+  const stelliums = computeStelliums(placements, extPlacements)
+  const aspectPatterns = computeAspectPatterns(placements, planetAspects)
+  const { chartShape, shapeNote, hemisphere } = computeChartShapeAndHemisphere(placements)
 
   return {
     birth: {
       handle: chart.chartName || 'Self · Council Native',
-      date: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      time: typeof chart.birthTime === 'string' ? chart.birthTime : '12:00',
-      tz: 'EDT (UTC-4)',
+      date: localDateFormatted,
+      time: localTimeFormatted,
+      tz: tzLabel,
       utc: `${date.getUTCHours().toString().padStart(2, '0')}:${date.getUTCMinutes().toString().padStart(2, '0')} UTC`,
+      isoTimestamp,
       place: chart.birthLocation?.name || 'New York, NY, USA',
       lat: `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}`,
       lon: `${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`,
       zodiac: 'Tropical',
-      houseSystem: 'Placidus',
+      houseSystem: houseSystemLabel,
       ephemeris: 'VSOP87 / High-Precision Astronomical Ephemeris',
       bigThree,
     },
@@ -410,10 +603,15 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
       dominantElement,
       secondaryElement,
       dominantModality,
-      chartShape: 'Bowl / Locomotive',
-      shapeNote: 'Planetary energy concentrated for targeted expression',
-      hemisphere: 'Eastern / Upper',
+      chartShape,
+      shapeNote,
+      hemisphere,
       chartRuler: getRulingPlanet(risingSign),
+      chartRulerDetail,
+      sect,
+      stelliums,
+      aspectPatterns,
+      dispositors,
       elementTally,
       modalityTally,
       signature: `${dominantElement}-${dominantModality} Core`,
@@ -422,15 +620,15 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
     },
     alchm: {
       elemental: elementTally,
-      esms: { spirit, essence, matter, substance },
+      esms,
       kalchm,
       monica: chartMonica,
       thermodynamics: {
-        heat: 0.65,
-        entropy: 0.42,
-        reactivity: 0.78,
-        energy: 0.81,
-        aNumber: 42,
+        heat: round2(thermo.heat),
+        entropy: round2(thermo.entropy),
+        reactivity: round2(thermo.reactivity),
+        energy: round2(thermo.gregsEnergy),
+        aNumber: round2(esms.spirit + esms.essence + esms.matter + esms.substance),
       },
       sacred7,
       planetary12,
