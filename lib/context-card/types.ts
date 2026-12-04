@@ -4,6 +4,7 @@ export interface ContextCardBirth {
   time: string
   tz: string
   utc: string
+  isoTimestamp?: string
   place: string
   lat: string
   lon: string
@@ -28,6 +29,8 @@ export interface ContextCardHouse {
   sign: string
   deg: number
   ruler: string
+  traditionalRuler?: string
+  rulerPlacement?: string
 }
 
 export interface ContextCardAspect {
@@ -37,6 +40,47 @@ export interface ContextCardAspect {
   orb: number
   applying: boolean
   klass: 'major' | 'minor'
+  category?: 'planet' | 'angle-node'
+}
+
+export interface ContextCardSect {
+  type: 'Diurnal' | 'Nocturnal'
+  sunAboveHorizon: boolean
+  beneficOfSect: 'Jupiter' | 'Venus'
+  constructiveMalefic: 'Saturn' | 'Mars'
+  summary: string
+}
+
+export interface ContextCardStellium {
+  label: string
+  house?: number
+  sign?: string
+  bodies: Array<{ body: string; deg: number; kind: 'planet' | 'point' }>
+  summary: string
+}
+
+export interface ContextCardDispositorSummary {
+  domiciles: Array<{ body: string; sign: string }>
+  mutualReceptions: Array<[string, string]>
+  chains: string[]
+  highlight: string
+}
+
+export interface ContextCardProfection {
+  age: number
+  house: number
+  sign: string
+  timeLord: string
+  timeLordPlacement: string
+  summary: string
+}
+
+export interface TransitPosition {
+  body: string
+  sign: string
+  deg: number
+  retro: boolean
+  natalHouse: number | null
 }
 
 export interface ContextCardSynthesis {
@@ -47,6 +91,11 @@ export interface ContextCardSynthesis {
   shapeNote: string
   hemisphere: string
   chartRuler: string
+  chartRulerDetail?: string
+  sect?: ContextCardSect
+  stelliums?: ContextCardStellium[]
+  aspectPatterns?: string[]
+  dispositors?: ContextCardDispositorSummary
   elementTally: Record<string, number>
   modalityTally: Record<string, number>
   signature: string
@@ -82,6 +131,7 @@ export interface TransitAspect {
 
 export interface TransitMeta {
   when: string
+  isoTimestamp?: string
   location: string
   planetaryHour: string
   moonPhase: string
@@ -92,6 +142,8 @@ export interface TransitMeta {
 
 export interface ContextCardTransits {
   meta: TransitMeta
+  positions?: TransitPosition[]
+  profection?: ContextCardProfection
   aspects: TransitAspect[]
 }
 

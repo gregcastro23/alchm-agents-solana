@@ -340,6 +340,25 @@ function Synthesis({ data }: { data: ContextCardData }) {
             </small>
           </div>
         </div>
+        {s.sect ? (
+          <div className="syn-cell">
+            <div className="k">Sect</div>
+            <div className="v" style={{ fontSize: '14px' }}>
+              {s.sect.type}{' '}
+              <small>
+                · {s.sect.beneficOfSect} / {s.sect.constructiveMalefic}
+              </small>
+            </div>
+          </div>
+        ) : null}
+        {s.chartRulerDetail ? (
+          <div className="syn-cell">
+            <div className="k">Chart ruler</div>
+            <div className="v" style={{ fontSize: '14px' }}>
+              {s.chartRulerDetail}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   )
@@ -355,8 +374,17 @@ function TransitsBlock({ data }: { data: ContextCardData }) {
       <div className="moment-strip">
         <div className="mcell">
           <span className="k">Moment</span>
-          <span className="v">{m.when}</span>
+          <span className="v">{m.isoTimestamp || m.when}</span>
         </div>
+        {T.profection ? (
+          <div className="mcell">
+            <span className="k">Annual profection</span>
+            <span className="v">
+              Age {T.profection.age} · H{T.profection.house} ({T.profection.sign}) ·{' '}
+              {T.profection.timeLord}
+            </span>
+          </div>
+        ) : null}
         <div className="mcell">
           <span className="k">Planetary hour</span>
           <span className="v">{m.planetaryHour}</span>

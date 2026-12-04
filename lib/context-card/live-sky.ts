@@ -4,6 +4,7 @@ import { PlanetaryHourCalculator } from '@/lib/planetary-hour'
 import { calculateMoonPhase as moonPhaseObject } from '@/lib/moon-phase-system'
 import { calculateMoonIllumination } from '@/lib/moon-phase-calculator'
 import { SIGN_ELEMENTS } from './types'
+import { formatIsoWithOffset } from './chart-analysis'
 import { DEMO_SKY, type SkySource, type SkyPosition } from './transit-engine'
 
 const DEFAULT_LOC = { lat: 40.7128, lon: -74.006, name: 'New York, NY · 40.71°N 74.01°W' }
@@ -82,9 +83,11 @@ export async function getLiveSky(
         when: date.toLocaleString('en-US', {
           month: 'long',
           day: 'numeric',
+          year: 'numeric',
           hour: 'numeric',
           minute: '2-digit',
         }),
+        isoTimestamp: formatIsoWithOffset(date),
         location: locationName,
         planetaryHour,
         moonPhase,

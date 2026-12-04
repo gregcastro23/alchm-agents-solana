@@ -1,5 +1,13 @@
-import type { ContextCardPlacement, ContextCardTransits, TransitAspect, TransitMeta } from './types'
+import type {
+  ContextCardHouse,
+  ContextCardPlacement,
+  ContextCardTransits,
+  TransitAspect,
+  TransitMeta,
+  TransitPosition,
+} from './types'
 import { normalizeSign } from './types'
+import { assignHouse, norm360 } from './chart-analysis'
 
 const SIGN_ORDER = [
   'Aries',
@@ -102,7 +110,8 @@ export const DEMO_SKY: SkySource = {
     { planet: 'Pluto', sign: 'Aquarius', degree: 4.0, retrograde: true },
   ],
   meta: {
-    when: 'Live Transit Sky',
+    when: 'July 23, 2026 at 11:32 AM',
+    isoTimestamp: '2026-07-23T11:32:00-04:00',
     location: 'Global Observer',
     planetaryHour: 'Mercury',
     moonPhase: 'Waning Gibbous',
@@ -113,19 +122,30 @@ export const DEMO_SKY: SkySource = {
 }
 
 /**
- * Computes the transit→natal aspect grid using normalized 0-360° longitudes.
+ * Computes the transit→natal aspect grid and transiting natal house overlay
+ * using normalized 0-360° longitudes.
  */
 export function computeTransits(
   natalPoints: ContextCardPlacement[],
   sky: SkySource,
-  cap = 16
+  cap = 16,
+  natalHouses?: ContextCardHouse[]
 ): ContextCardTransits {
   const natalTargets = natalPoints
     .filter(p => TARGET_NAMES.includes(p.body))
     .map(p => ({ body: p.body, sign: normalizeSign(p.sign), deg: p.deg, lon: abs(p.sign, p.deg) }))
 
+  const ascPoint = natalPoints.find(p => p.body === 'Ascendant')
+  const cuspLons: number[] =
+    natalHouses && natalHouses.length === 12
+      ? natalHouses.map(h => abs(h.sign, h.deg))
+      : ascPoint
+        ? Array.from({ length: 12 }, (_, i) => norm360(abs(ascPoint.sign, ascPoint.deg) + i * 30))
+        : []
+
   const transitBodies = sky.positions
     .filter(p => TRANSIT_BODIES.includes(p.planet))
+    .sort((a, b) => TRANSIT_BODIES.indexOf(a.planet) - TRANSIT_BODIES.indexOf(b.planet))
     .map(p => ({
       body: p.planet,
       sign: normalizeSign(p.sign),
@@ -133,6 +153,14 @@ export function computeTransits(
       lon: abs(p.sign, p.degree),
       retro: !!p.retrograde,
     }))
+
+  const positions: TransitPosition[] = transitBodies.map(t => ({
+    body: t.body,
+    sign: t.sign,
+    deg: Math.round(t.deg * 100) / 100,
+    retro: t.retro,
+    natalHouse: cuspLons.length === 12 ? assignHouse(t.lon, cuspLons) : null,
+  }))
 
   const aspects: TransitAspect[] = []
   for (const t of transitBodies) {
@@ -157,7 +185,7 @@ export function computeTransits(
 
   aspects.sort((a, b) => a.orb - b.orb)
 
-  return { meta: sky.meta, aspects: aspects.slice(0, cap) }
+  return { meta: sky.meta, positions, aspects: aspects.slice(0, cap) }
 }
 
 const ASPECT_VERB: Record<string, string> = {

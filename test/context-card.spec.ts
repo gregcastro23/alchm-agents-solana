@@ -11,6 +11,18 @@ import {
   type SkySource,
 } from '@/lib/context-card/transit-engine'
 import { buildOutput, buildMultiChartOutput, fmtDegree } from '@/lib/context-card/serializers'
+import {
+  assignHouse,
+  computeAngleAndNodeAspects,
+  computeAnnualProfection,
+  computeAspectPatterns,
+  computeChartRulerDetail,
+  computeDispositorSummary,
+  computeSect,
+  computeStelliums,
+  enrichHousesWithRulers,
+  formatIsoWithOffset,
+} from '@/lib/context-card/chart-analysis'
 import { DEMO_CARD_DATA } from '@/lib/context-card/demo-data'
 import type { ContextCardData, ExportOptions } from '@/lib/context-card/types'
 
@@ -255,12 +267,14 @@ describe('fmtDegree', () => {
 describe('buildOutput — Markdown', () => {
   const md = buildOutput(DEMO_CARD_DATA, 'md', ALL_OPTS)
 
-  it('starts with the top-level heading', () => {
-    expect(md).toContain('# ASTROLOGICAL CONTEXT CARD')
+  it('starts with the top-level v2 heading', () => {
+    expect(md).toContain('# ASTROLOGICAL CONTEXT CARD (v2)')
   })
 
-  it('includes the prompt header', () => {
+  it('includes the tightened prompt header', () => {
     expect(md).toContain('## HOW TO USE THIS FILE')
+    expect(md).toContain("Synthesize, don't list:")
+    expect(md).toContain('Stay strictly grounded:')
   })
 
   it('includes birth data', () => {
@@ -268,10 +282,10 @@ describe('buildOutput — Markdown', () => {
     expect(md).toContain('Brooklyn, New York, USA')
   })
 
-  it('includes big three', () => {
-    expect(md).toContain('**Sun** in Gemini')
-    expect(md).toContain('**Moon** in Scorpio')
-    expect(md).toContain('**Rising / Ascendant** in Leo')
+  it('includes big three with houses and rising degree', () => {
+    expect(md).toContain('Sun in Gemini (10th)')
+    expect(md).toContain('Moon in Scorpio (4th)')
+    expect(md).toContain("Leo Rising (18°00')")
   })
 
   it('includes placements table', () => {
@@ -280,7 +294,7 @@ describe('buildOutput — Markdown', () => {
   })
 
   it('includes points table', () => {
-    expect(md).toContain('## ANGLES & POINTS')
+    expect(md).toContain('## ANGLES & SENSITIVE POINTS')
     expect(md).toContain('Ascendant')
     expect(md).toContain('North Node')
   })
@@ -289,9 +303,10 @@ describe('buildOutput — Markdown', () => {
     expect(md).toContain('## HOUSE CUSPS')
   })
 
-  it('includes aspects', () => {
-    expect(md).toContain('## ASPECTS')
-    expect(md).toContain('### Major')
+  it('includes aspects partitioned by planet-to-planet and angles/nodes', () => {
+    expect(md).toContain('## NATAL ASPECTS')
+    expect(md).toContain('### Planet-to-Planet')
+    expect(md).toContain('### Angles & Nodes')
   })
 
   it('includes minor aspects when opted in', () => {
@@ -305,19 +320,21 @@ describe('buildOutput — Markdown', () => {
     expect(noMinor).not.toContain('quincunx')
   })
 
-  it('includes alchm layer', () => {
+  it('includes alchm layer with thermodynamics', () => {
     expect(md).toContain('## ALCHM LAYER')
+    expect(md).toContain('Thermodynamic Metrics:')
     expect(md).toContain('Sacred 7')
     expect(md).toContain('Planetary 12')
   })
 
-  it('includes transit synergy when data present', () => {
+  it('includes timing and current sky when data present', () => {
     const dataWithTransits = {
       ...DEMO_CARD_DATA,
-      transits: computeTransits(DEMO_CARD_DATA.points, DEMO_SKY),
+      transits: computeTransits(DEMO_CARD_DATA.points, DEMO_SKY, 16, DEMO_CARD_DATA.houses),
     }
     const out = buildOutput(dataWithTransits, 'md', ALL_OPTS)
-    expect(out).toContain('## CURRENT SKY')
+    expect(out).toContain('## TIMING & CURRENT SKY')
+    expect(out).toContain('### Transiting Positions (Natal House Overlay)')
   })
 
   it('ends with END CONTEXT CARD', () => {
@@ -338,7 +355,7 @@ describe('buildOutput — omitted sections', () => {
 
   it('omits aspects when opted out', () => {
     const out = buildOutput(DEMO_CARD_DATA, 'md', { ...ALL_OPTS, aspects: false })
-    expect(out).not.toContain('## ASPECTS')
+    expect(out).not.toContain('## NATAL ASPECTS')
   })
 
   it('omits alchm when opted out', () => {
@@ -354,7 +371,7 @@ describe('buildOutput — omitted sections', () => {
   it('omits transit section when no transit data', () => {
     const noTransits = { ...DEMO_CARD_DATA, transits: undefined }
     const out = buildOutput(noTransits, 'md', ALL_OPTS)
-    expect(out).not.toContain('CURRENT SKY')
+    expect(out).not.toContain('TIMING & CURRENT SKY')
   })
 })
 
@@ -382,9 +399,9 @@ describe('buildOutput — JSON format', () => {
     expect(parsed).toBeDefined()
   })
 
-  it('includes _meta with schema version', () => {
+  it('includes _meta with v2 schema version', () => {
     const parsed = JSON.parse(buildOutput(DEMO_CARD_DATA, 'json', ALL_OPTS))
-    expect(parsed._meta.schema).toBe('alchm.context-card/v1')
+    expect(parsed._meta.schema).toBe('alchm.context-card/v2')
   })
 
   it('includes big_three in subject', () => {
@@ -433,9 +450,9 @@ describe('buildOutput — empty data guards', () => {
     transits: undefined,
   }
 
-  it('MD skips ANGLES & POINTS when no points exist', () => {
+  it('MD skips ANGLES & SENSITIVE POINTS when no points exist', () => {
     const out = buildOutput(lean, 'md', ALL_OPTS)
-    expect(out).not.toContain('## ANGLES & POINTS')
+    expect(out).not.toContain('## ANGLES & SENSITIVE POINTS')
   })
 
   it('MD skips HOUSE CUSPS when no houses exist', () => {
@@ -443,9 +460,9 @@ describe('buildOutput — empty data guards', () => {
     expect(out).not.toContain('## HOUSE CUSPS')
   })
 
-  it('MD skips ASPECTS when list is empty', () => {
+  it('MD skips NATAL ASPECTS when list is empty', () => {
     const out = buildOutput(lean, 'md', ALL_OPTS)
-    expect(out).not.toContain('## ASPECTS')
+    expect(out).not.toContain('## NATAL ASPECTS')
   })
 
   it('MD skips Sacred 7 / Planetary 12 when empty', () => {
@@ -574,5 +591,449 @@ describe('buildMultiChartOutput', () => {
     const json = JSON.parse(output)
     expect(json._meta.chartCount).toBe(2)
     expect(json.charts).toHaveLength(2)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Context Card v2 — Bug Fixes & High-Signal Astrological Layers
+// ---------------------------------------------------------------------------
+
+describe('Context Card v2 — Bug Fixes & High-Signal Layers', () => {
+  const equalCuspsFromVirgo059 = Array.from({ length: 12 }, (_, i) => (150.9833 + i * 30) % 360)
+
+  const GREG_CHART: ContextCardData = {
+    birth: {
+      handle: 'GREG',
+      date: 'June 23, 1991',
+      time: '10:24',
+      tz: 'EDT (UTC-4)',
+      utc: '14:24 UTC',
+      isoTimestamp: '1991-06-23T10:24:00-04:00',
+      place: 'New York, NY',
+      lat: '40.6782°N',
+      lon: '73.9442°W',
+      zodiac: 'Tropical',
+      houseSystem: 'Equal House',
+      ephemeris: 'VSOP87 / High-Precision Astronomical Ephemeris',
+      bigThree: { sun: 'Cancer', moon: 'Scorpio', rising: 'Virgo' },
+    },
+    points: [
+      {
+        body: 'Sun',
+        kind: 'planet',
+        sign: 'Cancer',
+        deg: 1.63,
+        house: 11,
+        retro: false,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Moon',
+        kind: 'planet',
+        sign: 'Scorpio',
+        deg: 23.03,
+        house: 3,
+        retro: false,
+        dignity: 'fall',
+      },
+      {
+        body: 'Mercury',
+        kind: 'planet',
+        sign: 'Cancer',
+        deg: 9.38,
+        house: 11,
+        retro: false,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Venus',
+        kind: 'planet',
+        sign: 'Leo',
+        deg: 16.62,
+        house: 12,
+        retro: false,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Mars',
+        kind: 'planet',
+        sign: 'Leo',
+        deg: 16.67,
+        house: 12,
+        retro: false,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Jupiter',
+        kind: 'planet',
+        sign: 'Leo',
+        deg: 12.93,
+        house: 12,
+        retro: false,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Saturn',
+        kind: 'planet',
+        sign: 'Aquarius',
+        deg: 5.68,
+        house: 6,
+        retro: true,
+        dignity: 'domicile',
+      },
+      {
+        body: 'Uranus',
+        kind: 'planet',
+        sign: 'Capricorn',
+        deg: 12.27,
+        house: 5,
+        retro: true,
+        dignity: 'peregrine',
+      },
+      {
+        body: 'Neptune',
+        kind: 'planet',
+        sign: 'Capricorn',
+        deg: 15.77,
+        house: 5,
+        retro: true,
+        dignity: 'fall',
+      },
+      {
+        body: 'Pluto',
+        kind: 'planet',
+        sign: 'Scorpio',
+        deg: 17.88,
+        house: 3,
+        retro: true,
+        dignity: 'domicile',
+      },
+      { body: 'Ascendant', kind: 'point', sign: 'Virgo', deg: 0.98, house: 1, retro: false },
+      { body: 'Midheaven', kind: 'point', sign: 'Taurus', deg: 25.63, house: 9, retro: false },
+      { body: 'North Node', kind: 'point', sign: 'Capricorn', deg: 19.93, house: 5, retro: true },
+      { body: 'South Node', kind: 'point', sign: 'Cancer', deg: 19.93, house: 11, retro: true },
+      { body: 'Lilith', kind: 'point', sign: 'Capricorn', deg: 6.45, house: 5, retro: false },
+      {
+        body: 'Part of Fortune',
+        kind: 'point',
+        sign: 'Capricorn',
+        deg: 22.38,
+        house: 5,
+        retro: false,
+      },
+    ],
+    houses: [
+      { house: 1, sign: 'Virgo', deg: 0.98, ruler: 'Mercury' },
+      { house: 2, sign: 'Libra', deg: 0.98, ruler: 'Venus' },
+      { house: 3, sign: 'Scorpio', deg: 0.98, ruler: 'Pluto' },
+      { house: 4, sign: 'Sagittarius', deg: 0.98, ruler: 'Jupiter' },
+      { house: 5, sign: 'Capricorn', deg: 0.98, ruler: 'Saturn' },
+      { house: 6, sign: 'Aquarius', deg: 0.98, ruler: 'Uranus' },
+      { house: 7, sign: 'Pisces', deg: 0.98, ruler: 'Neptune' },
+      { house: 8, sign: 'Aries', deg: 0.98, ruler: 'Mars' },
+      { house: 9, sign: 'Taurus', deg: 0.98, ruler: 'Venus' },
+      { house: 10, sign: 'Gemini', deg: 0.98, ruler: 'Mercury' },
+      { house: 11, sign: 'Cancer', deg: 0.98, ruler: 'Moon' },
+      { house: 12, sign: 'Leo', deg: 0.98, ruler: 'Sun' },
+    ],
+    aspects: [
+      {
+        a: 'Venus',
+        b: 'Mars',
+        type: 'conjunction',
+        orb: 0.1,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Mars',
+        b: 'Pluto',
+        type: 'square',
+        orb: 1.2,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Venus',
+        b: 'Pluto',
+        type: 'square',
+        orb: 1.3,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Neptune',
+        b: 'Pluto',
+        type: 'sextile',
+        orb: 2.1,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Mercury',
+        b: 'Uranus',
+        type: 'opposition',
+        orb: 2.9,
+        applying: false,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Uranus',
+        b: 'Neptune',
+        type: 'conjunction',
+        orb: 3.5,
+        applying: false,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Venus',
+        b: 'Jupiter',
+        type: 'conjunction',
+        orb: 3.7,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Mars',
+        b: 'Jupiter',
+        type: 'conjunction',
+        orb: 3.7,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Jupiter',
+        b: 'Pluto',
+        type: 'square',
+        orb: 5.0,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Moon',
+        b: 'Pluto',
+        type: 'conjunction',
+        orb: 5.1,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Moon',
+        b: 'Venus',
+        type: 'square',
+        orb: 6.4,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Moon',
+        b: 'Mars',
+        type: 'square',
+        orb: 6.4,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Mercury',
+        b: 'Neptune',
+        type: 'opposition',
+        orb: 6.4,
+        applying: false,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Jupiter',
+        b: 'Saturn',
+        type: 'opposition',
+        orb: 7.3,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+      {
+        a: 'Sun',
+        b: 'Mercury',
+        type: 'conjunction',
+        orb: 7.7,
+        applying: true,
+        klass: 'major',
+        category: 'planet',
+      },
+    ],
+    synthesis: {
+      dominantElement: 'Water',
+      secondaryElement: 'Fire',
+      dominantModality: 'Fixed',
+      chartShape: 'Bowl / Locomotive',
+      shapeNote: 'Planetary energy concentrated for targeted expression',
+      hemisphere: 'Eastern / Upper',
+      chartRuler: 'Mercury',
+      elementTally: { Fire: 3, Earth: 2, Air: 1, Water: 4 },
+      modalityTally: { Cardinal: 4, Fixed: 6, Mutable: 0 },
+      signature: 'Water-Fixed Core',
+    },
+    alchm: {
+      elemental: { Fire: 3, Earth: 2, Air: 1, Water: 4 },
+      esms: { spirit: 3.3, essence: 7.7, matter: 5.4, substance: 2.2 },
+      kalchm: 0.31,
+      monica: 1.54,
+      thermodynamics: { heat: 0.08, entropy: 0.14, reactivity: 2.75, energy: -0.31, aNumber: 18.6 },
+      sacred7: {},
+      planetary12: {},
+      note: 'Test fixture',
+    },
+    synopsis: [],
+  }
+
+  it('assignHouse enforces Ascendant in House 1 even with floating-point jitter below cusp 1', () => {
+    expect(assignHouse(150.9833 - 1e-13, equalCuspsFromVirgo059, 'Ascendant')).toBe(1)
+    expect(assignHouse(150.9833 - 1e-10, equalCuspsFromVirgo059)).toBe(1)
+    expect(
+      assignHouse(
+        359.9,
+        [359.9, 29.9, 59.9, 89.9, 119.9, 149.9, 179.9, 209.9, 239.9, 269.9, 299.9, 329.9]
+      )
+    ).toBe(1)
+    expect(assignHouse(10, [350, 20, 50, 80, 110, 140, 170, 200, 230, 260, 290, 320])).toBe(1)
+  })
+
+  it('formatIsoWithOffset always includes full 4-digit year and offset', () => {
+    const dt = new Date(Date.UTC(2026, 11, 4, 2, 33, 0))
+    expect(formatIsoWithOffset(dt, -300)).toBe('2026-12-03T21:33:00-05:00')
+    expect(formatIsoWithOffset(new Date(Date.UTC(1991, 5, 23, 14, 24, 0)), -240)).toBe(
+      '1991-06-23T10:24:00-04:00'
+    )
+  })
+
+  it('computeSect distinguishes diurnal vs nocturnal charts', () => {
+    const daySect = computeSect(91.63, 150.98, 11)
+    expect(daySect.type).toBe('Diurnal')
+    expect(daySect.beneficOfSect).toBe('Jupiter')
+    expect(daySect.constructiveMalefic).toBe('Saturn')
+
+    const nightSect = computeSect(200, 150.98, 2)
+    expect(nightSect.type).toBe('Nocturnal')
+    expect(nightSect.beneficOfSect).toBe('Venus')
+    expect(nightSect.constructiveMalefic).toBe('Mars')
+  })
+
+  it('computes enriched house rulers, chart ruler detail, and dispositor chains', () => {
+    const planets = GREG_CHART.points.filter(p => p.kind === 'planet')
+    const enriched = enrichHousesWithRulers(GREG_CHART.houses, planets)
+    expect(enriched[2].traditionalRuler).toBe('Mars')
+    expect(enriched[2].rulerPlacement).toBe('Scorpio · 3rd (Rx) / Leo · 12th')
+    expect(enriched[4].rulerPlacement).toBe('Aquarius · 6th (Rx)')
+
+    const rulerDetail = computeChartRulerDetail(enriched, planets, 'Virgo')
+    expect(rulerDetail).toBe('Mercury (rules 1st & 10th) → Cancer, 11th House')
+
+    const disp = computeDispositorSummary(planets)
+    expect(disp.highlight).toBe(
+      'Saturn (Aquarius) and Pluto (Scorpio) are in domicile; Sun/Mercury (Cancer) → Moon (Scorpio) → Pluto (Scorpio)'
+    )
+  })
+
+  it('computeAngleAndNodeAspects surfaces key angle and node signatures', () => {
+    const planets = GREG_CHART.points.filter(p => p.kind === 'planet')
+    const points = GREG_CHART.points.filter(p => p.kind === 'point')
+    const hits = computeAngleAndNodeAspects(planets, points)
+    const pairs = hits.map(h => `${h.a} ${h.type} ${h.b}`)
+    expect(pairs).toContain('Sun sextile Ascendant')
+    expect(pairs).toContain('Pluto sextile North Node')
+    expect(pairs).toContain('Moon opposition Midheaven')
+    expect(pairs).toContain('Moon sextile North Node')
+    expect(pairs).toContain('Neptune conjunction North Node')
+  })
+
+  it('computeStelliums and computeAspectPatterns identify stelliums and Fixed Square engine', () => {
+    const planets = GREG_CHART.points.filter(p => p.kind === 'planet')
+    const points = GREG_CHART.points.filter(p => p.kind === 'point')
+    const stelliums = computeStelliums(planets, points)
+    expect(stelliums.some(s => s.label === '12th House Leo')).toBe(true)
+    expect(stelliums.some(s => s.label === '5th House Capricorn')).toBe(true)
+
+    const patterns = computeAspectPatterns(planets, GREG_CHART.aspects)
+    expect(patterns[0]).toContain('Fixed Square')
+    expect(patterns[0]).toContain('Moon–Pluto')
+    expect(patterns[0]).toContain('Venus–Mars–Jupiter')
+    expect(patterns[0]).toContain('Jupiter (12th) ☍ Saturn (Aquarius, 6th)')
+  })
+
+  it('computeAnnualProfection handles post-birthday and pre-birthday dates accurately', () => {
+    const planets = GREG_CHART.points.filter(p => p.kind === 'planet')
+    const dec = computeAnnualProfection(
+      GREG_CHART.birth,
+      '2026-12-03T21:33:00-05:00',
+      GREG_CHART.houses,
+      planets
+    )
+    expect(dec?.age).toBe(35)
+    expect(dec?.house).toBe(12)
+    expect(dec?.sign).toBe('Leo')
+    expect(dec?.timeLord).toBe('Sun')
+    expect(dec?.summary).toContain('Age 35 → **12th House (Leo)** · **Time Lord: Sun**')
+
+    const junePre = computeAnnualProfection(
+      GREG_CHART.birth,
+      '2026-06-22T12:00:00-04:00',
+      GREG_CHART.houses,
+      planets
+    )
+    expect(junePre?.age).toBe(34)
+    expect(junePre?.house).toBe(11)
+    expect(junePre?.sign).toBe('Cancer')
+    expect(junePre?.timeLord).toBe('Moon')
+  })
+
+  it('computeTransits returns transiting planet positions with natal houses', () => {
+    const transits = computeTransits(GREG_CHART.points, DEMO_SKY, 16, GREG_CHART.houses)
+    expect(transits.positions).toHaveLength(10)
+    for (const pos of transits.positions || []) {
+      expect(pos.natalHouse).toBeGreaterThanOrEqual(1)
+      expect(pos.natalHouse).toBeLessThanOrEqual(12)
+    }
+  })
+
+  it('strips boilerplate cookbook bullets even if annotated: true is passed', () => {
+    const gregWithTransits: ContextCardData = {
+      ...GREG_CHART,
+      transits: computeTransits(
+        GREG_CHART.points,
+        {
+          ...DEMO_SKY,
+          meta: {
+            ...DEMO_SKY.meta,
+            when: 'December 3, 2026 at 9:33 PM',
+            isoTimestamp: '2026-12-03T21:33:00-05:00',
+            location: 'New York, NY',
+          },
+        },
+        16,
+        GREG_CHART.houses
+      ),
+    }
+    const md = buildOutput(gregWithTransits, 'md', { ...ALL_OPTS, annotated: true })
+    expect(md).not.toContain('expressed through')
+    expect(md).not.toContain('the unconscious, retreat and the hidden')
+    expect(md).toContain('Tropical · Equal House (1st cusp = Ascendant')
+    expect(md).toContain('**Sect:** Diurnal')
+    expect(md).toContain('**Chart Ruler:** Mercury (rules 1st & 10th) → Cancer, 11th House')
+    expect(md).toContain(
+      '**Annual Profection:** Age 35 → **12th House (Leo)** · **Time Lord: Sun**'
+    )
+    expect(md).toContain('2026-12-03T21:33:00-05:00')
   })
 })

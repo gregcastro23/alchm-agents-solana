@@ -1,85 +1,150 @@
-import type { ContextCardData, ExportOptions, ExportFormat, ContextCardPlacement } from './types'
-import { ASPECT_SYMBOLS, ASPECT_ANGLES, BODY_GLYPHS, normalizeSign } from './types'
+import type {
+  ContextCardAspect,
+  ContextCardData,
+  ContextCardPlacement,
+  ExportFormat,
+  ExportOptions,
+} from './types'
+import { ASPECT_ANGLES, ASPECT_SYMBOLS, normalizeSign } from './types'
+import {
+  computeAngleAndNodeAspects,
+  computeAnnualProfection,
+  computeAspectPatterns,
+  computeChartRulerDetail,
+  computeDispositorSummary,
+  computeSect,
+  computeStelliums,
+  enrichHousesWithRulers,
+  fmtDegree,
+  getRulersForSign,
+  ordinal,
+  placementLon,
+} from './chart-analysis'
 
-export function fmtDegree(d: number): string {
-  const deg = Math.floor(d)
-  const min = Math.round((d - deg) * 60)
-  const dd = min === 60 ? deg + 1 : deg
-  const mm = min === 60 ? 0 : min
-  return `${dd}°${String(mm).padStart(2, '0')}'`
-}
+export { fmtDegree }
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '')
-const motion = (p: ContextCardPlacement) => (p.retro ? 'Rx' : 'direct')
+const motion = (p: ContextCardPlacement) => (p.retro ? 'Rx' : 'Direct')
 const formatHouse = (h: number) => (h && h > 0 ? h : 'N/A')
 const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())
 
-const SIGN_KEY: Record<string, string> = {
-  Aries: 'initiative and raw drive',
-  Taurus: 'stability and the senses',
-  Gemini: 'curiosity and language',
-  Cancer: 'nurture and emotional security',
-  Leo: 'self-expression and warmth',
-  Virgo: 'analysis and refinement',
-  Libra: 'balance and relating',
-  Scorpio: 'depth, intensity and control',
-  Sagittarius: 'expansion and meaning',
-  Capricorn: 'structure and ambition',
-  Aquarius: 'innovation and detachment',
-  Pisces: 'imagination and empathy',
-}
-const HOUSE_KEY: Record<number, string> = {
-  1: 'identity and the body',
-  2: 'resources, money and values',
-  3: 'mind, siblings and communication',
-  4: 'home, family and roots',
-  5: 'creativity, play and romance',
-  6: 'work, routine and health',
-  7: 'partnership and the other',
-  8: 'intimacy, shared resources and transformation',
-  9: 'philosophy, travel and belief',
-  10: 'career, vocation and public role',
-  11: 'community, friends and hopes',
-  12: 'the unconscious, retreat and the hidden',
-}
-const BODY_KEY: Record<string, string> = {
-  Sun: 'core identity and vitality',
-  Moon: 'emotional needs and instinct',
-  Mercury: 'thinking and speech',
-  Venus: 'love, taste and values',
-  Mars: 'drive, desire and assertion',
-  Jupiter: 'growth, faith and luck',
-  Saturn: 'discipline, limits and time',
-  Uranus: 'freedom and disruption',
-  Neptune: 'dreams and dissolution',
-  Pluto: 'power, depth and rebirth',
-  Chiron: 'the core wound and its healing gift',
-  'North Node': 'soul growth direction',
-  'South Node': 'innate gifts and the comfort zone',
-  Lilith: 'the raw, untamed self',
-  Ascendant: 'outward style and approach',
-  Midheaven: 'vocation, reputation and the public peak',
-  Vertex: 'fated encounters and turning points',
-  'Part of Fortune': 'where ease and flourishing come naturally',
-}
+const ANGLE_NODE_BODIES = new Set(['Ascendant', 'Midheaven', 'North Node', 'South Node'])
 
-function gloss(p: ContextCardPlacement): string {
-  const body = BODY_KEY[p.body] || p.body
-  const sign = SIGN_KEY[p.sign] || p.sign
-  const houseStr = p.house && p.house > 0 ? HOUSE_KEY[p.house] || `house ${p.house}` : 'the sky'
-  return `${body}, expressed through ${sign}, in ${houseStr}`
-}
+const PROMPT_HEADER = [
+  'You are a perceptive, grounded astrological advisor. Use ALL sections below — natal placements, sect, dispositor chains, aspect patterns, annual profection, current transits, and the alchm layer — to give specific, personalized guidance.',
+  "- **Synthesize, don't list:** Reason from interacting patterns (stelliums, aspect clusters, ruler chains) rather than reading placements one by one.",
+  '- **Stay strictly grounded:** Only reference placements, houses, dignities, and aspects explicitly present in this card; do not infer or invent unlisted aspects.',
+  '- **Frame tension constructively:** Be honest about hard aspects; treat them as workable structural tension, not fate.',
+].join('\n')
 
-const PROMPT_HEADER = `You are a perceptive, grounded astrological advisor. Attached below is the natal chart and alchm energetic profile of the person you are advising. Use ALL of it — the placements, house cusps, the full aspect grid, the dominant patterns, and the alchm layer — to give specific, personalized guidance. Always reason from named chart factors (e.g. "your Moon–Pluto aspect") rather than generic advice. When asked about timing, work, relationships, or wellbeing, ground every recommendation in the relevant placements. Be honest about hard aspects; frame them as workable tension, not fate.`
+function resolveEnrichedView(data: ContextCardData, opts: ExportOptions) {
+  const planets = (data.points || []).filter(p => p.kind === 'planet')
+  const points = (data.points || []).filter(p => p.kind === 'point')
 
-function aspectsFor(data: ContextCardData, opts: ExportOptions) {
-  return data.aspects.filter(a => opts.minorAspects || a.klass === 'major')
+  const houses =
+    data.houses && data.houses.length > 0
+      ? data.houses.every(h => h.rulerPlacement && h.traditionalRuler)
+        ? data.houses
+        : enrichHousesWithRulers(data.houses, planets)
+      : []
+
+  const sunPlacement = planets.find(p => p.body === 'Sun')
+  const ascPlacement = points.find(p => p.body === 'Ascendant')
+
+  const sect =
+    data.synthesis.sect ||
+    (planets.length > 0
+      ? computeSect(
+          sunPlacement ? placementLon(sunPlacement.sign, sunPlacement.deg) : null,
+          ascPlacement ? placementLon(ascPlacement.sign, ascPlacement.deg) : null,
+          sunPlacement?.house
+        )
+      : undefined)
+
+  const chartRulerDetail =
+    data.synthesis.chartRulerDetail ||
+    (planets.length > 0
+      ? computeChartRulerDetail(houses, planets, data.birth.bigThree.rising)
+      : data.synthesis.chartRuler)
+
+  const stelliums =
+    data.synthesis.stelliums ?? (planets.length > 0 ? computeStelliums(planets, points) : [])
+
+  const dispositors =
+    data.synthesis.dispositors ??
+    (planets.length > 0 ? computeDispositorSummary(planets) : undefined)
+
+  const rawAspects = data.aspects || []
+  let combinedAspects: ContextCardAspect[] = rawAspects
+  if (
+    rawAspects.length > 0 &&
+    !rawAspects.some(a => a.category === 'angle-node') &&
+    planets.length > 0 &&
+    points.length > 0
+  ) {
+    const existingKeys = new Set(rawAspects.map(a => `${[a.a, a.b].sort().join('|')}|${a.type}`))
+    const computedAngleAspects = computeAngleAndNodeAspects(planets, points).filter(
+      a => !existingKeys.has(`${[a.a, a.b].sort().join('|')}|${a.type}`)
+    )
+    combinedAspects = [...rawAspects, ...computedAngleAspects]
+  }
+
+  const filteredAspects = combinedAspects.filter(a => opts.minorAspects || a.klass === 'major')
+
+  const aspectPatterns =
+    data.synthesis.aspectPatterns ??
+    (planets.length > 0 && rawAspects.length > 0
+      ? computeAspectPatterns(planets, combinedAspects)
+      : [])
+
+  const transits = data.transits
+    ? {
+        ...data.transits,
+        profection:
+          data.transits.profection ??
+          computeAnnualProfection(
+            data.birth,
+            data.transits.meta.isoTimestamp || data.transits.meta.when || new Date(),
+            houses,
+            planets
+          ),
+      }
+    : undefined
+
+  return {
+    planets,
+    points,
+    houses,
+    sect,
+    chartRulerDetail,
+    stelliums,
+    dispositors,
+    aspectPatterns,
+    filteredAspects,
+    transits,
+  }
 }
 
 function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
   const L: string[] = []
   const bt = data.birth.bigThree
-  L.push('# ASTROLOGICAL CONTEXT CARD')
+  const view = resolveEnrichedView(data, opts)
+  const {
+    planets,
+    points,
+    houses,
+    sect,
+    chartRulerDetail,
+    stelliums,
+    dispositors,
+    aspectPatterns,
+  } = view
+
+  const sunPlacement = planets.find(p => p.body === 'Sun')
+  const moonPlacement = planets.find(p => p.body === 'Moon')
+  const ascPlacement = points.find(p => p.body === 'Ascendant')
+
+  L.push('# ASTROLOGICAL CONTEXT CARD (v2)')
   L.push('<!-- Generated by alchm.kitchen · Cosmic Agents — attach this file to any LLM. -->')
   L.push('')
 
@@ -89,28 +154,45 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
     L.push('')
   }
 
+  const houseSystemDisplay =
+    data.birth.houseSystem.toLowerCase().includes('equal') && ascPlacement
+      ? `${data.birth.houseSystem} (1st cusp = Ascendant ${fmtDegree(ascPlacement.deg)} ${ascPlacement.sign})`
+      : data.birth.houseSystem
+
+  const tzConversionDisplay = data.birth.isoTimestamp
+    ? `${data.birth.isoTimestamp} (${data.birth.utc})`
+    : `${data.birth.tz} (${data.birth.utc})`
+
   L.push('## DATA PROVENANCE & METHODOLOGY')
   L.push(`- Engine: ${data.birth.ephemeris || 'VSOP87 / High-Precision Astronomical Ephemeris'}`)
-  L.push(`- Zodiac / House System: ${data.birth.zodiac} · ${data.birth.houseSystem}`)
-  L.push(`- Timezone / UTC Conversion: ${data.birth.tz} (${data.birth.utc})`)
+  L.push(`- Zodiac / House System: ${data.birth.zodiac} · ${houseSystemDisplay}`)
+  L.push(`- Timezone / UTC Conversion: ${tzConversionDisplay}`)
   L.push(
-    '- Calculation Integrity: All aspect orbs and dignities derived from 0–360° normalized ecliptic longitudes.'
+    '- Calculation Integrity: Normalized 0–360° ecliptic longitudes; orbs calculated planet-to-planet and planet-to-angles/nodes.'
   )
   L.push(
-    '- Symbolic Notice: Astrological metrics and Sacred 7 scores are symbolic alchemical frameworks intended for personal reflection.'
+    '- Symbolic Notice: Astrological metrics and Alchm scores are symbolic frameworks for personal reflection.'
   )
   L.push('')
 
-  L.push('## SUBJECT')
-  L.push(`- Handle: ${data.birth.handle}`)
-  L.push(`- Born: ${data.birth.date}, ${data.birth.time} ${data.birth.tz} (${data.birth.utc})`)
-  L.push(`- Place: ${data.birth.place} — ${data.birth.lat}, ${data.birth.lon}`)
-  L.push('')
+  const sunHouseSuffix =
+    sunPlacement && sunPlacement.house > 0 ? ` (${ordinal(sunPlacement.house)})` : ''
+  const moonHouseSuffix =
+    moonPlacement && moonPlacement.house > 0 ? ` (${ordinal(moonPlacement.house)})` : ''
+  const ascDegSuffix = ascPlacement ? ` (${fmtDegree(ascPlacement.deg)})` : ''
 
-  L.push('## CORE SIGNATURE (BIG THREE)')
-  L.push(`- **Sun** in ${bt.sun} — conscious identity`)
-  L.push(`- **Moon** in ${bt.moon} — emotional nature`)
-  L.push(`- **Rising / Ascendant** in ${bt.rising} — outward style`)
+  L.push('## SUBJECT & CORE SIGNATURE')
+  L.push(`- **Handle:** ${data.birth.handle}`)
+  L.push(
+    `- **Born:** ${data.birth.date}, ${data.birth.time} ${data.birth.tz} — ${data.birth.place} (${data.birth.lat}, ${data.birth.lon})`
+  )
+  L.push(
+    `- **Big Three:** Sun in ${bt.sun}${sunHouseSuffix} · Moon in ${bt.moon}${moonHouseSuffix} · ${bt.rising} Rising${ascDegSuffix}`
+  )
+  if (sect) {
+    L.push(`- **Sect:** ${sect.summary}`)
+  }
+  L.push(`- **Chart Ruler:** ${chartRulerDetail}`)
   L.push('')
 
   if (opts.synopsis && data.synopsis && data.synopsis.length) {
@@ -121,9 +203,6 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
     })
   }
 
-  const planets = (data.points || []).filter(p => p.kind === 'planet')
-  const points = (data.points || []).filter(p => p.kind === 'point')
-
   L.push('## PLANETARY PLACEMENTS')
   L.push('| Body | Sign | Degree | House | Motion | Dignity |')
   L.push('|------|------|--------|-------|--------|---------|')
@@ -132,45 +211,79 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
       `| ${p.body} | ${p.sign} | ${fmtDegree(p.deg)} | ${formatHouse(p.house)} | ${motion(p)} | ${cap(p.dignity || 'peregrine')} |`
     )
   })
-  if (opts.annotated && planets.length) {
-    L.push('')
-    planets.forEach(p => L.push(`- ${BODY_GLYPHS[p.body] || ''} ${p.body}: ${gloss(p)}.`))
-  }
   L.push('')
 
   if (points.length > 0) {
-    L.push('## ANGLES & POINTS')
+    L.push('## ANGLES & SENSITIVE POINTS')
     L.push('| Point | Sign | Degree | House |')
     L.push('|-------|------|--------|-------|')
     points.forEach(p =>
       L.push(`| ${p.body} | ${p.sign} | ${fmtDegree(p.deg)} | ${formatHouse(p.house)} |`)
     )
-    if (opts.annotated) {
-      L.push('')
-      points.forEach(p => L.push(`- ${p.body}: ${gloss(p)}.`))
-    }
     L.push('')
   }
 
-  if (opts.houses && data.houses && data.houses.length > 0) {
+  if (opts.houses && houses.length > 0) {
     L.push(`## HOUSE CUSPS (${data.birth.houseSystem})`)
-    L.push('| House | Cusp | Ruler |')
-    L.push('|-------|------|-------|')
-    data.houses.forEach(h => L.push(`| ${h.house} | ${h.sign} ${fmtDegree(h.deg)} | ${h.ruler} |`))
+    L.push('| House | Cusp | Modern / Trad. Ruler | Ruler Placement |')
+    L.push('|-------|------|----------------------|-----------------|')
+    houses.forEach(h => {
+      const rulerLabel = getRulersForSign(h.sign).label
+      const placementStr = h.rulerPlacement || '—'
+      L.push(`| ${h.house} | ${h.sign} ${fmtDegree(h.deg)} | ${rulerLabel} | ${placementStr} |`)
+    })
     L.push('')
   }
 
-  const mdAspectList = aspectsFor(data, opts)
+  const et = data.synthesis.elementTally
+  const mt = data.synthesis.modalityTally
+  const elemBalance = Object.entries(et)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · ')
+  const modBalance = Object.entries(mt)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · ')
+
+  L.push('## CHART SYNTHESIS & CONFIGURATIONS')
+  L.push(`- **Balance:** ${elemBalance} | ${modBalance}`)
+  L.push(`- **Shape / Hemisphere:** ${data.synthesis.chartShape} · ${data.synthesis.hemisphere}`)
+  if (stelliums.length > 0) {
+    L.push('- **Dominant Stelliums:**')
+    stelliums.forEach(s => L.push(`  - ${s.summary}`))
+  }
+  if (aspectPatterns.length > 0) {
+    L.push(`- **Core Aspect Engine:** ${aspectPatterns.join('; ')}`)
+  }
+  if (dispositors?.highlight) {
+    L.push(`- **Dispositor Highlights:** ${dispositors.highlight}`)
+  }
+  L.push('')
+
+  const mdAspectList = view.filteredAspects
   if (opts.aspects && mdAspectList.length > 0) {
-    const list = mdAspectList
-    const major = list.filter(a => a.klass === 'major')
-    const minor = list.filter(a => a.klass === 'minor')
-    L.push('## ASPECTS')
-    if (major.length) {
-      L.push('### Major')
-      major.forEach(a => {
+    const major = mdAspectList.filter(a => a.klass === 'major')
+    const minor = mdAspectList.filter(a => a.klass === 'minor')
+    const isAngleNode = (a: ContextCardAspect) =>
+      a.category === 'angle-node' || ANGLE_NODE_BODIES.has(a.a) || ANGLE_NODE_BODIES.has(a.b)
+    const majorPlanets = major.filter(a => !isAngleNode(a))
+    const majorAnglesNodes = major.filter(isAngleNode)
+
+    L.push('## NATAL ASPECTS')
+    if (majorPlanets.length) {
+      L.push('### Planet-to-Planet')
+      majorPlanets.forEach(a => {
         L.push(
-          `- ${a.a} ${ASPECT_SYMBOLS[a.type] || ''} ${a.b} — ${a.type} (${ASPECT_ANGLES[a.type] || 0}°), orb ${a.orb}°, ${a.applying ? 'applying' : 'separating'}`
+          `- ${a.a} ${ASPECT_SYMBOLS[a.type] || ''} ${a.b} (${ASPECT_ANGLES[a.type] || 0}°, orb ${a.orb}°, ${a.applying ? 'applying' : 'separating'})`
+        )
+      })
+    }
+    if (majorAnglesNodes.length) {
+      L.push('### Angles & Nodes')
+      majorAnglesNodes.forEach(a => {
+        L.push(
+          `- ${a.a} ${ASPECT_SYMBOLS[a.type] || ''} ${a.b} (${ASPECT_ANGLES[a.type] || 0}°, orb ${a.orb}°)`
         )
       })
     }
@@ -185,59 +298,39 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
     L.push('')
   }
 
-  L.push('## CHART SYNTHESIS')
-  L.push(
-    `- Dominant element: ${data.synthesis.dominantElement} (then ${data.synthesis.secondaryElement})`
-  )
-  const et = data.synthesis.elementTally,
-    mt = data.synthesis.modalityTally
-  L.push(
-    `- Element tally (10 planets): Fire ${et.Fire ?? 0} · Earth ${et.Earth ?? 0} · Air ${et.Air ?? 0} · Water ${et.Water ?? 0}`
-  )
-  L.push(
-    `- Dominant modality: ${data.synthesis.dominantModality} (Cardinal ${mt.Cardinal ?? 0} · Fixed ${mt.Fixed ?? 0} · Mutable ${mt.Mutable ?? 0})`
-  )
-  L.push(`- Chart shape: ${data.synthesis.chartShape} — ${data.synthesis.shapeNote}`)
-  L.push(`- Hemisphere: ${data.synthesis.hemisphere}`)
-  L.push(`- Chart ruler: ${data.synthesis.chartRuler}`)
-  L.push(`- Signature: ${data.synthesis.signature}`)
-  if (data.synthesis.signComposition && Object.keys(data.synthesis.signComposition).length > 0) {
-    const compStr = Object.entries(data.synthesis.signComposition)
-      .sort((a, b) => b[1] - a[1])
-      .map(([s, pct]) => `${s} ${pct}%`)
-      .join(' · ')
-    L.push(`- Zodiac sign composition: ${compStr}`)
-  }
-  if (
-    data.synthesis.weightedSignComposition &&
-    Object.keys(data.synthesis.weightedSignComposition).length > 0
-  ) {
-    const wCompStr = Object.entries(data.synthesis.weightedSignComposition)
-      .sort((a, b) => b[1] - a[1])
-      .map(([s, pct]) => `${s} ${pct}%`)
-      .join(' · ')
-    L.push(`- Weighted sign character: ${wCompStr}`)
-  }
-  L.push('')
-
-  if (opts.transits && data.transits) {
-    const m = data.transits.meta
-    L.push('## CURRENT SKY — TRANSIT SYNERGY')
-    L.push(`- Calculated: ${m.when}`)
-    L.push(`- Observer: ${m.location}`)
-    L.push(`- Planetary hour: ${m.planetaryHour}`)
+  if (opts.transits && view.transits) {
+    const t = view.transits
+    const m = t.meta
+    L.push('## TIMING & CURRENT SKY')
+    L.push(`- **Timestamp:** ${m.isoTimestamp || m.when} · ${m.location}`)
+    if (t.profection) {
+      L.push(`- **Annual Profection:** ${t.profection.summary}`)
+    }
     L.push(
-      `- Moon phase: ${m.moonPhase} (${Math.round((m.moonIllumination || 0) * 100)}% illuminated)`
+      `- **Lunar Phase / Hour:** ${m.moonPhase} (${Math.round((m.moonIllumination || 0) * 100)}%) · Planetary Hour: ${m.planetaryHour}`
     )
-    L.push(`- Dominant sky theme: ${m.dominantPlanet} in ${m.dominantSign}`)
     L.push('')
-    if (data.transits.aspects && data.transits.aspects.length) {
-      L.push('### Active Transit Contacts')
+
+    if (t.positions && t.positions.length > 0) {
+      L.push('### Transiting Positions (Natal House Overlay)')
+      L.push('| Transit Body | Sign & Degree | Motion | Transiting Natal House |')
+      L.push('|--------------|---------------|--------|------------------------|')
+      t.positions.forEach(pos => {
+        const houseCol = pos.natalHouse ? ordinal(pos.natalHouse) : 'N/A'
+        L.push(
+          `| ${pos.body} | ${pos.sign} ${fmtDegree(pos.deg)} | ${pos.retro ? 'Rx' : 'Direct'} | ${houseCol} |`
+        )
+      })
+      L.push('')
+    }
+
+    if (t.aspects && t.aspects.length > 0) {
+      L.push('### Active Transit Contacts (Tightest First)')
       L.push('| Transit Planet | Aspect | Natal Target | Orb | Contact |')
       L.push('|----------------|--------|--------------|-----|---------|')
-      data.transits.aspects.forEach(a => {
+      t.aspects.forEach(a => {
         L.push(
-          `| ${a.t}${a.tRetro ? ' (Rx)' : ''} | ${a.type} | ${a.n} | ${a.orb}° | ${a.applying ? 'applying' : 'separating'} |`
+          `| ${a.t}${a.tRetro ? ' (Rx)' : ''} | ${a.type} | ${a.n} | ${a.orb.toFixed(1)}° | ${a.applying ? 'applying' : 'separating'} |`
         )
       })
       L.push('')
@@ -248,10 +341,17 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
     L.push('## ALCHM LAYER')
     const es = data.alchm.esms
     L.push(
-      `- ESMS Balance: Spirit ${es.spirit} · Essence ${es.essence} · Matter ${es.matter} · Substance ${es.substance}`
+      `- **ESMS Balance:** Spirit ${es.spirit} · Essence ${es.essence} · Matter ${es.matter} · Substance ${es.substance}`
     )
-    L.push(`- Kalchm Quotient: ${data.alchm.kalchm}`)
-    L.push(`- Monica Constant: ${data.alchm.monica === null ? 'not computed' : data.alchm.monica}`)
+    if (data.alchm.thermodynamics) {
+      const th = data.alchm.thermodynamics
+      L.push(
+        `- **Thermodynamic Metrics:** Heat ${th.heat} · Entropy ${th.entropy} · Reactivity ${th.reactivity} · Energy ${th.energy}`
+      )
+    }
+    L.push(
+      `- **Derived Constants:** Kalchm Quotient ${data.alchm.kalchm} · Monica Constant ${data.alchm.monica === null ? 'not computed' : data.alchm.monica}`
+    )
     L.push('')
     if (data.alchm.sacred7 && Object.keys(data.alchm.sacred7).length > 0) {
       L.push('### Sacred 7 Scores')
@@ -276,7 +376,7 @@ function buildMarkdown(data: ContextCardData, opts: ExportOptions): string {
 function buildText(data: ContextCardData, opts: ExportOptions): string {
   const L: string[] = []
   L.push('================================================================================')
-  L.push('ASTROLOGICAL CONTEXT CARD')
+  L.push('ASTROLOGICAL CONTEXT CARD (v2)')
   L.push('================================================================================')
   L.push('')
   L.push(`Handle : ${data.birth.handle}`)
@@ -303,6 +403,7 @@ function buildText(data: ContextCardData, opts: ExportOptions): string {
 }
 
 function buildJSON(data: ContextCardData, opts: ExportOptions): string {
+  const view = resolveEnrichedView(data, opts)
   const subjectObj = {
     ...data.birth,
     big_three: data.birth.bigThree
@@ -328,12 +429,21 @@ function buildJSON(data: ContextCardData, opts: ExportOptions): string {
       }
     : undefined
 
-  const aspectsList = opts.aspects ? aspectsFor(data, opts) : []
-  const extraPoints = data.points ? data.points.filter(p => p.kind === 'point') : []
+  const aspectsList = opts.aspects ? view.filteredAspects : []
+  const extraPoints = view.points
+
+  const synthesisObj = {
+    ...data.synthesis,
+    ...(view.sect ? { sect: view.sect } : {}),
+    chartRulerDetail: view.chartRulerDetail,
+    ...(view.stelliums.length > 0 ? { stelliums: view.stelliums } : {}),
+    ...(view.aspectPatterns.length > 0 ? { aspectPatterns: view.aspectPatterns } : {}),
+    ...(view.dispositors ? { dispositors: view.dispositors } : {}),
+  }
 
   const obj: Record<string, unknown> = {
     _meta: {
-      schema: 'alchm.context-card/v1',
+      schema: 'alchm.context-card/v2',
       generated: new Date().toISOString(),
       engine: data.birth.ephemeris || 'VSOP87 / High-Precision Astronomical Ephemeris',
       provenance: 'Verified 0-360° normalized longitudes',
@@ -341,12 +451,12 @@ function buildJSON(data: ContextCardData, opts: ExportOptions): string {
     },
     ...(opts.promptHeader ? { how_to_use: PROMPT_HEADER } : {}),
     subject: subjectObj,
-    planets: data.points ? data.points.filter(p => p.kind === 'planet') : [],
+    planets: view.planets,
     ...(extraPoints.length > 0 ? { points: extraPoints } : {}),
-    ...(opts.houses && data.houses && data.houses.length > 0 ? { houses: data.houses } : {}),
+    ...(opts.houses && view.houses.length > 0 ? { houses: view.houses } : {}),
     ...(aspectsList && aspectsList.length > 0 ? { aspects: aspectsList } : {}),
-    synthesis: data.synthesis,
-    ...(opts.transits && data.transits ? { transits: data.transits } : {}),
+    synthesis: synthesisObj,
+    ...(opts.transits && view.transits ? { transits: view.transits } : {}),
     ...(alchmObj ? { alchm: alchmObj } : {}),
   }
   return JSON.stringify(obj, null, 2)
@@ -573,10 +683,7 @@ export function buildMultiChartOutput(
     L.push(`================================================================================`)
     L.push('')
     const singleDoc = buildOutput(c, 'md', { ...opts, promptHeader: false })
-      .replace(
-        '# ASTROLOGICAL CONTEXT CARD\n<!-- Generated by alchm.kitchen · Cosmic Agents — attach this file to any LLM. -->\n',
-        ''
-      )
+      .replace(/^# ASTROLOGICAL CONTEXT CARD(?: \(v2\))?\n<!--[^\n]*-->\n/, '')
       .replace('<!-- END CONTEXT CARD -->', '')
     L.push(singleDoc.trim())
     L.push('')
