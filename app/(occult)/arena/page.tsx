@@ -1,61 +1,89 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 
 import { SynastryAssembly } from '@/components/alchemy/SynastryAssembly'
 import { DuelChat } from '@/components/alchemy/DuelChat'
 import { JingWordDuelClash } from '@/components/alchemy/JingWordDuelClash'
-import { cn } from '@/lib/utils'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-/**
- * Mystic Arts — Jing Arena (Stitch realization plan, Phase 4 + 5, Module 3).
- * Synastry, active duels, and interactive Jing/Word clash minigames.
- */
-
-const TABS = [
-  { key: 'synastry', label: 'Synastry' },
+const VIEWS = [
+  { key: 'synastry', label: 'Synastry Pairing' },
   { key: 'duel', label: 'Active Duel' },
-  { key: 'clash', label: 'Jing & Word Clash' },
+  { key: 'clash', label: 'Word & Jing Moves' },
 ] as const
 
-export default function ArenaPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('synastry')
+function ArenaViews() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const requestedView = searchParams.get('view')
+  const view = VIEWS.find(item => item.key === requestedView)?.key ?? 'synastry'
+
+  const selectView = (nextView: string) => {
+    if (nextView === view) return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('view', nextView)
+    router.push(`/arena?${params.toString()}`, { scroll: false })
+  }
 
   return (
-    <div className="relative">
-      <div
-        role="tablist"
-        aria-label="Arena views"
-        className="sticky top-16 z-40 flex gap-2 px-margin-mobile md:px-margin-desktop py-3 bg-obsidian-deep/85 backdrop-blur-xl border-b border-white/10 overflow-x-auto"
+    <Tabs value={view} onValueChange={selectView} activationMode="manual" className="relative">
+      <div className="sticky top-16 z-40 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-xl md:px-8">
+        <TabsList
+          aria-label="Arena views"
+          className="flex h-auto w-full justify-start gap-2 overflow-x-auto bg-transparent p-0"
+        >
+          {VIEWS.map(item => (
+            <TabsTrigger
+              key={item.key}
+              value={item.key}
+              className="min-h-11 shrink-0 rounded-full border border-transparent px-4 py-2 font-mono text-xs data-[state=active]:border-primary/40 data-[state=active]:bg-primary/15 data-[state=active]:text-primary"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+      {/* Keep drafts and selections while switching views within this visit. */}
+      <TabsContent
+        value="synastry"
+        hidden={view !== 'synastry'}
+        forceMount
+        className="mt-0 data-[state=inactive]:hidden"
       >
-        {TABS.map(t => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={cn(
-              'font-label-mono text-label-mono uppercase tracking-wider px-4 py-2 rounded-full whitespace-nowrap transition-all',
-              tab === t.key
-                ? 'bg-primary-container/30 text-st-primary border border-st-primary/40 glow-violet'
-                : 'text-on-surface-variant border border-transparent hover:text-st-primary hover:border-st-primary/20'
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div hidden={tab !== 'synastry'}>
-        <SynastryAssembly onCommence={() => setTab('duel')} />
-      </div>
-      <div hidden={tab !== 'duel'}>
-        <DuelChat onAssemble={() => setTab('synastry')} />
-      </div>
-      <div hidden={tab !== 'clash'}>
+        <SynastryAssembly onCommence={() => selectView('duel')} />
+      </TabsContent>
+      <TabsContent
+        value="duel"
+        hidden={view !== 'duel'}
+        forceMount
+        className="mt-0 data-[state=inactive]:hidden"
+      >
+        <DuelChat onAssemble={() => selectView('synastry')} />
+      </TabsContent>
+      <TabsContent
+        value="clash"
+        hidden={view !== 'clash'}
+        forceMount
+        className="mt-0 data-[state=inactive]:hidden"
+      >
         <JingWordDuelClash />
-      </div>
-    </div>
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+export default function ArenaPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-8 text-muted-foreground">
+          Opening the arena…
+        </p>
+      }
+    >
+      <ArenaViews />
+    </Suspense>
   )
 }

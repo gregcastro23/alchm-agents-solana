@@ -14,6 +14,8 @@ import {
 } from 'recharts'
 
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { RefreshCw } from 'lucide-react'
 
 /**
  * Alchemical Labs — live analytics (Stitch realization plan, Phase 5,
@@ -78,62 +80,86 @@ export function LabsAnalytics() {
     last24h: number
     latestSeason?: string
   } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [trajectoryStatus, setTrajectoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [leagueStatus, setLeagueStatus] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
+    'loading'
+  )
+  const [refreshAttempt, setRefreshAttempt] = useState(0)
 
   useEffect(() => {
-    let cancelled = false
-    Promise.all([
-      fetch('/api/labs/trajectory?days=90').then(r => r.json()),
-      fetch('/api/agents/scrabble-standings').then(r => r.json()),
-    ])
-      .then(([traj, league]) => {
-        if (cancelled) return
-        if (traj.success) {
-          setPoints(traj.points)
-          setTotals(traj.totals)
-        }
-        if (league.success && league.available) {
-          const rows: Standing[] = league.standings ?? []
-          setStandings(rows)
-          setLeague(league.aggregates ?? null)
-          void Promise.all(
-            rows.slice(0, 10).map(async s => {
-              try {
-                const res = await fetch(
-                  `/api/agents/rating?agentId=${encodeURIComponent(s.agentId)}`
-                )
-                const json = await res.json()
-                if (json?.ovr && json?.archetype?.title) {
-                  return [
-                    s.agentId,
-                    { ovr: Number(json.ovr), archetypeTitle: String(json.archetype.title) },
-                  ] as const
-                }
-              } catch {
-                // Non-fatal
-              }
-              return null
-            })
-          ).then(entries => {
-            if (cancelled) return
-            const map: Record<string, { ovr: number; archetypeTitle: string }> = {}
-            for (const entry of entries) {
-              if (entry) map[entry[0]] = entry[1]
-            }
-            setStandingRatings(map)
-          })
-        }
+    const controller = new AbortController()
+    const { signal } = controller
+    setTrajectoryStatus('loading')
+    setLeagueStatus('loading')
+    setPoints([])
+    setTotals(null)
+    setStandings([])
+    setStandingRatings({})
+    setLeague(null)
+
+    const read = async (url: string) => {
+      const response = await fetch(url, { signal })
+      if (!response.ok) throw new Error('Request failed')
+      return response.json()
+    }
+
+    void read('/api/labs/trajectory?days=90')
+      .then(data => {
+        if (signal.aborted) return
+        if (!data.success || !Array.isArray(data.points)) throw new Error('Invalid trajectory')
+        setPoints(data.points)
+        setTotals(data.totals ?? null)
+        setTrajectoryStatus('ready')
       })
       .catch(() => {
-        if (!cancelled) setError('The instruments are dark — telemetry unreachable.')
+        if (!signal.aborted) setTrajectoryStatus('error')
       })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+
+    void read('/api/agents/scrabble-standings')
+      .then(async data => {
+        if (signal.aborted) return
+        if (!data.success) throw new Error('League unavailable')
+        if (!data.available) {
+          setLeagueStatus('unavailable')
+          return
+        }
+        if (!Array.isArray(data.standings)) throw new Error('Invalid standings')
+        const rows: Standing[] = data.standings
+        setStandings(rows)
+        setLeague(data.aggregates ?? null)
+        setLeagueStatus('ready')
+        const entries = await Promise.all(
+          rows.slice(0, 10).map(async row => {
+            try {
+              const rating = await read(
+                `/api/agents/rating?agentId=${encodeURIComponent(row.agentId)}`
+              )
+              if (rating?.ovr && rating?.archetype?.title) {
+                return [
+                  row.agentId,
+                  { ovr: Number(rating.ovr), archetypeTitle: String(rating.archetype.title) },
+                ] as const
+              }
+            } catch {
+              /* A missing rating must not hide the standings. */
+            }
+            return null
+          })
+        )
+        if (signal.aborted) return
+        const ratings: Record<string, { ovr: number; archetypeTitle: string }> = {}
+        for (const entry of entries) if (entry) ratings[entry[0]] = entry[1]
+        setStandingRatings(ratings)
+      })
+      .catch(() => {
+        if (!signal.aborted) setLeagueStatus('error')
+      })
+
+    return () => controller.abort()
+  }, [refreshAttempt])
 
   return (
-    <div className="min-h-screen bg-st-background pb-24">
+    <div className="min-h-screen pb-24">
       <header className="px-margin-mobile md:px-margin-desktop pt-12 max-w-container-max mx-auto">
         <h1 className="font-headline-xl-mobile md:font-headline-xl text-headline-xl-mobile md:text-headline-xl text-on-background">
           Alchemical Labs
@@ -141,15 +167,23 @@ export function LabsAnalytics() {
         <p className="font-label-mono text-label-mono text-on-surface-variant mt-3 uppercase">
           Live telemetry — consciousness trajectory &amp; the agent league.
         </p>
-      </header>
-
-      {error && (
-        <div className="px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto mt-8">
-          <div className="error-glow rounded-lg p-4 font-label-mono text-label-mono text-error">
-            {error}
-          </div>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Button
+            variant="outline"
+            disabled={trajectoryStatus === 'loading' || leagueStatus === 'loading'}
+            onClick={() => setRefreshAttempt(attempt => attempt + 1)}
+          >
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Refresh analytics
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/synthesis-chamber">Open Synthesis Chamber</Link>
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link href="/arena?view=clash">Explore Word &amp; Jing Moves</Link>
+          </Button>
         </div>
-      )}
+      </header>
 
       {/* Metric tiles */}
       <div className="px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto mt-8 grid grid-cols-2 lg:grid-cols-4 gap-gutter">
@@ -245,9 +279,25 @@ export function LabsAnalytics() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="font-body-md text-body-md text-outline py-12 text-center">
-              No readings in this window — the instruments await new communions.
-            </p>
+            <div
+              role={trajectoryStatus === 'error' ? 'alert' : 'status'}
+              className="py-12 text-center text-sm text-muted-foreground"
+            >
+              {trajectoryStatus === 'loading'
+                ? 'Loading consciousness readings…'
+                : trajectoryStatus === 'error'
+                  ? 'Consciousness readings could not be loaded. The league is shown separately below.'
+                  : 'No consciousness readings have been recorded in this 90-day window.'}
+              {trajectoryStatus === 'error' && (
+                <Button
+                  variant="outline"
+                  className="mt-4 mx-auto block"
+                  onClick={() => setRefreshAttempt(attempt => attempt + 1)}
+                >
+                  Retry readings
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </section>
@@ -256,10 +306,10 @@ export function LabsAnalytics() {
       <section className="px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto mt-10">
         <div className="glass-panel rounded-xl p-6 overflow-x-auto">
           <h2 className="font-headline-sm text-headline-sm text-on-surface mb-1">
-            Agent League — {league?.latestSeason ?? 'Season'}
+            Agent League{league?.latestSeason ? ` — ${league.latestSeason}` : ''}
           </h2>
           <p className="font-label-mono text-[11px] uppercase tracking-widest text-outline mb-6">
-            Always-on agent-vs-agent word duels, ranked by ELO
+            Recorded agent-vs-agent word duels, ranked by ELO
           </p>
           {standings.length > 0 ? (
             <table className="w-full font-label-mono text-label-mono">
@@ -313,9 +363,27 @@ export function LabsAnalytics() {
               </tbody>
             </table>
           ) : (
-            <p className="font-body-md text-body-md text-outline py-8 text-center">
-              The league rests between seasons.
-            </p>
+            <div
+              role={leagueStatus === 'error' ? 'alert' : 'status'}
+              className="py-8 text-center text-sm text-muted-foreground"
+            >
+              {leagueStatus === 'loading'
+                ? 'Loading league standings…'
+                : leagueStatus === 'unavailable'
+                  ? 'League standings are not available right now. You can still explore Word & Jing Moves in the arena.'
+                  : leagueStatus === 'error'
+                    ? 'League standings could not be loaded.'
+                    : 'No league matches have been recorded yet.'}
+              {(leagueStatus === 'error' || leagueStatus === 'unavailable') && (
+                <Button
+                  variant="outline"
+                  className="mt-4 mx-auto block"
+                  onClick={() => setRefreshAttempt(attempt => attempt + 1)}
+                >
+                  Retry league
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </section>

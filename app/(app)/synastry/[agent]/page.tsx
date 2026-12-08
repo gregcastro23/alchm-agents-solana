@@ -125,7 +125,7 @@ export default async function SynastryAgentPage({ params }: SynastryAgentPagePro
   const peakZoneId = bestZoneId({ ratings: rated.ratings, seals })
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="cosmic-page min-h-screen">
       <section className="border-b border-white/10 bg-[#0d1020]/70">
         <div className="container py-10">
           <Button variant="ghost" size="sm" asChild className="mb-6">

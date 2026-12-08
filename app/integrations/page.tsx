@@ -157,7 +157,7 @@ const TOOLS = [
 
 export default function IntegrationsPage() {
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 py-14 px-6">
+    <main className="cosmic-page min-h-screen text-foreground py-14 px-6">
       <div className="max-w-4xl mx-auto space-y-12">
         <header className="space-y-4 border-b border-slate-800 pb-8">
           <div className="text-xs uppercase tracking-widest text-amber-400 font-mono">

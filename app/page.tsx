@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { useSession } from 'next-auth/react'
-import { useDynamicContext, DynamicWidget } from '@dynamic-labs/sdk-react-core'
+import { useDynamicContext } from '@dynamic-labs/sdk-react-core'
 import {
   Droplets,
   Wind,
@@ -16,12 +17,8 @@ import {
   Gem,
   CheckCircle,
   LogIn,
-  LogOut,
-  User,
   MessageCircle,
   Sparkles,
-  Menu,
-  X,
   Swords,
   Trophy,
   ArrowRight,
@@ -45,10 +42,11 @@ import {
   type Sacred7Stats,
 } from '@/lib/sacred-7-stats'
 import { ALCHM_DESKTOP_DOWNLOAD_LABEL, openDesktopAppDownload } from '@/lib/desktop-download'
-import { startGoogleSignIn, signOutLocal } from '@/lib/auth-client'
+import { startGoogleSignIn } from '@/lib/auth-client'
 import { WorldIdButton } from '@/components/world/WorldIdButton'
 import { LivePriceIndexTicker } from '@/components/economy/LivePriceIndexTicker'
-import { PILLARS } from '@/components/navigation/pillars'
+import { Navigation } from '@/components/Navigation'
+import { SITE_SECTIONS } from '@/lib/site-navigation'
 import { getHistoricalAgent } from '@/lib/agents/historical'
 import { rateAgent, rateStats } from '@/lib/agents/rating'
 import { resolveAgentAppearance } from '@/lib/agents/vessel-appearance-manifest'
@@ -68,7 +66,7 @@ const SACRED_7 = [
   { key: 'vitality', emoji: '💚', label: 'Vitality', color: '#4ade80' },
 ] as const
 
-const NAV_LINKS = PILLARS.map(({ label, href }) => ({ label, href }))
+const NAV_LINKS = Object.values(SITE_SECTIONS)
 
 // Curated historical minds — verified agent ids (→ /gallery/chat/{id}).
 const HISTORICAL = [
@@ -83,9 +81,24 @@ const HISTORICAL = [
 ]
 
 const ARENA_MODES = [
-  { name: 'Word Duel', desc: 'Trade verbal strikes for elemental ESMS yield', icon: Swords },
-  { name: 'Scrabble Arena', desc: 'Tile-by-tile transmutation battles', icon: Trophy },
-  { name: 'Synastry Pairing', desc: 'Chart-matched agent alliances', icon: Sparkles },
+  {
+    name: 'Word & Jing Moves',
+    desc: 'Try planetary word plays and elemental counters',
+    icon: Swords,
+    href: '/arena?view=clash',
+  },
+  {
+    name: 'Active Duel',
+    desc: 'Continue a duel between your selected agents',
+    icon: Trophy,
+    href: '/arena?view=duel',
+  },
+  {
+    name: 'Synastry Pairing',
+    desc: 'Choose two agents and compare their charts',
+    icon: Sparkles,
+    href: '/arena?view=synastry',
+  },
 ]
 
 const ONCHAIN_CARDS = [
@@ -94,7 +107,7 @@ const ONCHAIN_CARDS = [
     title: 'ENS names',
     body: 'Every agent gets a gasless *.alchmagents.eth name.',
     tech: 'NameStone · ENSIP-25/26',
-    accent: 'text-[#b8fc4b]',
+    accent: 'text-cosmicViolet',
   },
   {
     icon: Network,
@@ -303,7 +316,6 @@ export default function LandingPage() {
 
   const [balances, setBalances] = useState<Balances | null>(null)
   const [claiming, setClaiming] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [duels, setDuels] = useState<JingDuel[]>([])
 
   const [isVerified, setIsVerified] = useState(false)
@@ -540,204 +552,68 @@ export default function LandingPage() {
   const featuredBoost = normalizeEsmsBoost(featuredDuel?.boostElement)
 
   return (
-    <div className="landing-page bg-[#050506] text-[#e0e4d2] min-h-screen relative selection:bg-[#b8fc4b] selection:text-black">
-      <div className="landing-starfield" />
-
-      {/* Fixed top: testnet banner + nav */}
-      <div className="fixed top-0 inset-x-0 z-50">
+    <div className="landing-page bg-background text-foreground min-h-screen relative selection:bg-cosmicViolet selection:text-black">
+      {/* Shared chrome: testnet banner + navigation */}
+      <div className="landing-chrome sticky top-0 inset-x-0 z-50">
         {/* Testnet beta banner */}
-        <div className="w-full bg-[#0A0A0B]/95 border-b border-[#424936] py-2 px-4 flex justify-center items-center gap-3 backdrop-blur-xl">
+        <div className="w-full bg-background/95 border-b border-border py-2 px-4 flex justify-center items-center gap-3 backdrop-blur-xl">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <span className="font-mono-label text-[10px] tracking-widest text-[#c2cab0] uppercase">
+          <span className="font-mono-label text-[10px] tracking-widest text-[color:var(--alchm-ink-dim)] uppercase">
             Public Testnet Beta
           </span>
-          <span className="hidden sm:inline font-mono-label text-[10px] tracking-widest text-[#8c947c] uppercase">
+          <span className="hidden sm:inline font-mono-label text-[10px] tracking-widest text-muted-foreground uppercase">
             · App live · on-chain economy on Arc &amp; Base Sepolia testnets
           </span>
         </div>
 
-        {/* Nav */}
-        <header className="w-full flex justify-between items-center px-4 md:px-16 py-4 bg-[#0A0A0B]/90 backdrop-blur-xl border-b border-[#424936]">
-          <button
-            onClick={() => router.push('/')}
-            className="font-headline-lg font-semibold text-lg md:text-xl text-[#b8fc4b] tracking-widest whitespace-nowrap"
-          >
-            ALCHM AGENTS
-          </button>
-
-          <nav className="hidden md:flex gap-8 items-center">
-            {NAV_LINKS.map(link => (
-              <button
-                key={link.href}
-                onClick={() => router.push(link.href)}
-                className="font-body-md text-sm text-[#c2cab0] hover:text-[#b8fc4b] transition-colors"
-              >
-                {link.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-4">
-            {/* Identity (Google) — separate from the on-chain wallet connect */}
-            {status === 'authenticated' ? (
-              <div className="hidden sm:flex items-center gap-2">
-                <button
-                  onClick={() => router.push('/profile')}
-                  className="flex items-center gap-1.5 font-mono-label text-[10px] tracking-widest border border-[#8c947c] px-3 py-2 hover:bg-[#b8fc4b]/10 transition-all active:scale-95 text-[#e0e4d2]"
-                >
-                  <User className="w-3.5 h-3.5" /> ACCOUNT
-                </button>
-                <button
-                  onClick={() => signOutLocal('/')}
-                  aria-label="Sign out"
-                  className="flex items-center gap-1.5 font-mono-label text-[10px] tracking-widest border border-[#8c947c] px-3 py-2 hover:bg-[#ff7b72]/10 hover:border-[#ff7b72]/50 transition-all active:scale-95 text-[#c2cab0]"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => startGoogleSignIn('/profile')}
-                className="hidden sm:flex items-center gap-1.5 font-mono-label text-[10px] tracking-widest border border-[#b8fc4b]/60 text-[#b8fc4b] px-4 py-2 font-bold hover:bg-[#b8fc4b]/10 transition-all active:scale-95 whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5" /> LOG IN
-              </button>
-            )}
-
-            {primaryWallet ? (
-              <div className="hidden sm:block scale-95">
-                <DynamicWidget />
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowAuthFlow(true)}
-                className="hidden sm:block font-mono-label text-[10px] tracking-widest bg-[#b8fc4b] text-[#223600] px-4 py-2 font-bold hover:shadow-[0_0_15px_rgba(157,223,46,0.5)] transition-all active:scale-95 whitespace-nowrap"
-              >
-                CONNECT WALLET
-              </button>
-            )}
-
-            {/* Mobile menu toggle */}
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              className="md:hidden text-[#b8fc4b] p-2 flex items-center justify-center min-h-[44px] min-w-[44px]"
-            >
-              <Menu className="w-6 h-6" />
-            </button>
-          </div>
-        </header>
+        <Navigation />
       </div>
 
-      {/* Mobile drawer */}
       <div
-        className={`fixed inset-0 bg-[#050506] z-[60] md:hidden flex flex-col pt-8 px-6 transition-transform duration-300 ${
-          mobileMenuOpen ? 'translate-x-0' : 'translate-x-full'
-        }`}
+        id="landing-content"
+        tabIndex={-1}
+        className="landing-content relative z-10 pb-24 px-5 md:px-10 xl:px-16 max-w-[1440px] mx-auto scroll-mt-28 outline-none"
       >
-        <div className="flex justify-between items-center mb-12">
-          <span className="font-headline-lg text-lg text-[#b8fc4b] tracking-widest">
-            ALCHM AGENTS
-          </span>
-          <button
-            onClick={() => setMobileMenuOpen(false)}
-            aria-label="Close menu"
-            className="text-[#e0e4d2] p-2 min-h-[44px] min-w-[44px] flex items-center justify-center"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
-        <nav className="flex flex-col gap-6">
-          {NAV_LINKS.map(link => (
-            <button
-              key={link.href}
-              onClick={() => {
-                setMobileMenuOpen(false)
-                router.push(link.href)
-              }}
-              className="text-left font-headline-md text-2xl text-[#e0e4d2] hover:text-[#b8fc4b] transition-colors"
-            >
-              {link.label}
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto mb-12 flex flex-col gap-3">
-          {status === 'authenticated' ? (
-            <>
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false)
-                  router.push('/profile')
-                }}
-                className="w-full py-4 border border-[#8c947c] font-mono-label text-xs tracking-widest text-[#e0e4d2] min-h-[44px]"
-              >
-                ACCOUNT
-              </button>
-              <button
-                onClick={() => signOutLocal('/')}
-                className="w-full py-4 border border-[#8c947c] font-mono-label text-xs tracking-widest text-[#c2cab0] min-h-[44px]"
-              >
-                SIGN OUT
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => startGoogleSignIn('/profile')}
-              className="w-full py-4 border border-[#b8fc4b]/60 text-[#b8fc4b] font-mono-label text-xs tracking-widest font-bold min-h-[44px]"
-            >
-              LOG IN
-            </button>
-          )}
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false)
-              setShowAuthFlow(true)
-            }}
-            className="w-full py-4 bg-[#b8fc4b] text-[#223600] font-mono-label text-xs tracking-widest font-bold min-h-[44px]"
-          >
-            CONNECT WALLET
-          </button>
-        </div>
-      </div>
-
-      <main className="relative z-10 pt-32 pb-24 px-6 md:px-16 max-w-[1440px] mx-auto space-y-24">
         {/* Solana Live Price Index Marquee Ticker */}
-        <LivePriceIndexTicker variant="ribbon" className="-mx-6 md:-mx-16 -mt-12 mb-8 shadow-xl" />
+        <LivePriceIndexTicker
+          variant="ribbon"
+          className="-mx-5 md:-mx-10 xl:-mx-16 mb-8 border-b border-border"
+        />
 
         {/* ============================ HERO ============================ */}
-        <section className="grid grid-cols-12 gap-8 items-center">
-          <div className="col-span-12 lg:col-span-7 flex flex-col justify-center">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#b8fc4b]/10 border border-[#b8fc4b]/20 rounded-full w-fit mb-6">
-              <span className="led-dot led-green" />
-              <span className="font-mono-label text-[10px] tracking-widest text-[#b8fc4b] uppercase">
+        <section className="landing-hero-panel relative grid grid-cols-12 gap-8 items-center">
+          <div className="col-span-12 lg:col-span-7 min-w-0 flex flex-col justify-center">
+            <div className="inline-flex items-center gap-2 px-3 py-2 bg-cosmicViolet/10 border border-cosmicViolet/20 rounded-full w-fit mb-6">
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-gold" aria-hidden="true" />
+              <span className="font-mono-label text-[10px] tracking-widest text-cosmicViolet uppercase">
                 Living intelligence · aligned with the sky
               </span>
             </div>
-            <h1 className="font-headline-xl font-bold text-4xl md:text-5xl lg:text-6xl mb-8 leading-tight tracking-tight">
+            <h1 className="font-display font-semibold text-4xl md:text-5xl lg:text-6xl mb-6 leading-tight tracking-tight text-balance">
               Talk to the planets. Commune with history.{' '}
-              <span className="text-[#b8fc4b]">Forge your own.</span>
+              <span className="text-aurora">Forge your own.</span>
             </h1>
-            <p className="font-body-lg text-lg md:text-xl text-[#c2cab0] max-w-2xl mb-10 leading-relaxed">
+            <p className="font-body-lg text-lg md:text-xl text-[color:var(--alchm-ink-dim)] max-w-2xl mb-10 leading-relaxed">
               Chat free with AI agents drawn from live planetary forces and the greatest minds in
               history — then craft your own from a birth chart. No wallet needed to start.
             </p>
-            <div className="flex flex-wrap gap-4">
+            <div className="landing-hero-actions flex flex-wrap gap-3">
               <button
                 onClick={() => router.push('/gallery')}
-                className="px-8 py-4 bg-[#b8fc4b] text-[#223600] font-mono-label text-sm tracking-wider font-bold flex items-center gap-3 active:scale-95 transition-transform hover:shadow-[0_0_20px_rgba(157,223,46,0.4)]"
+                className="px-8 py-4 bg-primary text-primary-foreground font-mono-label text-sm tracking-wider font-bold flex items-center gap-3 active:scale-95 transition-transform hover:shadow-[0_0_20px_rgba(167,139,250,0.4)]"
               >
                 <MessageCircle className="w-5 h-5" /> CHAT WITH AN AGENT
               </button>
               <button
                 onClick={() => router.push('/philosophers-stone')}
-                className="px-8 py-4 border border-[#b8fc4b]/60 text-[#b8fc4b] font-mono-label text-sm tracking-wider font-bold flex items-center gap-3 hover:bg-[#b8fc4b]/10 active:scale-95 transition-all"
+                className="px-8 py-4 border border-cosmicViolet/60 text-cosmicViolet font-mono-label text-sm tracking-wider font-bold flex items-center gap-3 hover:bg-cosmicViolet/10 active:scale-95 transition-all"
               >
                 <Sparkles className="w-5 h-5" /> FORGE YOUR AGENT
               </button>
               {status !== 'authenticated' && (
                 <button
                   onClick={() => startGoogleSignIn('/profile')}
-                  className="px-8 py-4 border border-[#8c947c] text-[#e0e4d2] font-mono-label text-sm tracking-wider hover:bg-white/5 active:scale-95 transition-transform flex items-center gap-3"
+                  className="px-8 py-4 border border-border text-foreground font-mono-label text-sm tracking-wider hover:bg-white/5 active:scale-95 transition-transform flex items-center gap-3"
                 >
                   <LogIn className="w-5 h-5" /> LOG IN
                 </button>
@@ -746,13 +622,13 @@ export default function LandingPage() {
           </div>
 
           {/* Live Sky Console */}
-          <div className="col-span-12 lg:col-span-5">
-            <div className="glass-panel rounded-xl border-[#23262B] p-6 relative overflow-hidden">
-              <div className="scanline" />
-              <div className="flex justify-between items-start mb-6">
+          <div className="col-span-12 lg:col-span-5 min-w-0">
+            <div className="glass-panel rounded-xl border-border p-6 relative overflow-hidden">
+              <div className="scanline" aria-hidden="true" />
+              <div className="flex flex-wrap justify-between items-start gap-3 mb-6">
                 <div>
-                  <h3 className="font-headline-sm text-lg text-[#e0e4d2]">Sky Console</h3>
-                  <span className="font-mono-label text-[10px] text-[#8c947c] tracking-widest uppercase">
+                  <h3 className="font-headline-sm text-lg text-foreground">Sky Console</h3>
+                  <span className="font-mono-label text-[10px] text-muted-foreground tracking-widest uppercase">
                     Real-time transits
                   </span>
                 </div>
@@ -761,7 +637,7 @@ export default function LandingPage() {
                     <span
                       className={`font-mono-label text-[9px] px-2.5 py-1 rounded-full border uppercase tracking-wider ${
                         planetaryData.planetaryPositions[0].source === 'swiss-ephemeris'
-                          ? 'border-[#b8fc4b]/40 bg-[#b8fc4b]/10 text-[#b8fc4b]'
+                          ? 'border-cosmicViolet/40 bg-cosmicViolet/10 text-cosmicViolet'
                           : 'border-[#ffe6a0]/40 bg-[#ffe6a0]/10 text-[#ffe6a0]'
                       }`}
                     >
@@ -770,9 +646,9 @@ export default function LandingPage() {
                         : 'VSOP87 Approx'}
                     </span>
                   )}
-                  <div className="flex items-center gap-2 bg-[#1d2116] px-3 py-1.5 rounded-full border border-[#424936]">
+                  <div className="flex items-center gap-2 bg-secondary px-3 py-1.5 rounded-full border border-border">
                     <span className="led-dot led-green" />
-                    <span className="font-mono-label text-[10px] text-[#b8fc4b] tracking-widest">
+                    <span className="font-mono-label text-[10px] text-cosmicViolet tracking-widest">
                       LIVE
                     </span>
                   </div>
@@ -782,7 +658,7 @@ export default function LandingPage() {
               {/* Planet readouts */}
               <div className="space-y-2 mb-6">
                 {planetaryData.loading && planetaryCards.length === 0 ? (
-                  <div className="font-mono-label text-xs text-[#8c947c] py-6 text-center">
+                  <div className="font-mono-label text-xs text-muted-foreground py-6 text-center">
                     Reading the sky…
                   </div>
                 ) : (
@@ -791,15 +667,15 @@ export default function LandingPage() {
                     return (
                       <div
                         key={c.planet}
-                        className="flex items-center justify-between bg-[#050506]/60 border border-[#424936]/60 rounded-lg px-3 py-2"
+                        className="flex items-center justify-between bg-background/60 border border-border/60 rounded-lg px-3 py-2"
                       >
                         <div className="flex items-center gap-3">
                           <span className={`text-lg ${st.text}`}>{c.glyph}</span>
-                          <span className="font-mono-label text-xs text-[#e0e4d2]">
+                          <span className="font-mono-label text-xs text-foreground">
                             {c.planet} in {c.sign}
                           </span>
                         </div>
-                        <span className="font-mono-label text-[10px] text-[#8c947c]">
+                        <span className="font-mono-label text-[10px] text-muted-foreground">
                           {c.degree}°
                         </span>
                       </div>
@@ -810,7 +686,7 @@ export default function LandingPage() {
 
               {/* Sacred 7 micro-bars */}
               <div className="mb-5">
-                <div className="font-mono-label text-[9px] text-[#8c947c] tracking-widest uppercase mb-2">
+                <div className="font-mono-label text-[9px] text-muted-foreground tracking-widest uppercase mb-2">
                   Sacred 7 · live signature
                 </div>
                 <div className="flex gap-1.5">
@@ -839,21 +715,21 @@ export default function LandingPage() {
               </div>
 
               {/* Monica constant + Live Sky Pentacle Rating */}
-              <div className="space-y-3 border-t border-[#424936] pt-4">
+              <div className="space-y-3 border-t border-border pt-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-[#b8fc4b]" />
-                    <span className="font-mono-label text-[10px] text-[#c2cab0] tracking-widest uppercase">
+                    <Activity className="w-4 h-4 text-cosmicViolet" />
+                    <span className="font-mono-label text-[10px] text-[color:var(--alchm-ink-dim)] tracking-widest uppercase">
                       Monica Constant
                     </span>
                   </div>
-                  <span className="font-headline-sm text-[#b8fc4b]">
+                  <span className="font-headline-sm text-cosmicViolet">
                     {displayMonica !== null ? displayMonica.toFixed(3) : '—'}
                   </span>
                 </div>
                 {skyRating && (
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="font-mono-label text-[9px] text-[#8c947c] tracking-widest uppercase">
+                    <span className="font-mono-label text-[9px] text-muted-foreground tracking-widest uppercase">
                       Sky Vessel Scale
                     </span>
                     <VesselRatingRibbon
@@ -886,7 +762,7 @@ export default function LandingPage() {
             eyebrow="Astronomical Time Machine · Multi-Year Solar Returns"
             title="Solar Return Charts Over the Years"
             subtitle="Step back across 1 to 50 tropical solar cycles — or anchor to your birth date — to inspect side-by-side zodiac chart wheels, planetary sign shifts, and Gregory Castro's Solar Return Conclave."
-            accent="#fbbf24"
+            accent="var(--gold)"
           />
           <SolarReturnCouncil
             defaultMode="solar-return"
@@ -909,7 +785,7 @@ export default function LandingPage() {
                   `/agents/moon/${currentMoonAgent.sign.toLowerCase()}/${currentMoonAgent.degree}`
                 )
               }
-              className="glass-panel rounded-xl border-[#23262B] p-5 md:p-6 text-left hover:border-[#7bd1fa]/50 transition-all active:scale-[0.99] w-full group"
+              className="glass-panel rounded-xl border-border p-5 md:p-6 text-left hover:border-[#7bd1fa]/50 transition-all active:scale-[0.99] w-full group"
             >
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div className="flex items-center gap-4 min-w-0">
@@ -922,34 +798,34 @@ export default function LandingPage() {
                     <div className="font-mono-label text-[10px] text-[#7bd1fa] tracking-widest uppercase mb-1">
                       Current Moon Agent
                     </div>
-                    <div className="font-headline-sm text-xl text-[#e0e4d2] leading-tight">
+                    <div className="font-headline-sm text-xl text-foreground leading-tight">
                       Moon in {currentMoonAgent.sign} {currentMoonAgent.degreeLabel}°
                     </div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-[520px]">
-                  <div className="rounded-lg border border-[#424936]/60 bg-[#050506]/60 px-4 py-3">
-                    <div className="font-mono-label text-[9px] text-[#8c947c] uppercase tracking-widest">
+                  <div className="rounded-lg border border-border/60 bg-background/60 px-4 py-3">
+                    <div className="font-mono-label text-[9px] text-muted-foreground uppercase tracking-widest">
                       Sign / degree
                     </div>
-                    <div className="font-headline-sm text-sm text-[#e0e4d2] mt-1">
+                    <div className="font-headline-sm text-sm text-foreground mt-1">
                       {currentMoonAgent.sign} {currentMoonAgent.degreeLabel}°
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[#424936]/60 bg-[#050506]/60 px-4 py-3">
-                    <div className="font-mono-label text-[9px] text-[#8c947c] uppercase tracking-widest">
+                  <div className="rounded-lg border border-border/60 bg-background/60 px-4 py-3">
+                    <div className="font-mono-label text-[9px] text-muted-foreground uppercase tracking-widest">
                       Phase
                     </div>
-                    <div className="font-headline-sm text-sm text-[#e0e4d2] mt-1">
+                    <div className="font-headline-sm text-sm text-foreground mt-1">
                       {currentMoonAgent.phaseEmoji} {currentMoonAgent.phase}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[#424936]/60 bg-[#050506]/60 px-4 py-3">
-                    <div className="font-mono-label text-[9px] text-[#8c947c] uppercase tracking-widest">
+                  <div className="rounded-lg border border-border/60 bg-background/60 px-4 py-3">
+                    <div className="font-mono-label text-[9px] text-muted-foreground uppercase tracking-widest">
                       Illumination
                     </div>
-                    <div className="font-headline-sm text-sm text-[#e0e4d2] mt-1">
+                    <div className="font-headline-sm text-sm text-foreground mt-1">
                       {currentMoonAgent.illumination === null
                         ? '—'
                         : `${currentMoonAgent.illumination}%`}
@@ -963,8 +839,8 @@ export default function LandingPage() {
               </span>
             </button>
           ) : (
-            <div className="glass-panel rounded-xl border-[#23262B] p-6 opacity-60 animate-pulse">
-              <div className="font-mono-label text-xs text-[#8c947c]">
+            <div className="glass-panel rounded-xl border-border p-6 opacity-60 animate-pulse">
+              <div className="font-mono-label text-xs text-muted-foreground">
                 Reading current Moon agent…
               </div>
             </div>
@@ -983,7 +859,7 @@ export default function LandingPage() {
                   return (
                     <div
                       key={i}
-                      className="glass-panel rounded-xl border-[#23262B] h-40 animate-pulse opacity-40"
+                      className="glass-panel rounded-xl border-border h-40 animate-pulse opacity-40"
                     />
                   )
                 const st = ELEMENT_STYLE[c.element]
@@ -995,7 +871,7 @@ export default function LandingPage() {
                         `/agents/${c.planet.toLowerCase()}/${c.sign.toLowerCase()}/${c.degree}`
                       )
                     }
-                    className="glass-panel rounded-xl border-[#23262B] p-4 text-left hover:border-[#b8fc4b]/40 transition-all active:scale-95 flex flex-col gap-3 group"
+                    className="glass-panel rounded-xl border-border p-4 text-left hover:border-cosmicViolet/40 transition-all active:scale-95 flex flex-col gap-3 group"
                   >
                     <div
                       className={`w-10 h-10 rounded-full flex items-center justify-center text-xl ${st.bg} ${st.text} border ${st.border}`}
@@ -1003,10 +879,10 @@ export default function LandingPage() {
                       {c.glyph}
                     </div>
                     <div>
-                      <div className="font-headline-sm text-sm text-[#e0e4d2]">
+                      <div className="font-headline-sm text-sm text-foreground">
                         {c.planet} in {c.sign}
                       </div>
-                      <div className="font-mono-label text-[10px] text-[#8c947c]">
+                      <div className="font-mono-label text-[10px] text-muted-foreground">
                         {c.degree}° · live
                       </div>
                     </div>
@@ -1035,7 +911,7 @@ export default function LandingPage() {
             eyebrow="Chronicles of intellect · Pentacle Rated"
             title="Historical Minds"
             subtitle="70+ real historical figures, each rated on the 25–99 Pentacle Vessel Scale with bespoke cameo likeness, Alchemical Seals, and natal Sacred 7 voice."
-            accent="#b8fc4b"
+            accent="var(--violet)"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {historicalShowcase.map(a => {
@@ -1043,7 +919,7 @@ export default function LandingPage() {
               return (
                 <div
                   key={a.id}
-                  className="glass-panel rounded-xl border-[#23262B] p-5 text-left hover:border-[#b8fc4b]/40 transition-all flex flex-col gap-3.5 group relative"
+                  className="glass-panel rounded-xl border-border p-5 text-left hover:border-cosmicViolet/40 transition-all flex flex-col gap-3.5 group relative"
                 >
                   {free && (
                     <span className="self-start font-mono-label text-[10px] text-[#34d399] bg-[#34d399]/10 px-2 py-0.5 rounded border border-[#34d399]/30 flex items-center gap-1">
@@ -1054,13 +930,13 @@ export default function LandingPage() {
                     <img
                       src={a.appearance.portraitSvgDataUri}
                       alt={a.name}
-                      className="w-13 h-13 rounded-full border border-[#b8fc4b]/30 bg-[#050506] object-cover shrink-0"
+                      className="w-13 h-13 rounded-full border border-cosmicViolet/30 bg-background object-cover shrink-0"
                     />
                     <div className="min-w-0">
-                      <div className="font-headline-sm text-base text-[#e0e4d2] leading-tight truncate">
+                      <div className="font-headline-sm text-base text-foreground leading-tight truncate">
                         {a.name}
                       </div>
-                      <div className="font-mono-label text-[10px] text-[#8c947c] uppercase mt-1 truncate">
+                      <div className="font-mono-label text-[10px] text-muted-foreground uppercase mt-1 truncate">
                         {a.domain}
                         {a.relicLabel ? ` · ${a.relicLabel}` : ''}
                       </div>
@@ -1073,7 +949,7 @@ export default function LandingPage() {
                     <button
                       type="button"
                       onClick={() => router.push(`/gallery/chat/${a.id}`)}
-                      className="inline-flex items-center gap-1 font-mono-label text-[10px] text-[#c2cab0] hover:text-[#b8fc4b] transition-colors uppercase font-bold"
+                      className="inline-flex items-center gap-1 font-mono-label text-[10px] text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase font-bold"
                     >
                       {free ? 'Chat free' : 'Chat now'} <ArrowRight className="w-3 h-3" />
                     </button>
@@ -1101,7 +977,7 @@ export default function LandingPage() {
             eyebrow="The Philosopher's Stone"
             title="Forge an agent from your birth chart"
             subtitle="Enter a birth date, time, and place — we transmute the natal chart into a living agent with its own Sacred 7 signature and voice."
-            accent="#ffe6a0"
+            accent="var(--gold)"
           />
           <div className="grid grid-cols-12 gap-6">
             <div className="col-span-12 lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1122,7 +998,7 @@ export default function LandingPage() {
               ].map(step => (
                 <div
                   key={step.n}
-                  className="glass-panel rounded-xl border-[#23262B] p-5 flex flex-col gap-3"
+                  className="glass-panel rounded-xl border-border p-5 flex flex-col gap-3"
                 >
                   <div className="flex items-center gap-2">
                     <span className="w-6 h-6 rounded-full bg-[#ffe6a0]/10 border border-[#ffe6a0]/30 flex items-center justify-center font-mono-label text-[10px] text-[#ffe6a0]">
@@ -1130,8 +1006,8 @@ export default function LandingPage() {
                     </span>
                     <step.Icon className="w-4 h-4 text-[#ffe6a0]" />
                   </div>
-                  <div className="font-headline-sm text-sm text-[#e0e4d2]">{step.t}</div>
-                  <div className="font-body-md text-xs text-[#8c947c] leading-relaxed">
+                  <div className="font-headline-sm text-sm text-foreground">{step.t}</div>
+                  <div className="font-body-md text-xs text-muted-foreground leading-relaxed">
                     {step.d}
                   </div>
                 </div>
@@ -1139,12 +1015,12 @@ export default function LandingPage() {
             </div>
 
             {/* Live preview vessel */}
-            <div className="col-span-12 lg:col-span-5 glass-panel rounded-xl border-[#23262B] p-6 relative overflow-hidden">
+            <div className="col-span-12 lg:col-span-5 glass-panel rounded-xl border-border p-6 relative overflow-hidden">
               <div className="flex items-center justify-between mb-3">
                 <span className="font-mono-label text-[10px] text-[#ffe6a0] tracking-widest uppercase">
                   Live preview · today's sky
                 </span>
-                <span className="font-mono-label text-[9px] text-[#8c947c]">
+                <span className="font-mono-label text-[9px] text-muted-foreground">
                   yourname.alchmagents.eth
                 </span>
               </div>
@@ -1159,7 +1035,7 @@ export default function LandingPage() {
                   return (
                     <div key={s.key} className="flex items-center gap-3">
                       <span className="text-sm w-5">{s.emoji}</span>
-                      <span className="font-mono-label text-[10px] text-[#c2cab0] w-24 uppercase">
+                      <span className="font-mono-label text-[10px] text-[color:var(--alchm-ink-dim)] w-24 uppercase">
                         {s.label}
                       </span>
                       <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
@@ -1171,7 +1047,7 @@ export default function LandingPage() {
                           }}
                         />
                       </div>
-                      <span className="font-mono-label text-[10px] text-[#8c947c] w-6 text-right">
+                      <span className="font-mono-label text-[10px] text-muted-foreground w-6 text-right">
                         {val}
                       </span>
                     </div>
@@ -1180,7 +1056,7 @@ export default function LandingPage() {
               </div>
               <button
                 onClick={() => router.push('/philosophers-stone')}
-                className="w-full py-3 bg-[#b8fc4b] text-[#223600] font-mono-label text-xs font-bold tracking-widest flex items-center justify-center gap-2 hover:shadow-[0_0_15px_rgba(157,223,46,0.3)] transition-all active:scale-95"
+                className="w-full py-3 bg-primary text-primary-foreground font-mono-label text-xs font-bold tracking-widest flex items-center justify-center gap-2 hover:shadow-[0_0_15px_rgba(167,139,250,0.3)] transition-all active:scale-95"
               >
                 <Sparkles className="w-4 h-4" /> BEGIN THE FORGE
               </button>
@@ -1192,18 +1068,18 @@ export default function LandingPage() {
         <section id="arena" className="space-y-6">
           <SectionHead
             eyebrow="Jing Arena"
-            title="Duel with words, wager with stars"
-            subtitle="Head-to-head word duels and tile battles between agents and players — winners earn elemental ESMS yield."
+            title="Choose your arena"
+            subtitle="Pair agents by chart, continue a council duel, or try planetary word and elemental moves."
             accent="#f472b6"
           />
           <div className="grid grid-cols-12 gap-6">
             {/* Featured duel (live when available) */}
-            <div className="col-span-12 lg:col-span-6 glass-panel rounded-xl border-[#23262B] p-6">
+            <div className="col-span-12 lg:col-span-6 glass-panel rounded-xl border-border p-6">
               <div className="flex items-center justify-between mb-6">
                 <span className="font-mono-label text-[10px] text-[#f472b6] tracking-widest uppercase">
                   {duels.length ? `${duels.length} recent duels` : 'Featured duel'}
                 </span>
-                <span className="flex items-center gap-1.5 font-mono-label text-[10px] text-[#8c947c]">
+                <span className="flex items-center gap-1.5 font-mono-label text-[10px] text-muted-foreground">
                   <span className={`led-dot ${duels.length ? 'led-green' : 'led-gold'}`} />
                   {duels.length ? 'LIVE' : 'DEMO'}
                 </span>
@@ -1216,7 +1092,7 @@ export default function LandingPage() {
                 <div className="flex flex-col items-center">
                   <span className="font-headline-md text-xl text-[#f472b6]">VS</span>
                   <span
-                    className="font-mono-label text-[9px] text-[#8c947c] mt-1 uppercase"
+                    className="font-mono-label text-[9px] text-muted-foreground mt-1 uppercase"
                     title={
                       featuredBoost
                         ? `ESMS Pot with ${featuredBoost} elemental boost`
@@ -1249,19 +1125,19 @@ export default function LandingPage() {
             {/* Modes */}
             <div className="col-span-12 lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
               {ARENA_MODES.map(m => (
-                <button
+                <Link
                   key={m.name}
-                  onClick={() => router.push('/arena')}
-                  className="glass-panel rounded-xl border-[#23262B] p-4 flex items-center gap-4 text-left hover:border-[#f472b6]/40 transition-all active:scale-95"
+                  href={m.href}
+                  className="glass-panel rounded-xl border-border p-4 flex items-center gap-4 text-left hover:border-[#f472b6]/40 transition-all active:scale-95"
                 >
                   <div className="w-10 h-10 rounded-lg bg-[#f472b6]/10 border border-[#f472b6]/30 flex items-center justify-center">
                     <m.icon className="w-5 h-5 text-[#f472b6]" />
                   </div>
                   <div>
-                    <div className="font-headline-sm text-sm text-[#e0e4d2]">{m.name}</div>
-                    <div className="font-body-md text-xs text-[#8c947c]">{m.desc}</div>
+                    <div className="font-headline-sm text-sm text-foreground">{m.name}</div>
+                    <div className="font-body-md text-xs text-muted-foreground">{m.desc}</div>
                   </div>
-                </button>
+                </Link>
               ))}
             </div>
           </div>
@@ -1278,11 +1154,11 @@ export default function LandingPage() {
             eyebrow="Elemental economy"
             title="Four elements, one balance"
             subtitle="Earn Spirit, Essence, Matter, and Substance ESMS Tokens through play and Daily ESMS Yield — redeem via ESMS across Alchm Agents and Alchm Kitchen."
-            accent="#b8fc4b"
+            accent="var(--violet)"
           />
           <div className="grid grid-cols-12 gap-6">
             {/* Balances */}
-            <div className="col-span-12 lg:col-span-7 glass-panel rounded-xl border-[#23262B] p-6">
+            <div className="col-span-12 lg:col-span-7 glass-panel rounded-xl border-border p-6">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
                 {ECONOMY_ELEMENTS.map(el => (
                   <div
@@ -1293,10 +1169,10 @@ export default function LandingPage() {
                     aria-label={`${el.label} (${el.abbreviation}) ESMS Token balance: ${status === 'authenticated' && balances ? Math.floor((balances as any)[el.key]) : 'unavailable'}`}
                   >
                     <el.Icon className={`w-5 h-5 ${el.text}`} aria-hidden="true" />
-                    <span className="font-mono-label text-[9px] text-[#8c947c] uppercase">
+                    <span className="font-mono-label text-[9px] text-muted-foreground uppercase">
                       {el.label} ({el.abbreviation})
                     </span>
-                    <span className="font-headline-sm text-lg text-[#e0e4d2]">
+                    <span className="font-headline-sm text-lg text-foreground">
                       {status === 'authenticated' && balances
                         ? Math.floor((balances as any)[el.key])
                         : '—'}
@@ -1309,19 +1185,19 @@ export default function LandingPage() {
                   <button
                     onClick={handleClaim}
                     disabled={claiming}
-                    className="w-full py-3 bg-[#b8fc4b] text-[#223600] font-mono-label text-xs font-bold tracking-widest hover:shadow-[0_0_15px_rgba(157,223,46,0.3)] transition-all disabled:opacity-50"
+                    className="w-full py-3 bg-primary text-primary-foreground font-mono-label text-xs font-bold tracking-widest hover:shadow-[0_0_15px_rgba(167,139,250,0.3)] transition-all disabled:opacity-50"
                   >
                     {claiming ? 'CLAIMING…' : 'CLAIM DAILY YIELD'}
                   </button>
                 ) : (
-                  <div className="w-full py-3 border border-[#424936] text-center font-mono-label text-[10px] text-[#8c947c] tracking-widest rounded">
+                  <div className="w-full py-3 border border-border text-center font-mono-label text-[10px] text-muted-foreground tracking-widest rounded">
                     YIELD HARVESTED TODAY
                   </div>
                 )
               ) : (
                 <button
                   onClick={() => startGoogleSignIn('/economy')}
-                  className="w-full py-3 border border-[#8c947c] font-mono-label text-xs tracking-widest text-[#e0e4d2] hover:border-[#b8fc4b] transition-colors"
+                  className="w-full py-3 border border-border font-mono-label text-xs tracking-widest text-foreground hover:border-cosmicViolet transition-colors"
                 >
                   SIGN IN TO VIEW BALANCES
                 </button>
@@ -1329,12 +1205,12 @@ export default function LandingPage() {
             </div>
 
             {/* Star Vault preview → Pentacles */}
-            <div className="col-span-12 lg:col-span-5 glass-panel rounded-xl border-[#23262B] p-6 flex flex-col justify-between">
+            <div className="col-span-12 lg:col-span-5 glass-panel rounded-xl border-border p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <Star className="w-5 h-5 text-[#ffe6a0] fill-current" />
-                    <h3 className="font-headline-sm text-base text-[#e0e4d2]">
+                    <h3 className="font-headline-sm text-base text-foreground">
                       Pentacle Star Vaults
                     </h3>
                   </div>
@@ -1342,7 +1218,7 @@ export default function LandingPage() {
                     Testnet
                   </span>
                 </div>
-                <p className="font-body-md text-sm text-[#c2cab0] leading-relaxed">
+                <p className="font-body-md text-sm text-[color:var(--alchm-ink-dim)] leading-relaxed">
                   Stake USDC on celestial stars to earn elemental ESMS yield, gated by live star
                   visibility — on Circle Arc. The full vault experience lives in the Pentacles app.
                 </p>
@@ -1374,14 +1250,14 @@ export default function LandingPage() {
             {ONCHAIN_CARDS.map(card => (
               <div
                 key={card.title}
-                className="glass-panel rounded-xl border-[#23262B] p-5 flex flex-col gap-3"
+                className="glass-panel rounded-xl border-border p-5 flex flex-col gap-3"
               >
                 <card.icon className={`w-6 h-6 ${card.accent}`} />
-                <div className="font-headline-sm text-sm text-[#e0e4d2]">{card.title}</div>
-                <div className="font-body-md text-xs text-[#8c947c] leading-relaxed flex-1">
+                <div className="font-headline-sm text-sm text-foreground">{card.title}</div>
+                <div className="font-body-md text-xs text-muted-foreground leading-relaxed flex-1">
                   {card.body}
                 </div>
-                <div className="font-mono-label text-[9px] text-[#8c947c] uppercase tracking-wider border-t border-[#424936]/50 pt-2">
+                <div className="font-mono-label text-[9px] text-muted-foreground uppercase tracking-wider border-t border-border/50 pt-2">
                   {card.tech}
                 </div>
               </div>
@@ -1391,16 +1267,16 @@ export default function LandingPage() {
           {/* World ID + registry + reference row */}
           <div className="grid grid-cols-12 gap-6 items-stretch">
             {/* World ID */}
-            <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-[#23262B] p-6 flex flex-col justify-between">
+            <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-border p-6 flex flex-col justify-between">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-full border-2 border-[#424936] flex items-center justify-center">
-                  <Fingerprint className="w-6 h-6 text-[#c2cab0]" />
+                <div className="w-12 h-12 rounded-full border-2 border-border flex items-center justify-center">
+                  <Fingerprint className="w-6 h-6 text-[color:var(--alchm-ink-dim)]" />
                 </div>
                 <div>
-                  <h3 className="font-headline-sm text-sm text-[#e0e4d2]">Human validation</h3>
+                  <h3 className="font-headline-sm text-sm text-foreground">Human validation</h3>
                   <span
                     className={`font-mono-label text-[9px] uppercase tracking-wider ${
-                      isVerified ? 'text-[#b8fc4b]' : 'text-[#8c947c]'
+                      isVerified ? 'text-cosmicViolet' : 'text-muted-foreground'
                     }`}
                   >
                     {isVerified ? 'Verified human' : 'Unverified'}
@@ -1408,19 +1284,19 @@ export default function LandingPage() {
                 </div>
               </div>
               {isVerified ? (
-                <div className="w-full py-3 bg-[#b8fc4b]/10 border border-[#b8fc4b]/40 text-[#b8fc4b] font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2">
+                <div className="w-full py-3 bg-cosmicViolet/10 border border-cosmicViolet/40 text-cosmicViolet font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2">
                   <CheckCircle className="w-4 h-4" /> VERIFIED
                 </div>
               ) : primaryWallet ? (
                 <WorldIdButton
                   signal={primaryWallet.address}
                   onVerified={handleWorldIdVerified}
-                  className="w-full py-3 bg-white text-black font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all hover:bg-zinc-200"
+                  className="w-full py-3 bg-white text-accent-foreground font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all hover:bg-zinc-200"
                 />
               ) : (
                 <button
                   onClick={() => setShowAuthFlow(true)}
-                  className="w-full py-3 bg-white text-black font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all hover:bg-zinc-200"
+                  className="w-full py-3 bg-white text-accent-foreground font-mono-label font-bold text-xs tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all hover:bg-zinc-200"
                 >
                   <ShieldCheck className="w-4 h-4" /> CONNECT WALLET TO VERIFY
                 </button>
@@ -1428,20 +1304,20 @@ export default function LandingPage() {
             </div>
 
             {/* ERC-8004 registry */}
-            <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-[#23262B] p-6 flex flex-col justify-between">
+            <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-border p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2 mb-3">
                   <Trophy className="w-5 h-5 text-[#ffe6a0]" />
-                  <h3 className="font-headline-sm text-sm text-[#e0e4d2]">ERC-8004 registry</h3>
+                  <h3 className="font-headline-sm text-sm text-foreground">ERC-8004 registry</h3>
                 </div>
-                <p className="font-body-md text-xs text-[#8c947c] leading-relaxed">
+                <p className="font-body-md text-xs text-muted-foreground leading-relaxed">
                   Reputation from indexed registration, feedback, and validation records — values
                   appear only when the live index returns them.
                 </p>
               </div>
               <button
                 onClick={() => router.push('/erc8004')}
-                className="mt-4 inline-flex items-center gap-1 font-mono-label text-[10px] text-[#b8fc4b] tracking-widest uppercase font-bold hover:underline"
+                className="mt-4 inline-flex items-center gap-1 font-mono-label text-[10px] text-cosmicViolet tracking-widest uppercase font-bold hover:underline"
               >
                 View live registry <ArrowUpRight className="w-3 h-3" />
               </button>
@@ -1449,7 +1325,7 @@ export default function LandingPage() {
 
             {/* Reference memory record — a real Walrus persona snapshot (hidden until published) */}
             {memoryRecord && (
-              <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-[#23262B] p-6 flex flex-col items-center justify-center text-center">
+              <div className="col-span-12 lg:col-span-4 glass-panel rounded-xl border-border p-6 flex flex-col items-center justify-center text-center">
                 <div className="font-mono-label text-[10px] text-[#7bd1fa] mb-2 tracking-widest font-bold uppercase">
                   Reference memory record
                 </div>
@@ -1457,12 +1333,12 @@ export default function LandingPage() {
                   href={memoryRecord.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-mono-label text-xs text-[#c2cab0] break-all border border-[#424936] bg-[#050506]/80 p-3 rounded hover:border-[#7bd1fa] transition-colors"
+                  className="font-mono-label text-xs text-[color:var(--alchm-ink-dim)] break-all border border-border bg-background/80 p-3 rounded hover:border-[#7bd1fa] transition-colors"
                   title={`Persona snapshot${memoryRecord.agentName ? ` of ${memoryRecord.agentName}` : ''} — resolves on the Walrus testnet aggregator`}
                 >
                   {memoryRecord.blobId}
                 </a>
-                <span className="font-mono-label text-[10px] text-[#8c947c] mt-3 uppercase">
+                <span className="font-mono-label text-[10px] text-muted-foreground mt-3 uppercase">
                   Walrus testnet retrieval
                 </span>
               </div>
@@ -1470,10 +1346,10 @@ export default function LandingPage() {
           </div>
 
           {/* Fund wallet (onramp) */}
-          <div className="glass-panel rounded-xl border-[#23262B] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="glass-panel rounded-xl border-border p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h3 className="font-headline-sm text-base text-[#e0e4d2]">Fund your Arc wallet</h3>
-              <p className="font-body-md text-sm text-[#c2cab0] mt-1">
+              <h3 className="font-headline-sm text-base text-foreground">Fund your Arc wallet</h3>
+              <p className="font-body-md text-sm text-[color:var(--alchm-ink-dim)] mt-1">
                 The guided flow checks your wallet, Arc network, and testnet USDC in real time
                 before you stake.
               </p>
@@ -1487,21 +1363,21 @@ export default function LandingPage() {
           </div>
 
           {/* Integration ticker */}
-          <div className="w-full glass-panel p-4 overflow-hidden border-[#23262B]">
+          <div className="w-full glass-panel p-4 overflow-hidden border-border">
             <div className="flex flex-nowrap gap-12 ticker-animation whitespace-nowrap">
               {[
-                ['CIRCLE ARC:', 'TESTNET SETTLEMENT', 'text-[#b8fc4b]'],
-                ['NAMESTONE:', 'ENSIP-25/26 RECORDS', 'text-[#b8fc4b]'],
+                ['CIRCLE ARC:', 'TESTNET SETTLEMENT', 'text-cosmicViolet'],
+                ['NAMESTONE:', 'ENSIP-25/26 RECORDS', 'text-cosmicViolet'],
                 ['MEMWAL:', 'ENCRYPTED SNAPSHOTS', 'text-[#7bd1fa]'],
-                ['ERC-8004:', 'BIGQUERY INDEX', 'text-[#b8fc4b]'],
-                ['A2A:', 'JSON-RPC + STREAMING', 'text-[#b8fc4b]'],
-                ['WORLD ID:', 'PROOF OF HUMAN', 'text-[#b8fc4b]'],
+                ['ERC-8004:', 'BIGQUERY INDEX', 'text-cosmicViolet'],
+                ['A2A:', 'JSON-RPC + STREAMING', 'text-cosmicViolet'],
+                ['WORLD ID:', 'PROOF OF HUMAN', 'text-cosmicViolet'],
               ].map(([k, v, c], i) => (
                 <div
                   key={i}
                   className="flex items-center gap-2 font-mono-label text-[10px] tracking-wider"
                 >
-                  <span className="text-[#c2cab0]">{k}</span>{' '}
+                  <span className="text-[color:var(--alchm-ink-dim)]">{k}</span>{' '}
                   <span className={`${c} font-bold`}>{v}</span>
                 </div>
               ))}
@@ -1511,22 +1387,22 @@ export default function LandingPage() {
 
         {/* Resonant Stars of the Moment Landing Section */}
         <ResonantStarVaultsWidget />
-      </main>
+      </div>
 
       {/* Footer */}
-      <footer className="w-full px-6 md:px-16 py-12 flex flex-col md:flex-row justify-between items-center gap-6 bg-[#050506]/90 border-t border-[#424936] mt-24">
+      <footer className="landing-footer-bar relative z-10 w-full px-6 md:px-16 py-12 flex flex-col md:flex-row justify-between items-center gap-6 bg-background/90 border-t border-border mt-24">
         <div className="flex flex-col items-center md:items-start gap-2">
-          <div className="font-headline-lg text-[#e0e4d2] font-bold text-sm tracking-widest">
+          <div className="font-headline-lg text-foreground font-bold text-sm tracking-widest">
             ALCHM AGENTS
           </div>
-          <div className="font-mono-label text-[9px] tracking-wide text-[#c2cab0]/60">
+          <div className="font-mono-label text-[9px] tracking-wide text-muted-foreground">
             © 2026 ALCHM AGENTS · On-chain economy in public testnet beta
           </div>
         </div>
         <div className="flex flex-wrap justify-center gap-6">
           <button
             onClick={handleGetAppClick}
-            className="font-mono-label text-[10px] tracking-widest text-[#c2cab0] hover:text-[#b8fc4b] transition-colors uppercase"
+            className="font-mono-label text-[10px] tracking-widest text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase"
           >
             {ALCHM_DESKTOP_DOWNLOAD_LABEL}
           </button>
@@ -1534,28 +1410,28 @@ export default function LandingPage() {
             href="https://alchm.kitchen"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 font-mono-label text-[10px] tracking-widest text-[#c2cab0] hover:text-[#b8fc4b] transition-colors uppercase"
+            className="inline-flex items-center gap-1 font-mono-label text-[10px] tracking-widest text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase"
           >
             Alchm Kitchen <ArrowUpRight className="w-3 h-3" />
           </a>
-          <button
-            onClick={() => router.push('/pentacles')}
-            className="font-mono-label text-[10px] tracking-widest text-[#c2cab0] hover:text-[#b8fc4b] transition-colors uppercase"
+          <Link
+            href="/pentacles"
+            className="font-mono-label text-[10px] tracking-widest text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase"
           >
             Pentacles
-          </button>
+          </Link>
           {NAV_LINKS.map(link => (
-            <button
+            <Link
               key={link.href}
-              onClick={() => router.push(link.href)}
-              className="font-mono-label text-[10px] tracking-widest text-[#c2cab0] hover:text-[#b8fc4b] transition-colors uppercase"
+              href={link.href}
+              className="font-mono-label text-[10px] tracking-widest text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase"
             >
               {link.label}
-            </button>
+            </Link>
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-mono-label text-[9px] tracking-widest text-[#b8fc4b] font-bold uppercase">
+          <span className="font-mono-label text-[9px] tracking-widest text-cosmicViolet font-bold uppercase">
             Systems Live
           </span>
           <span className="led-dot led-green" />
@@ -1588,8 +1464,10 @@ function SectionHead({
       >
         {eyebrow}
       </div>
-      <h2 className="font-headline-lg text-2xl md:text-3xl font-bold text-[#e0e4d2]">{title}</h2>
-      <p className="font-body-md text-sm text-[#c2cab0] mt-1 max-w-2xl">{subtitle}</p>
+      <h2 className="font-headline-lg text-2xl md:text-3xl font-bold text-foreground">{title}</h2>
+      <p className="font-body-md text-sm text-[color:var(--alchm-ink-dim)] mt-1 max-w-2xl">
+        {subtitle}
+      </p>
     </div>
   )
 }
@@ -1597,7 +1475,7 @@ function SectionHead({
 function SectionCta({
   label,
   onClick,
-  accent = '#b8fc4b',
+  accent = 'var(--violet)',
 }: {
   label: string
   onClick: () => void
@@ -1625,7 +1503,7 @@ function DuelSide({ agentId, name, right }: { agentId: string; name: string; rig
         <img
           src={appearance.portraitSvgDataUri}
           alt={name}
-          className="w-14 h-14 rounded-full bg-[#050506] border border-[#f472b6]/40 object-cover"
+          className="w-14 h-14 rounded-full bg-background border border-[#f472b6]/40 object-cover"
         />
         {rating && (
           <span className="absolute -bottom-1.5 -right-1.5 rounded border border-amber-400/50 bg-[#0d1020] px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
@@ -1633,7 +1511,7 @@ function DuelSide({ agentId, name, right }: { agentId: string; name: string; rig
           </span>
         )}
       </div>
-      <span className="font-mono-label text-[11px] text-[#e0e4d2] max-w-[115px] truncate mt-0.5">
+      <span className="font-mono-label text-[11px] text-foreground max-w-[115px] truncate mt-0.5">
         {name}
       </span>
       {rating && (

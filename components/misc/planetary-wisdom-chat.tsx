@@ -1,12 +1,18 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog'
 import {
   Sun,
   Moon,
@@ -180,10 +186,22 @@ interface PlanetaryWisdomChatProps {
   onAgentEvolution?: (agentId: string, evolution: any) => void
 }
 
-export function PlanetaryWisdomChat({
+const DEFAULT_PLANETS = ['Sun', 'Moon', 'Mercury']
+
+export function PlanetaryWisdomChat(props: PlanetaryWisdomChatProps) {
+  if (!props.isOpen) return null
+  return (
+    <PlanetaryCouncilSession
+      key={`${props.initialPreset ?? ''}:${props.defaultActivePlanets?.join(',') ?? ''}`}
+      {...props}
+    />
+  )
+}
+
+function PlanetaryCouncilSession({
   isOpen,
   onClose,
-  defaultActivePlanets = ['Sun', 'Moon', 'Mercury'],
+  defaultActivePlanets = DEFAULT_PLANETS,
   initialPreset,
   enableAutoSync = true,
   syncInterval = 60000,
@@ -203,39 +221,24 @@ export function PlanetaryWisdomChat({
   const [customPlanets, setCustomPlanets] = useState<string[]>(defaultActivePlanets)
   const [showPresetSelection, setShowPresetSelection] = useState(!selectedPreset)
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(enableAutoSync)
-  const [lastSyncTime, setLastSyncTime] = useState<Date>(new Date())
-  const [transitAlerts, setTransitAlerts] = useState<string[]>([])
 
   // Live planetary data
-  const { planetaryPositions, loading: positionsLoading } = usePlanetaryPositions()
+  const {
+    planetaryPositions,
+    loading: positionsLoading,
+    timestamp,
+    error: positionsError,
+    refresh,
+  } = usePlanetaryPositions({
+    refreshInterval: autoSyncEnabled ? syncInterval : 0,
+  })
 
   // Base planetary configurations
-  const [planetaryConfigs, setPlanetaryConfigs] = useState<PlanetaryConfig[]>(
-    createDefaultPlanetaryConfigs()
+  const baseConfigs = useMemo(() => createDefaultPlanetaryConfigs(), [])
+  const planetaryConfigs = useMemo(
+    () => baseConfigs.map(config => updatePlanetaryConfigWithLiveSky(config, planetaryPositions)),
+    [baseConfigs, planetaryPositions]
   )
-
-  // Update configurations with live sky data
-  useEffect(() => {
-    if (autoSyncEnabled && planetaryPositions) {
-      const updatedConfigs = planetaryConfigs.map(config =>
-        updatePlanetaryConfigWithLiveSky(config, planetaryPositions)
-      )
-      setPlanetaryConfigs(updatedConfigs)
-      setLastSyncTime(new Date())
-    }
-  }, [planetaryPositions, autoSyncEnabled, planetaryConfigs])
-
-  // Auto-sync interval
-  useEffect(() => {
-    if (!autoSyncEnabled) return
-
-    const interval = setInterval(() => {
-      // Trigger re-fetch of planetary positions
-      setLastSyncTime(new Date())
-    }, syncInterval)
-
-    return () => clearInterval(interval)
-  }, [autoSyncEnabled, syncInterval])
 
   // Active planetary agents based on preset or custom selection
   const activePlanetIds = useMemo(() => {
@@ -284,15 +287,11 @@ export function PlanetaryWisdomChat({
   // Toggle auto-sync
   const handleAutoSyncToggle = (enabled: boolean) => {
     setAutoSyncEnabled(enabled)
-    if (enabled) {
-      setLastSyncTime(new Date())
-    }
   }
 
   // Manual sync
   const handleManualSync = () => {
-    setLastSyncTime(new Date())
-    // Force refresh of planetary positions
+    refresh()
   }
 
   // Render preset selection
@@ -311,8 +310,23 @@ export function PlanetaryWisdomChat({
         {PLANETARY_COUNCIL_PRESETS.map(preset => (
           <Card
             key={preset.id}
+            role="button"
+            tabIndex={preset.planetaryAgentIds.length <= maxAgents ? 0 : -1}
+            aria-label={`Open ${preset.name}`}
+            aria-disabled={preset.planetaryAgentIds.length > maxAgents}
+            onKeyDown={event => {
+              if (
+                (event.key === 'Enter' || event.key === ' ') &&
+                preset.planetaryAgentIds.length <= maxAgents
+              ) {
+                event.preventDefault()
+                handlePresetSelect(preset)
+              }
+            }}
             className="cursor-pointer transition-all bg-[#050506]/90 backdrop-blur-md border border-[#23262B] hover:border-purple-500/50 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)] text-white hover:scale-[1.01] duration-300 rounded-xl overflow-hidden"
-            onClick={() => handlePresetSelect(preset)}
+            onClick={() => {
+              if (preset.planetaryAgentIds.length <= maxAgents) handlePresetSelect(preset)
+            }}
           >
             <CardHeader className="pb-3 border-b border-[#23262B]/50 bg-white/[0.01] px-5 py-4">
               <div className="flex items-start justify-between">
@@ -387,6 +401,15 @@ export function PlanetaryWisdomChat({
 
       {/* Custom Council Option */}
       <Card
+        role="button"
+        tabIndex={0}
+        aria-label="Create Custom Council"
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            handleCreateCustomCouncil()
+          }
+        }}
         className="cursor-pointer transition-all bg-[#050506]/90 border-dashed border-2 border-[#424936]/40 hover:border-[#b8fc4b]/40 hover:shadow-[0_0_20px_rgba(184,252,75,0.08)] text-white duration-300 rounded-xl"
         onClick={handleCreateCustomCouncil}
       >
@@ -407,7 +430,7 @@ export function PlanetaryWisdomChat({
   const renderLiveSkyStatus = () => (
     <Card className="mb-6 bg-[#050506]/95 backdrop-blur-md border border-[#23262B] text-white shadow-[0_0_35px_rgba(0,0,0,0.5)] rounded-xl overflow-hidden">
       <CardHeader className="pb-4 border-b border-[#23262B]/55 bg-white/[0.01] px-5 py-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Globe className={`w-5 h-5 ${autoSyncEnabled ? 'text-[#b8fc4b]' : 'text-[#8c947c]'}`} />
             <CardTitle className="text-lg font-headline text-[#e0e4d2]">
@@ -420,6 +443,7 @@ export function PlanetaryWisdomChat({
                 Live Sync
               </span>
               <Switch
+                aria-label="Live sky sync"
                 checked={autoSyncEnabled}
                 onCheckedChange={handleAutoSyncToggle}
                 className="data-[state=checked]:bg-[#b8fc4b]"
@@ -429,7 +453,8 @@ export function PlanetaryWisdomChat({
               variant="ghost"
               size="sm"
               onClick={handleManualSync}
-              disabled={autoSyncEnabled}
+              disabled={positionsLoading}
+              aria-label="Refresh sky positions"
               className="border border-[#23262B] bg-[#050506]/50 hover:bg-[#0A0A0B] text-white disabled:opacity-40"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -438,6 +463,11 @@ export function PlanetaryWisdomChat({
         </div>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
+        {positionsError && (
+          <p role="status" className="text-sm text-amber-300">
+            Sky data needs attention: {positionsError}
+          </p>
+        )}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {/* Sync Status */}
           <div className="rounded-lg border border-[#23262B] bg-[#0A0A0B]/80 px-4 py-3">
@@ -452,7 +482,11 @@ export function PlanetaryWisdomChat({
             <div className="text-xs font-mono text-[#e0e4d2]">
               <div>{autoSyncEnabled ? 'ACTIVE RELAY' : 'MANUAL HOLD'}</div>
               <div className="text-[#8c947c] text-[10px] mt-0.5">
-                {lastSyncTime.toLocaleTimeString()}
+                {positionsLoading
+                  ? 'Updating positions…'
+                  : planetaryPositions.length > 0
+                    ? new Date(timestamp).toLocaleTimeString()
+                    : 'Waiting for positions'}
               </div>
             </div>
           </div>
@@ -507,7 +541,7 @@ export function PlanetaryWisdomChat({
             <div className="flex items-center gap-2 mb-2.5">
               <Users className="w-3.5 h-3.5 text-[#8c947c]" />
               <span className="font-mono-label text-[10px] uppercase tracking-widest text-[#8c947c]">
-                Active Council Linkage
+                Starting council
               </span>
               {selectedPreset && (
                 <Badge
@@ -531,7 +565,7 @@ export function PlanetaryWisdomChat({
                   <span className="text-[#8c947c] text-[10px]">in {config.sign}</span>
                 </div>
               ))}
-              {selectedPreset?.includeMonica && (
+              {allowMonica && selectedPreset?.includeMonica && (
                 <div className="flex items-center gap-2 rounded-lg border border-purple-500/20 bg-purple-500/5 px-3 py-1.5 text-xs font-mono">
                   <Crown className="w-3.5 h-3.5 text-purple-400" />
                   <span className="text-purple-300 font-semibold">Monica</span>
@@ -550,35 +584,40 @@ export function PlanetaryWisdomChat({
   return (
     <>
       {/* Preset Selection Modal */}
-      {showPresetSelection && (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-[#0c0319] border border-purple-500/30 shadow-[0_0_50px_rgba(139,92,246,0.15)] rounded-lg w-full max-w-4xl max-h-[90vh] overflow-hidden text-white">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">Select Planetary Council</h2>
-                <Button variant="ghost" onClick={() => setShowPresetSelection(false)}>
-                  ×
-                </Button>
-              </div>
-              <ScrollArea className="max-h-[70vh]">{renderPresetSelection()}</ScrollArea>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={showPresetSelection}
+        onOpenChange={open => {
+          if (!open) onClose()
+        }}
+      >
+        <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Select Planetary Council</DialogTitle>
+            <DialogDescription>
+              Choose a preset or select up to {maxAgents} planetary guides.
+            </DialogDescription>
+          </DialogHeader>
+          {renderPresetSelection()}
+        </DialogContent>
+      </Dialog>
 
       {/* Main Chat Interface */}
       <UnifiedMultiAgentChat
+        key={selectedPreset?.id ?? 'custom'}
         // Core configuration
         isOpen={isOpen && !showPresetSelection}
         onClose={onClose}
         title={title}
         variant="planetary"
         // Agent configuration
-        historicalAgents={[]}
-        planetaryConfigs={activePlanetaryConfigs}
+        planetaryConfigs={planetaryConfigs}
         initialAgents={activePlanetIds}
         maxAgents={maxAgents}
-        allowMonica={selectedPreset?.includeMonica || allowMonica}
+        allowMonica={allowMonica}
+        initialMonicaIncluded={allowMonica && (selectedPreset?.includeMonica ?? true)}
+        initialMonicaRole={
+          selectedPreset?.monicaRole ?? getOptimalMonicaRole('planetary', activePlanetIds.length)
+        }
         enableAutoSync={autoSyncEnabled}
         // Planetary-specific features
         enableGroupDynamics={true}

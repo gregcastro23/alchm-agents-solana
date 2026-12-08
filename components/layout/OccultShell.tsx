@@ -14,8 +14,7 @@ import { MobileBottomNav } from '@/components/navigation/MobileBottomNav'
  */
 export function OccultShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="occult-shell relative min-h-screen bg-obsidian-deep text-on-background">
-      <div className="absolute inset-0 grid-bg pointer-events-none" aria-hidden />
+    <div className="occult-shell cosmic-page relative min-h-screen text-on-background">
       <TopNavBar />
       <SideNavBar />
       <div className="relative md:pt-[72px] md:pl-64 pb-20 md:pb-0">{children}</div>

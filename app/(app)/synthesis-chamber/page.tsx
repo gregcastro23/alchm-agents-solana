@@ -1,492 +1,272 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import { FlaskConical, Users, Orbit, Download, ArrowRight, RefreshCw } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import {
-  FlaskConical,
-  Brain,
-  Zap,
-  Users,
-  Sparkles,
-  Beaker,
-  Activity,
-  Clock,
-  Star,
-  BookOpen,
-  Crown,
-} from 'lucide-react'
-
-import ConsciousnessLaboratoryChat from '@/components/agents/consciousness-laboratory-chat'
 import type { CraftedAgent } from '@/lib/agent-types'
-import type { ChatSession } from '@/lib/unified-agent-types'
-import { getPlanetaryAgentStats } from '@/lib/agents/planetary-agent-stats'
-import { rateStats, evaluateSeals, earnedSeals } from '@/lib/agents/rating'
-import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
+import { MIXED_COUNCIL_PRESETS } from '@/lib/council-presets'
+import type { LaboratorySnapshot } from '@/components/agents/consciousness-laboratory-chat'
 
-function extractAgentSacred7(agent?: CraftedAgent) {
-  if (agent?.sacredStats) {
-    return {
-      power: agent.sacredStats.power,
-      resonance: agent.sacredStats.resonance,
-      wisdom: agent.sacredStats.wisdom,
-      charisma: agent.sacredStats.charisma,
-      intuition: agent.sacredStats.intuition,
-      adaptability: agent.sacredStats.adaptability,
-      vitality: agent.sacredStats.vitality,
-    }
+const ConsciousnessLaboratoryChat = dynamic(
+  () => import('@/components/agents/consciousness-laboratory-chat'),
+  {
+    loading: () => (
+      <p role="status" className="p-4 text-muted-foreground">
+        Opening the laboratory…
+      </p>
+    ),
   }
-  const sunPlacement =
-    agent?.consciousness?.natalChart?.planets?.Sun ?? agent?.consciousness?.natalChart?.planets?.sun
-  const sunSign = sunPlacement?.sign || 'Leo'
-  const sunDeg = Math.max(1, Math.min(29, sunPlacement?.degree || 15))
-  const st = getPlanetaryAgentStats('Sun', sunSign, sunDeg)
-  return {
-    power: st.power,
-    resonance: st.resonance,
-    wisdom: st.wisdom,
-    charisma: st.charisma,
-    intuition: st.intuition,
-    adaptability: st.adaptability,
-    vitality: st.vitality,
-  }
-}
+)
 
 export default function SynthesisChamberPage() {
-  const [isLabOpen, setIsLabOpen] = useState(false)
-  const [selectedExperiment, setSelectedExperiment] = useState<string>('')
+  const [selectedExperiment, setSelectedExperiment] = useState<string | null>(null)
   const [historicalAgents, setHistoricalAgents] = useState<CraftedAgent[]>([])
-  const [rosterError, setRosterError] = useState<string | null>(null)
+  const [rosterStatus, setRosterStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [rosterAttempt, setRosterAttempt] = useState(0)
+  const [snapshot, setSnapshot] = useState<LaboratorySnapshot | null>(null)
+  const agentsById = useMemo(
+    () => new Map(historicalAgents.map(agent => [agent.id, agent])),
+    [historicalAgents]
+  )
 
   useEffect(() => {
-    let cancelled = false
-    fetch('/api/agents')
+    const controller = new AbortController()
+    setRosterStatus('loading')
+    fetch('/api/agents', { signal: controller.signal })
       .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        if (!response.ok) throw new Error('Roster unavailable')
         return response.json()
       })
       .then(result => {
-        if (cancelled) return
-        if (!result.success || !Array.isArray(result.agents)) {
-          throw new Error('Invalid agent roster response')
+        if (controller.signal.aborted) return
+        if (!result.success || !Array.isArray(result.agents) || result.agents.length === 0) {
+          throw new Error('Roster unavailable')
         }
         setHistoricalAgents(result.agents)
-        setRosterError(null)
+        setRosterStatus('ready')
       })
-      .catch(error => {
-        if (cancelled) return
-        console.error('Unable to load synthesis roster:', error)
-        setRosterError('The historical-agent roster is temporarily unavailable.')
+      .catch(() => {
+        if (!controller.signal.aborted) setRosterStatus('error')
       })
+    return () => controller.abort()
+  }, [rosterAttempt])
 
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  // Quick start experiments
-  const quickStartExperiments = [
-    {
-      id: 'consciousness-accelerator',
-      name: 'Consciousness Acceleration Chamber',
-      description: 'Maximum awareness expansion through multi-dimensional guidance',
-      agents: ['carl-jung', 'albert-einstein', 'nikola-tesla'],
-      planets: ['Sun', 'Jupiter', 'Uranus', 'Neptune'],
-      difficulty: 'Expert',
-      estimatedTime: '15-20 minutes',
-      icon: <Zap className="w-6 h-6 text-amber-500" />,
-    },
-    {
-      id: 'creative-innovation-lab',
-      name: 'Creative Innovation Laboratory',
-      description: 'Artistic vision meets cosmic creativity for breakthrough innovation',
-      agents: ['leonardo-da-vinci', 'steve-jobs', 'pablo-picasso'],
-      planets: ['Venus', 'Uranus', 'Neptune'],
-      difficulty: 'Advanced',
-      estimatedTime: '10-15 minutes',
-      icon: <Sparkles className="w-6 h-6 text-purple-500" />,
-    },
-    {
-      id: 'wisdom-integration-council',
-      name: 'Wisdom Integration Council',
-      description: 'Ancient wisdom harmonized with celestial intelligence',
-      agents: ['lao-tzu', 'socrates', 'rumi'],
-      planets: ['Jupiter', 'Saturn', 'Moon'],
-      difficulty: 'Intermediate',
-      estimatedTime: '8-12 minutes',
-      icon: <BookOpen className="w-6 h-6 text-blue-500" />,
-    },
-    {
-      id: 'leadership-mastery',
-      name: 'Leadership Mastery Council',
-      description: 'Strategic leadership enhanced by planetary authority',
-      agents: ['napoleon-bonaparte', 'cleopatra', 'sun-tzu'],
-      planets: ['Sun', 'Mars', 'Jupiter'],
-      difficulty: 'Advanced',
-      estimatedTime: '12-18 minutes',
-      icon: <Crown className="w-6 h-6 text-red-500" />,
-    },
-  ]
-
-  const handleStartExperiment = (experimentId: string) => {
-    setSelectedExperiment(experimentId)
-    setIsLabOpen(true)
-  }
-
-  const handleSessionUpdate = (session: ChatSession) => {
-    // Handle session updates
-    console.log('Session updated:', session)
-  }
-
-  const handleExperimentComplete = (results: any) => {
-    console.log('Experiment completed:', results)
-    // Could show results modal or save to history
+  const downloadSnapshot = () => {
+    if (!snapshot) return
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `alchm-laboratory-${snapshot.recordedAt.slice(0, 10)}.json`
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   return (
-    <div className="container mx-auto py-8 px-4">
-      {/* Header */}
-      <div className="mb-8 text-center">
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <FlaskConical className="w-8 h-8 text-primary" />
-          <h1 className="text-4xl font-bold">Consciousness Synthesis Chamber</h1>
+    <div className="container mx-auto max-w-6xl px-4 py-10 space-y-8">
+      <header className="max-w-3xl space-y-4">
+        <div className="flex items-center gap-2 text-sm font-medium text-primary">
+          <FlaskConical className="h-5 w-5" aria-hidden="true" />
+          Create &amp; Play
         </div>
-        <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
-          Where historical wisdom meets celestial intelligence. Conduct sophisticated consciousness
-          experiments by combining the insights of history's greatest minds with planetary energies.
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+          Consciousness Synthesis Chamber
+        </h1>
+        <p className="text-lg text-muted-foreground">
+          Bring historical minds and planetary guides into one conversation. Start with a curated
+          council or choose your own participants, then save a snapshot of the discussion.
         </p>
-        <div className="mt-4 px-4 py-3 border border-cyan-400/30 bg-cyan-500/10 rounded-xl inline-block">
-          <p className="text-sm text-cyan-200">
-            🧪 <strong>Research Laboratory:</strong> Advanced multi-agent synthesis with real-time
-            transcript recording, Pentacle-rated councils (25–99 PVR), and session export.
-          </p>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            onClick={() => setSelectedExperiment('custom-synthesis')}
+            disabled={rosterStatus === 'loading'}
+          >
+            <FlaskConical className="mr-2 h-4 w-4" />
+            Build a custom council
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/gallery">Explore historical agents</Link>
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link href="/planetary-agents">
+              Explore planetary guides
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Link>
+          </Button>
         </div>
+      </header>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[
+          [
+            'Choose your council',
+            'Mix up to 8 historical and planetary agents, with Monica available to coordinate.',
+          ],
+          [
+            'Explore a question',
+            'Compare perspectives in a shared conversation and change protocols when you need a fresh start.',
+          ],
+          [
+            'Keep the discussion',
+            'Save a session snapshot and download it for later reading. Snapshots stay here only during this visit.',
+          ],
+        ].map(([title, description], index) => (
+          <Card key={title} className="border-white/10 bg-card/70">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">
+                {index + 1}. {title}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">{description}</CardContent>
+          </Card>
+        ))}
       </div>
 
-      {rosterError && (
-        <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
-          {rosterError}
+      {rosterStatus === 'loading' && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading historical agents…
+        </p>
+      )}
+      {rosterStatus === 'error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4"
+        >
+          <p className="text-sm text-amber-100">
+            Historical agents are unavailable. Retry, or build a custom council with planetary
+            guides.
+          </p>
+          <Button variant="outline" onClick={() => setRosterAttempt(attempt => attempt + 1)}>
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Retry roster
+          </Button>
         </div>
       )}
 
-      {/* Features Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <Brain className="w-8 h-8 text-purple-400" />
-            <div>
-              <h3 className="font-semibold">Multi-Agent Synthesis</h3>
-              <p className="text-sm text-muted-foreground">Combine up to 8 consciousness agents</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <Activity className="w-8 h-8 text-emerald-400" />
-            <div>
-              <h3 className="font-semibold">Live Session Facts</h3>
-              <p className="text-sm text-muted-foreground">Messages and participants from chat</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <Beaker className="w-8 h-8 text-cyan-400" />
-            <div>
-              <h3 className="font-semibold">Recording Mode</h3>
-              <p className="text-sm text-muted-foreground">Capture real council sessions</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <Star className="w-8 h-8 text-amber-400" />
-            <div>
-              <h3 className="font-semibold">Provider Routing</h3>
+      {snapshot && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardHeader>
+            <CardTitle className="text-lg">Latest session snapshot</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-4">
+            <div role="status" className="space-y-1">
+              <p className="font-medium">{snapshot.experiment?.name ?? 'Custom council'}</p>
               <p className="text-sm text-muted-foreground">
-                Uses the configured chat fallback chain
+                {snapshot.session.messages.length} messages · {snapshot.session.agents.length}{' '}
+                participants
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Download to keep a copy after leaving this page.
               </p>
             </div>
+            <Button variant="outline" onClick={downloadSnapshot}>
+              <Download className="mr-2 h-4 w-4" />
+              Download snapshot
+            </Button>
           </CardContent>
         </Card>
-      </div>
+      )}
 
-      {/* Quick Start Experiments */}
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold mb-6">Research Protocols</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {quickStartExperiments.map(experiment => {
-            const memberStats = [
-              ...experiment.agents.map(id =>
-                extractAgentSacred7(historicalAgents.find(a => a.id === id))
-              ),
-              ...experiment.planets.map(planet => {
-                const st = getPlanetaryAgentStats(planet, 'Leo', 15)
-                return {
-                  power: st.power,
-                  resonance: st.resonance,
-                  wisdom: st.wisdom,
-                  charisma: st.charisma,
-                  intuition: st.intuition,
-                  adaptability: st.adaptability,
-                  vitality: st.vitality,
-                }
-              }),
-            ]
-            const count = Math.max(1, memberStats.length)
-            const avgStats = memberStats.reduce(
-              (acc, s) => ({
-                power: acc.power + s.power / count,
-                resonance: acc.resonance + s.resonance / count,
-                wisdom: acc.wisdom + s.wisdom / count,
-                charisma: acc.charisma + s.charisma / count,
-                intuition: acc.intuition + s.intuition / count,
-                adaptability: acc.adaptability + s.adaptability / count,
-                vitality: acc.vitality + s.vitality / count,
-              }),
-              {
-                power: 0,
-                resonance: 0,
-                wisdom: 0,
-                charisma: 0,
-                intuition: 0,
-                adaptability: 0,
-                vitality: 0,
-              }
-            )
-            const roundedAvg = {
-              power: Math.round(avgStats.power),
-              resonance: Math.round(avgStats.resonance),
-              wisdom: Math.round(avgStats.wisdom),
-              charisma: Math.round(avgStats.charisma),
-              intuition: Math.round(avgStats.intuition),
-              adaptability: Math.round(avgStats.adaptability),
-              vitality: Math.round(avgStats.vitality),
-            }
-            const councilRated = rateStats(roundedAvg)
-            const councilSeals = earnedSeals(
-              evaluateSeals({
-                stats: roundedAvg,
-                esmsBalances: { spirit: 60, essence: 60, matter: 60, substance: 60 },
-              })
-            )
-
+      <section aria-labelledby="research-protocols" className="space-y-4">
+        <div>
+          <h2 id="research-protocols" className="text-2xl font-semibold">
+            Choose a research protocol
+          </h2>
+          <p className="mt-2 text-muted-foreground">Each card opens the council shown below.</p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          {MIXED_COUNCIL_PRESETS.map(experiment => {
+            const missingAgents = experiment.historicalAgentIds.filter(id => !agentsById.has(id))
+            const canStart = rosterStatus === 'ready' && missingAgents.length === 0
             return (
-              <Card
-                key={experiment.id}
-                className="border-white/10 bg-[#0d1020]/90 transition-all hover:shadow-lg hover:border-cyan-400/40"
-              >
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      {experiment.icon}
-                      <div>
-                        <CardTitle className="text-lg">{experiment.name}</CardTitle>
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                          <Badge
-                            variant={
-                              experiment.difficulty === 'Expert'
-                                ? 'destructive'
-                                : experiment.difficulty === 'Advanced'
-                                  ? 'default'
-                                  : 'secondary'
-                            }
-                          >
-                            {experiment.difficulty}
-                          </Badge>
-                          <div className="flex items-center gap-1 text-muted-foreground">
-                            <Clock className="w-3 h-3" />
-                            <span className="text-xs">{experiment.estimatedTime}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+              <Card key={experiment.id} className="flex flex-col border-white/10 bg-card/80">
+                <CardHeader className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="capitalize">
+                      {experiment.difficulty}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {experiment.historicalAgentIds.length + experiment.planetaryAgentIds.length}{' '}
+                      agents{experiment.includeMonica ? ' + Monica' : ''}
+                    </span>
                   </div>
-                  <div className="pt-2">
-                    <VesselRatingRibbon
-                      ovr={councilRated.ovr}
-                      archetype={councilRated.archetype}
-                      seals={councilSeals}
-                      compact
-                    />
-                  </div>
+                  <CardTitle className="text-xl">{experiment.name}</CardTitle>
+                  <p className="text-sm text-muted-foreground">{experiment.description}</p>
                 </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground mb-4">{experiment.description}</p>
-
-                  <div className="space-y-3">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <Users className="w-4 h-4 text-cyan-400" />
-                        <span className="text-sm font-medium">Historical Agents:</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 ml-6">
-                        {experiment.agents.map(agentId => {
-                          const agent = historicalAgents.find(a => a.id === agentId)
-                          if (!agent) return null
-                          const agentRated = rateStats(extractAgentSacred7(agent))
-                          return (
-                            <Link
-                              key={agentId}
-                              href={`/agent/${encodeURIComponent(agent.id)}`}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-200 hover:border-cyan-400/45 hover:text-cyan-200 transition-colors"
-                            >
-                              <span>{agent.name}</span>
-                              <span className="font-mono text-[10px] font-bold text-amber-300">
-                                PVR {agentRated.ovr}
-                              </span>
-                            </Link>
-                          )
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <Star className="w-4 h-4 text-amber-400" />
-                        <span className="text-sm font-medium">Planetary Agents:</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 ml-6">
-                        {experiment.planets.map(planet => {
-                          const pRated = rateStats(getPlanetaryAgentStats(planet, 'Leo', 15))
-                          return (
-                            <Link
-                              key={planet}
-                              href={`/agents/${encodeURIComponent(planet)}/Leo/15`}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-200 hover:border-amber-400/45 hover:text-amber-200 transition-colors"
-                            >
-                              <span>{planet}</span>
-                              <span className="font-mono text-[10px] font-bold text-amber-300">
-                                PVR {pRated.ovr}
-                              </span>
-                            </Link>
-                          )
-                        })}
-                      </div>
+                <CardContent className="flex flex-1 flex-col gap-5">
+                  <div>
+                    <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <Users className="h-4 w-4 text-primary" />
+                      Historical minds
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {experiment.historicalAgentIds.map(id => {
+                        const agent = agentsById.get(id)
+                        return agent ? (
+                          <Link
+                            key={id}
+                            href={`/agent/${encodeURIComponent(id)}`}
+                            className="rounded-md border border-white/15 px-2 py-1 text-sm hover:border-primary/50 hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                          >
+                            {agent.name}
+                          </Link>
+                        ) : (
+                          <span
+                            key={id}
+                            className="px-2 py-1 text-sm capitalize text-muted-foreground"
+                          >
+                            {id.replace(/-/g, ' ')}
+                          </span>
+                        )
+                      })}
                     </div>
                   </div>
-
+                  <div>
+                    <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <Orbit className="h-4 w-4 text-primary" />
+                      Planetary guides
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      {experiment.planetaryAgentIds.join(' · ')}
+                    </p>
+                  </div>
+                  {rosterStatus === 'ready' && missingAgents.length > 0 && (
+                    <p className="text-sm text-amber-200">
+                      Some participants are unavailable. Choose a custom council to continue.
+                    </p>
+                  )}
                   <Button
-                    onClick={() => handleStartExperiment(experiment.id)}
-                    disabled={historicalAgents.length === 0}
-                    className="w-full mt-4"
+                    className="mt-auto w-full"
+                    disabled={!canStart}
+                    onClick={() => setSelectedExperiment(experiment.id)}
+                    aria-label={`Start ${experiment.name}`}
                   >
-                    Start Experiment
+                    Start council
+                    <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
                 </CardContent>
               </Card>
             )
           })}
         </div>
-      </div>
+      </section>
 
-      {/* Custom Experiment */}
-      <div className="mb-8">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <Beaker className="w-6 h-6 text-primary" />
-              <CardTitle>Design Custom Experiment</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p className="text-muted-foreground mb-4">
-              Create your own consciousness synthesis experiment by selecting any combination of
-              historical and planetary agents. Perfect for exploring specific research questions or
-              testing novel agent interactions.
-            </p>
-            <Button
-              onClick={() => handleStartExperiment('custom-synthesis')}
-              variant="outline"
-              className="w-full"
-            >
-              <FlaskConical className="w-4 h-4 mr-2" />
-              Launch Custom Laboratory
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* How It Works */}
-      <div className="grid md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>How Synthesis Works</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 text-sm text-muted-foreground">
-              <li className="flex items-start">
-                <span className="mr-2">1.</span>
-                <span>Select research protocol or design custom experiment</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">2.</span>
-                <span>Historical and planetary agents are unified in consciousness space</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">3.</span>
-                <span>Monica coordinates multi-agent interactions and synthesis</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">4.</span>
-                <span>Session facts track real messages and participating agents</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">5.</span>
-                <span>Experiment results are analyzed and insights extracted</span>
-              </li>
-            </ul>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Research Applications</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 text-sm text-muted-foreground">
-              <li className="flex items-start">
-                <span className="mr-2">•</span>
-                <span>Cross-temporal knowledge synthesis and pattern recognition</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">•</span>
-                <span>Creative problem-solving with multi-perspective analysis</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">•</span>
-                <span>Leadership development through historical strategic wisdom</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">•</span>
-                <span>Exportable council transcripts for later analysis</span>
-              </li>
-              <li className="flex items-start">
-                <span className="mr-2">•</span>
-                <span>Planetary timing and cosmic influence research</span>
-              </li>
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Consciousness Laboratory Modal */}
-      <ConsciousnessLaboratoryChat
-        isOpen={isLabOpen}
-        onClose={() => setIsLabOpen(false)}
-        historicalAgents={historicalAgents}
-        initialExperiment={selectedExperiment}
-        allowAgentMixing={true}
-        maxAgents={8}
-        allowMonica={true}
-        onSessionUpdate={handleSessionUpdate}
-        onExperimentComplete={handleExperimentComplete}
-      />
+      {selectedExperiment && (
+        <ConsciousnessLaboratoryChat
+          isOpen
+          onClose={() => setSelectedExperiment(null)}
+          historicalAgents={historicalAgents}
+          initialExperiment={selectedExperiment}
+          maxAgents={8}
+          allowMonica
+          onExperimentComplete={setSnapshot}
+        />
+      )}
     </div>
   )
 }

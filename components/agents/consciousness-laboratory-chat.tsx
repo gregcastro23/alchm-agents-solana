@@ -4,9 +4,15 @@ import React, { useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Switch } from '@/components/ui/switch'
+import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Zap,
   Activity,
@@ -20,9 +26,15 @@ import {
 
 import UnifiedMultiAgentChat from '@/components/misc/unified-multi-agent-chat'
 import type { CraftedAgent } from '@/lib/agent-types'
-import type { ChatSession, UnifiedAgent } from '@/lib/unified-agent-types'
+import type { ChatSession } from '@/lib/unified-agent-types'
 import { MIXED_COUNCIL_PRESETS, type MixedCouncilPreset } from '@/lib/council-presets'
 import { createDefaultPlanetaryConfigs } from '@/lib/planetary-config-helper'
+
+export interface LaboratorySnapshot {
+  experiment: MixedCouncilPreset | null
+  session: ChatSession
+  recordedAt: string
+}
 
 interface ConsciousnessLabChatProps {
   // Core functionality
@@ -46,14 +58,26 @@ interface ConsciousnessLabChatProps {
   // Callbacks
   onSessionUpdate?: (session: ChatSession) => void
   onAgentEvolution?: (agentId: string, evolution: any) => void
-  onExperimentComplete?: (results: any) => void
+  onExperimentComplete?: (results: LaboratorySnapshot) => void
 }
 
-export function ConsciousnessLaboratoryChat({
+const EMPTY_AGENTS: string[] = []
+
+export function ConsciousnessLaboratoryChat(props: ConsciousnessLabChatProps) {
+  if (!props.isOpen) return null
+  return (
+    <LaboratorySession
+      key={`${props.initialExperiment ?? ''}:${props.defaultAgents?.join(',') ?? ''}`}
+      {...props}
+    />
+  )
+}
+
+function LaboratorySession({
   isOpen,
   onClose,
   historicalAgents,
-  defaultAgents = [],
+  defaultAgents = EMPTY_AGENTS,
   initialExperiment,
   allowAgentMixing: _allowAgentMixing = true,
   title = 'Consciousness Research Laboratory',
@@ -67,42 +91,29 @@ export function ConsciousnessLaboratoryChat({
   const [selectedExperiment, setSelectedExperiment] = useState<MixedCouncilPreset | null>(
     initialExperiment ? MIXED_COUNCIL_PRESETS.find(p => p.id === initialExperiment) || null : null
   )
-  const [experimentMode, setExperimentMode] = useState(false)
+  const planetaryConfigs = useMemo(() => createDefaultPlanetaryConfigs(), [])
+  const [agentSearch, setAgentSearch] = useState('')
   const [customAgentSelection, setCustomAgentSelection] = useState<{
     historical: string[]
     planetary: string[]
-  }>({
-    historical: [],
-    planetary: [],
+  }>(() => {
+    const initial = [...new Set(defaultAgents)].slice(0, maxAgents)
+    return {
+      historical: initial.filter(id => historicalAgents.some(agent => agent.id === id)),
+      planetary: initial.filter(id => planetaryConfigs.some(config => config.planet === id)),
+    }
   })
 
   const [latestSession, setLatestSession] = useState<ChatSession | null>(null)
+  const [snapshotSaved, setSnapshotSaved] = useState(false)
   const [showPresetSelection, setShowPresetSelection] = useState(
     !selectedExperiment && defaultAgents.length === 0
   )
 
-  // Available planetary configurations
-  const planetaryConfigs = useMemo(() => createDefaultPlanetaryConfigs(), [])
-
-  // Experiments library
-  const _availableExperiments = useMemo(
-    () => [
-      ...MIXED_COUNCIL_PRESETS,
-      {
-        id: 'custom-synthesis',
-        name: 'Custom Synthesis Experiment',
-        description: 'Design your own consciousness interaction experiment',
-        agentIds: [],
-        historicalAgentIds: [],
-        planetaryAgentIds: [],
-        synthesis_type: 'consciousness_acceleration' as const,
-        includeMonica: true,
-        monicaRole: 'coordinator' as const,
-        tags: ['custom', 'experimental', 'synthesis'],
-        difficulty: 'expert' as const,
-      },
-    ],
-    []
+  const selectedCount =
+    customAgentSelection.historical.length + customAgentSelection.planetary.length
+  const filteredAgents = historicalAgents.filter(agent =>
+    `${agent.name} ${agent.title ?? ''}`.toLowerCase().includes(agentSearch.trim().toLowerCase())
   )
 
   // Final agent configuration
@@ -111,7 +122,7 @@ export function ConsciousnessLaboratoryChat({
       return {
         historical: selectedExperiment.historicalAgentIds,
         planetary: selectedExperiment.planetaryAgentIds,
-        includeMonica: selectedExperiment.includeMonica,
+        includeMonica: allowMonica && selectedExperiment.includeMonica,
         monicaRole: selectedExperiment.monicaRole,
       }
     }
@@ -136,39 +147,44 @@ export function ConsciousnessLaboratoryChat({
     return historicalAgents.filter(agent => finalAgentConfiguration.historical.includes(agent.id))
   }, [historicalAgents, finalAgentConfiguration.historical])
 
+  const historicalNames = latestSession
+    ? latestSession.agents.filter(agent => agent.type === 'historical').map(agent => agent.name)
+    : activeHistoricalAgents.map(agent => agent.name)
+  const planetaryNames = latestSession
+    ? latestSession.agents.filter(agent => agent.type === 'planetary').map(agent => agent.name)
+    : activePlanetaryConfigs.map(config => config.planet)
+  const coordinatorRole = latestSession
+    ? latestSession.agents.find(agent => agent.type === 'monica')?.monicaData?.type
+    : finalAgentConfiguration.includeMonica
+      ? finalAgentConfiguration.monicaRole
+      : undefined
+
   // Handle experiment selection
   const handleExperimentSelect = (experiment: MixedCouncilPreset) => {
     setSelectedExperiment(experiment)
-    if (experiment.id === 'custom-synthesis') {
-      setCustomAgentSelection({ historical: [], planetary: [] })
-    }
+    setLatestSession(null)
+    setSnapshotSaved(false)
     setShowPresetSelection(false)
   }
 
   // Handle custom agent selection
   const handleCustomAgentToggle = (type: 'historical' | 'planetary', agentId: string) => {
-    setCustomAgentSelection(prev => ({
-      ...prev,
-      [type]: prev[type].includes(agentId)
-        ? prev[type].filter(id => id !== agentId)
-        : [...prev[type], agentId].slice(0, maxAgents),
-    }))
+    setCustomAgentSelection(prev => {
+      if (prev[type].includes(agentId))
+        return { ...prev, [type]: prev[type].filter(id => id !== agentId) }
+      if (prev.historical.length + prev.planetary.length >= maxAgents) return prev
+      return { ...prev, [type]: [...prev[type], agentId] }
+    })
   }
 
-  // Start experiment
-  const handleStartExperiment = () => {
-    setExperimentMode(true)
-  }
-
-  // Stop experiment
-  const handleStopExperiment = () => {
-    setExperimentMode(false)
+  const handleSaveSnapshot = () => {
     if (onExperimentComplete && latestSession) {
       onExperimentComplete({
         experiment: selectedExperiment,
         session: latestSession,
         recordedAt: new Date().toISOString(),
       })
+      setSnapshotSaved(true)
     }
   }
 
@@ -190,19 +206,21 @@ export function ConsciousnessLaboratoryChat({
         </p>
       </div>
 
-      <Tabs defaultValue="presets" className="w-full">
+      <Tabs
+        defaultValue={initialExperiment === 'custom-synthesis' ? 'custom' : 'presets'}
+        className="w-full"
+      >
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="presets">Research Protocols</TabsTrigger>
           <TabsTrigger value="custom">Custom Experiment</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="presets" className="space-y-4" forceMount>
+        <TabsContent value="presets" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {MIXED_COUNCIL_PRESETS.map(preset => (
               <Card
                 key={preset.id}
-                className="cursor-pointer transition-all hover:shadow-lg hover:border-primary/50"
-                onClick={() => handleExperimentSelect(preset)}
+                className="transition-all hover:shadow-lg hover:border-primary/50"
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between">
@@ -253,13 +271,25 @@ export function ConsciousnessLaboratoryChat({
                       </Badge>
                     ))}
                   </div>
+                  <Button
+                    className="mt-4 w-full"
+                    onClick={() => handleExperimentSelect(preset)}
+                    disabled={
+                      preset.historicalAgentIds.some(
+                        id => !historicalAgents.some(agent => agent.id === id)
+                      ) ||
+                      preset.historicalAgentIds.length + preset.planetaryAgentIds.length > maxAgents
+                    }
+                  >
+                    Open {preset.name}
+                  </Button>
                 </CardContent>
               </Card>
             ))}
           </div>
         </TabsContent>
 
-        <TabsContent value="custom" className="space-y-4" forceMount>
+        <TabsContent value="custom" className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Design Custom Experiment</CardTitle>
@@ -268,13 +298,24 @@ export function ConsciousnessLaboratoryChat({
               {/* Historical Agents Selection */}
               <div>
                 <h4 className="font-medium mb-2">Historical Consciousness Agents</h4>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
-                  {historicalAgents.slice(0, 20).map(agent => (
+                <Input
+                  aria-label="Search historical agents"
+                  placeholder="Search by name or specialty"
+                  value={agentSearch}
+                  onChange={event => setAgentSearch(event.target.value)}
+                  className="mb-3"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto">
+                  {filteredAgents.map(agent => (
                     <label key={agent.id} className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         value={agent.id}
                         checked={customAgentSelection.historical.includes(agent.id)}
+                        disabled={
+                          selectedCount >= maxAgents &&
+                          !customAgentSelection.historical.includes(agent.id)
+                        }
                         onChange={() => handleCustomAgentToggle('historical', agent.id)}
                         className="rounded"
                       />
@@ -282,6 +323,11 @@ export function ConsciousnessLaboratoryChat({
                     </label>
                   ))}
                 </div>
+                {filteredAgents.length === 0 && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    No historical agents match your search.
+                  </p>
+                )}
               </div>
 
               {/* Planetary Agents Selection */}
@@ -294,6 +340,10 @@ export function ConsciousnessLaboratoryChat({
                         type="checkbox"
                         value={config.planet}
                         checked={customAgentSelection.planetary.includes(config.planet)}
+                        disabled={
+                          selectedCount >= maxAgents &&
+                          !customAgentSelection.planetary.includes(config.planet)
+                        }
                         onChange={() => handleCustomAgentToggle('planetary', config.planet)}
                         className="rounded"
                       />
@@ -307,6 +357,10 @@ export function ConsciousnessLaboratoryChat({
               </div>
 
               <div className="pt-4">
+                <p role="status" className="mb-3 text-sm text-muted-foreground">
+                  {selectedCount} of {maxAgents} agents selected
+                  {allowMonica ? ', plus Monica as coordinator' : ''}.
+                </p>
                 <Button
                   onClick={() =>
                     handleExperimentSelect({
@@ -317,7 +371,7 @@ export function ConsciousnessLaboratoryChat({
                       historicalAgentIds: customAgentSelection.historical,
                       planetaryAgentIds: customAgentSelection.planetary,
                       synthesis_type: 'consciousness_acceleration',
-                      includeMonica: true,
+                      includeMonica: allowMonica,
                       monicaRole: 'coordinator',
                       tags: ['custom'],
                       difficulty: 'expert',
@@ -345,7 +399,7 @@ export function ConsciousnessLaboratoryChat({
   const renderLabControls = () => (
     <Card className="mb-4">
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Microscope className="w-5 h-5 text-primary" />
             <CardTitle className="text-lg">Research Protocol</CardTitle>
@@ -358,7 +412,7 @@ export function ConsciousnessLaboratoryChat({
         </div>
       </CardHeader>
       <CardContent>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {/* Experiment Info */}
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -379,15 +433,23 @@ export function ConsciousnessLaboratoryChat({
           <div>
             <div className="flex items-center gap-2 mb-2">
               <Activity className="w-4 h-4 text-green-500" />
-              <span className="font-medium">Status</span>
+              <span className="font-medium">Session snapshot</span>
             </div>
             <div className="flex items-center gap-2">
-              <Switch
-                checked={experimentMode}
-                onCheckedChange={experimentMode ? handleStopExperiment : handleStartExperiment}
-              />
-              <span className="text-sm">{experimentMode ? 'Recording' : 'Standby'}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSaveSnapshot}
+                disabled={!onExperimentComplete || !latestSession?.messages.length}
+              >
+                Save snapshot
+              </Button>
             </div>
+            {snapshotSaved && (
+              <p role="status" className="mt-2 text-xs text-muted-foreground">
+                Snapshot saved. Close the laboratory to download it.
+              </p>
+            )}
           </div>
 
           {/* Session facts from the live chat callback. */}
@@ -416,26 +478,22 @@ export function ConsciousnessLaboratoryChat({
         <div className="mt-4 pt-4 border-t">
           <h4 className="font-medium mb-2">Active Research Subjects</h4>
           <div className="space-y-2">
-            {activeHistoricalAgents.length > 0 && (
+            {historicalNames.length > 0 && (
               <div>
                 <span className="text-sm font-medium text-muted-foreground">Historical: </span>
-                <span className="text-sm">
-                  {activeHistoricalAgents.map(agent => agent.name).join(', ')}
-                </span>
+                <span className="text-sm">{historicalNames.join(', ')}</span>
               </div>
             )}
-            {activePlanetaryConfigs.length > 0 && (
+            {planetaryNames.length > 0 && (
               <div>
                 <span className="text-sm font-medium text-muted-foreground">Planetary: </span>
-                <span className="text-sm">
-                  {activePlanetaryConfigs.map(config => config.planet).join(', ')}
-                </span>
+                <span className="text-sm">{planetaryNames.join(', ')}</span>
               </div>
             )}
-            {finalAgentConfiguration.includeMonica && (
+            {coordinatorRole && (
               <div>
                 <span className="text-sm font-medium text-muted-foreground">Coordinator: </span>
-                <span className="text-sm">Monica ({finalAgentConfiguration.monicaRole})</span>
+                <span className="text-sm">Monica ({coordinatorRole})</span>
               </div>
             )}
           </div>
@@ -447,28 +505,26 @@ export function ConsciousnessLaboratoryChat({
   return (
     <>
       {/* Experiment Selection Modal */}
-      {showPresetSelection && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-background rounded-lg w-full max-w-6xl max-h-[90vh] overflow-hidden">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">Research Laboratory</h2>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowPresetSelection(false)}
-                  aria-label="Close"
-                >
-                  ×
-                </Button>
-              </div>
-              <ScrollArea className="max-h-[75vh]">{renderExperimentSelection()}</ScrollArea>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={showPresetSelection}
+        onOpenChange={open => {
+          if (!open) onClose()
+        }}
+      >
+        <DialogContent className="max-w-6xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Research Laboratory</DialogTitle>
+            <DialogDescription>
+              Choose a protocol or assemble up to {maxAgents} agents for a new conversation.
+            </DialogDescription>
+          </DialogHeader>
+          {renderExperimentSelection()}
+        </DialogContent>
+      </Dialog>
 
       {/* Main Chat Interface */}
       <UnifiedMultiAgentChat
+        key={`${selectedExperiment?.id ?? 'custom'}:${finalAgentConfiguration.historical.join(',')}:${finalAgentConfiguration.planetary.join(',')}`}
         // Core configuration
         isOpen={isOpen && !showPresetSelection}
         onClose={onClose}
@@ -483,6 +539,8 @@ export function ConsciousnessLaboratoryChat({
         ]}
         maxAgents={maxAgents}
         allowMonica={finalAgentConfiguration.includeMonica}
+        initialMonicaIncluded={finalAgentConfiguration.includeMonica}
+        initialMonicaRole={finalAgentConfiguration.monicaRole}
         // Laboratory-specific features
         enableGroupDynamics={true}
         enableExport={true}

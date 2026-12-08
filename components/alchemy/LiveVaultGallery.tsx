@@ -7,7 +7,7 @@ import { AgentCard } from './AgentCard'
 import type { SacredStat } from './StatChip'
 import { AlchemicalButton } from './AlchemicalButton'
 import { RitualInput } from './RitualInput'
-import { useOccultStore, type OccultAgentRef } from '@/lib/store/occult-store'
+import type { OccultAgentRef } from '@/lib/store/occult-store'
 import { CORE_STAT_KEYS, rateStats, type CoreStats } from '@/lib/agents/rating'
 import { resolveAgentAppearance } from '@/lib/agents/vessel-appearance-manifest'
 
@@ -33,8 +33,10 @@ export interface GalleryAgent {
 const PAGE_SIZE = 24
 
 function topStats(sacred7: Record<SacredStat, number>): Partial<Record<SacredStat, number>> {
-  const entries = (Object.entries(sacred7) as Array<[SacredStat, number]>)
-    .filter(([, v]) => v > 0)
+  // The canonical fallback also includes Planetary 12 metrics. Only Sacred 7
+  // keys have chip styles; sorting every response field can crash the arena.
+  const entries = CORE_STAT_KEYS.map(key => [key, sacred7?.[key]] as const)
+    .filter(([, v]) => Number.isFinite(v) && v > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
   return Object.fromEntries(entries)

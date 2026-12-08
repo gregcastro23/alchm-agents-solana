@@ -49,7 +49,7 @@ const CYCLE_PRESETS: ReadonlyArray<{ years: number; label: string; badge?: strin
 const MAX_YEARS_BACK = 50
 
 const SPEAKER_STYLE: Record<CouncilSpeakerKey, { glyph: string; color: string }> = {
-  gregory: { glyph: '✦', color: '#b8fc4b' },
+  gregory: { glyph: '✦', color: 'var(--violet)' },
   sun: { glyph: '☉', color: '#fbbf24' },
   moon: { glyph: '☽', color: '#cbd5e1' },
   mercury: { glyph: '☿', color: '#7bd1fa' },
@@ -138,14 +138,14 @@ function DualSolarReturnWheels({
   const selectedRefPos = activePlanetKey ? telemetry.referenceSky.positions[activePlanetKey] : null
 
   return (
-    <div className="rounded-2xl border border-[#424936]/80 bg-[#07090d] p-4 sm:p-5 space-y-4">
+    <div className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-headline-sm text-base text-amber-300 flex items-center gap-2">
             <Compass className="h-4 w-4 text-amber-400" />
             Solar Return Zodiac Wheels ({returnYear} vs {refYear})
           </h3>
-          <p className="text-xs text-[#8c947c] mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Click any planetary glyph on either wheel to compare its exact degree, retrograde
             motion, and sign dignity across cycles.
           </p>
@@ -154,7 +154,7 @@ function DualSolarReturnWheels({
           type="button"
           onClick={() => setShowLedger(prev => !prev)}
           aria-expanded={showLedger}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#424936] bg-[#050506] px-3 py-1.5 font-mono text-[11px] text-[#c2cab0] hover:border-amber-400/50 hover:text-[#e0e4d2]"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-[11px] text-secondary-foreground hover:border-amber-400/50 hover:text-foreground"
         >
           <span>{showLedger ? 'Hide 10-Planet Table' : 'View 10-Planet Table'}</span>
           <ChevronDown
@@ -164,12 +164,12 @@ function DualSolarReturnWheels({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-amber-500/25 bg-[#050506]/90 p-4 flex flex-col items-center">
+        <div className="rounded-xl border border-amber-500/25 bg-background/90 p-4 flex flex-col items-center">
           <div className="w-full flex items-center justify-between text-xs mb-2">
             <span className="font-mono uppercase tracking-wider text-amber-300">
               {yearsAgo === 1 ? '1-Year Return Wheel' : `${yearsAgo}-Year Return (${returnYear})`}
             </span>
-            <span className="font-mono text-[11px] text-[#8c947c]">
+            <span className="font-mono text-[11px] text-muted-foreground">
               {formatUtc(telemetry.returnSky.iso)} UTC
             </span>
           </div>
@@ -182,12 +182,12 @@ function DualSolarReturnWheels({
           />
         </div>
 
-        <div className="rounded-xl border border-[#b8fc4b]/25 bg-[#050506]/90 p-4 flex flex-col items-center">
+        <div className="rounded-xl border border-cosmicViolet/25 bg-background/90 p-4 flex flex-col items-center">
           <div className="w-full flex items-center justify-between text-xs mb-2">
-            <span className="font-mono uppercase tracking-wider text-[#b8fc4b]">
+            <span className="font-mono uppercase tracking-wider text-cosmicViolet">
               {anchorDate ? `Anchor Sky (${refYear})` : `Current Sky (${refYear})`}
             </span>
-            <span className="font-mono text-[11px] text-[#8c947c]">
+            <span className="font-mono text-[11px] text-muted-foreground">
               {formatUtc(telemetry.referenceSky.iso)} UTC
             </span>
           </div>
@@ -205,14 +205,14 @@ function DualSolarReturnWheels({
         <div className="rounded-xl border border-amber-400/35 bg-amber-500/[0.06] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="text-base text-amber-300">{PLANET_GLYPH[activePlanetKey]}</span>
-            <span className="font-semibold text-[#e0e4d2]">{`${activePlanetKey} Cycle Shift`}</span>
+            <span className="font-semibold text-foreground">{`${activePlanetKey} Cycle Shift`}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
             <span className="text-amber-200">
               {`${returnYear}: ${selectedReturnPos.sign} ${selectedReturnPos.degree.toFixed(1)}°${selectedReturnPos.retrograde ? ' ℞' : ''} (${selectedReturnPos.dignity})`}
             </span>
             <ArrowRight className="h-3.5 w-3.5 text-amber-400" />
-            <span className="text-[#b8fc4b]">
+            <span className="text-cosmicViolet">
               {`${refYear}: ${selectedRefPos.sign} ${selectedRefPos.degree.toFixed(1)}°${selectedRefPos.retrograde ? ' ℞' : ''} (${selectedRefPos.dignity})`}
             </span>
             {onAskPlanet && (
@@ -230,17 +230,17 @@ function DualSolarReturnWheels({
       )}
 
       {showLedger && (
-        <div className="overflow-x-auto rounded-xl border border-[#424936]/60 bg-[#050506]">
+        <div className="overflow-x-auto rounded-xl border border-border/60 bg-background">
           <table className="w-full text-left font-mono text-xs">
             <thead>
-              <tr className="border-b border-[#424936]/50 text-[10px] uppercase tracking-wider text-[#8c947c]">
+              <tr className="border-b border-border/50 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <th className="px-3 py-2">Body</th>
                 <th className="px-3 py-2 text-amber-300">{returnYear} Solar Return</th>
-                <th className="px-3 py-2 text-[#b8fc4b]">{refYear} Reference</th>
+                <th className="px-3 py-2 text-cosmicViolet">{refYear} Reference</th>
                 <th className="px-3 py-2">Sign Shift</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#424936]/30">
+            <tbody className="divide-y divide-border/30">
               {COUNCIL_PLANETS.map(planet => {
                 const ret = telemetry.returnSky.positions[planet]
                 const ref = telemetry.referenceSky.positions[planet]
@@ -251,13 +251,13 @@ function DualSolarReturnWheels({
                     onClick={() => setSelectedPlanet(prev => (prev === planet ? null : planet))}
                     className="cursor-pointer hover:bg-white/[0.03]"
                   >
-                    <td className="px-3 py-2 font-semibold text-[#e0e4d2]">
+                    <td className="px-3 py-2 font-semibold text-foreground">
                       {`${PLANET_GLYPH[planet]} ${planet} Body`}
                     </td>
                     <td className="px-3 py-2 text-amber-200/90 tabular-nums">
                       {`${ret.sign} ${ret.degree.toFixed(1)}°${ret.retrograde ? ' ℞' : ''} · ${ret.dignity}`}
                     </td>
-                    <td className="px-3 py-2 text-[#e0e4d2] tabular-nums">
+                    <td className="px-3 py-2 text-foreground tabular-nums">
                       {`${ref.sign} ${ref.degree.toFixed(1)}°${ref.retrograde ? ' ℞' : ''} · ${ref.dignity}`}
                     </td>
                     <td className="px-3 py-2">
@@ -266,7 +266,7 @@ function DualSolarReturnWheels({
                           {`${ret.sign} → ${ref.sign}`}
                         </span>
                       ) : (
-                        <span className="text-[10px] text-[#8c947c]">Same Sign</span>
+                        <span className="text-[10px] text-muted-foreground">Same Sign</span>
                       )}
                     </td>
                   </tr>
@@ -301,9 +301,9 @@ function HeroEchoCard({
           <span>Solar Return Conclave</span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#424936]/80 bg-[#090b0e] px-3 py-1 text-xs text-[#c2cab0]">
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card px-3 py-1 text-xs text-secondary-foreground">
           <Compass className="h-3.5 w-3.5 text-amber-400" />
-          <span className="font-mono text-[#e0e4d2]">
+          <span className="font-mono text-foreground">
             {solarAlignment.degree}° {solarAlignment.minute}&apos; {solarAlignment.sign}
           </span>
           <span className="text-amber-400/80">· Exact Match ({deltaLabel})</span>
@@ -311,30 +311,30 @@ function HeroEchoCard({
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-[#424936]/50 bg-[#0c0f12]/80 p-3">
+        <div className="rounded-xl border border-border/50 bg-[#0c0f12]/80 p-3">
           <p className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-amber-400/90">
             <Clock className="h-3.5 w-3.5" />{' '}
             {yearsAgo === 1
               ? '1 Year Ago (Historical Return)'
               : `${yearsAgo} Years Ago (${returnYear} Solar Return)`}
           </p>
-          <p className="mt-1 font-headline-sm text-sm text-[#e0e4d2]">
+          <p className="mt-1 font-headline-sm text-sm text-foreground">
             {formatUtc(returnSky.iso)} UTC
           </p>
-          <p className="mt-0.5 text-xs text-[#8c947c]">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Epoch coordinate alignment · {returnSky.quality}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#424936]/50 bg-[#0c0f12]/80 p-3">
-          <p className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#b8fc4b]">
+        <div className="rounded-xl border border-border/50 bg-[#0c0f12]/80 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-cosmicViolet">
             <Globe className="h-3.5 w-3.5" />{' '}
             {anchorDate ? `Anchor Sky (${anchorDate})` : 'Today (Reference Sky)'}
           </p>
-          <p className="mt-1 font-headline-sm text-sm text-[#e0e4d2]">
+          <p className="mt-1 font-headline-sm text-sm text-foreground">
             {formatUtc(referenceSky.iso)} UTC
           </p>
-          <p className="mt-0.5 text-xs text-[#8c947c]">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Current celestial baseline · {referenceSky.quality}
           </p>
         </div>
@@ -358,7 +358,7 @@ function ShiftedRulersBadges({ rulers }: { rulers: ShiftedRuler[] }) {
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${
                 ruler.shifted
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                  : 'border-[#424936]/60 bg-[#050506]/60 text-[#8c947c]'
+                  : 'border-border/60 bg-background/60 text-muted-foreground'
               }`}
             >
               <span className="font-semibold text-amber-400">
@@ -368,10 +368,12 @@ function ShiftedRulersBadges({ rulers }: { rulers: ShiftedRuler[] }) {
                 <span className="inline-flex items-center gap-1 font-mono text-[11px]">
                   <span>{ruler.fromSign}</span>
                   <ArrowRight className="h-3 w-3 text-amber-400" />
-                  <span className="text-[#b8fc4b]">{ruler.toSign}</span>
+                  <span className="text-cosmicViolet">{ruler.toSign}</span>
                 </span>
               ) : (
-                <span className="text-[11px] text-[#8c947c]">{ruler.fromSign} (Stationary)</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {ruler.fromSign} (Stationary)
+                </span>
               )}
             </div>
           )
@@ -400,7 +402,7 @@ function ElementalSpectrumGauges({ telemetry }: { telemetry: YearOverYearTelemet
     {
       key: 'earth',
       label: 'Earth',
-      color: '#b8fc4b',
+      color: 'var(--violet)',
       ret: telemetry.returnSky.elements.percentages.earth,
       ref: telemetry.referenceSky.elements.percentages.earth,
     },
@@ -415,18 +417,15 @@ function ElementalSpectrumGauges({ telemetry }: { telemetry: YearOverYearTelemet
 
   return (
     <div className="space-y-3">
-      <h4 className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#b8fc4b]">
+      <h4 className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-cosmicViolet">
         <Flame className="h-3.5 w-3.5" /> Elemental Quad-Spectrum Contrast
       </h4>
       <div className="grid gap-2.5 sm:grid-cols-2">
         {elements.map(el => (
-          <div
-            key={el.key}
-            className="rounded-xl border border-[#424936]/50 bg-[#090b0e] p-3 text-xs"
-          >
+          <div key={el.key} className="rounded-xl border border-border/50 bg-card p-3 text-xs">
             <div className="flex items-center justify-between font-medium">
               <span style={{ color: el.color }}>{el.label}</span>
-              <span className="font-mono text-[11px] text-[#8c947c]">
+              <span className="font-mono text-[11px] text-muted-foreground">
                 {Math.round(el.ret * 100)}% return → {Math.round(el.ref * 100)}% today
               </span>
             </div>
@@ -461,36 +460,36 @@ function ThermodynamicShiftCard({ telemetry }: { telemetry: YearOverYearTelemetr
   const reactSign = thermodynamicDeltas.reactivity >= 0 ? '+' : ''
 
   return (
-    <div className="rounded-xl border border-[#424936]/60 bg-[#090b0e] p-4 text-xs">
+    <div className="rounded-xl border border-border/60 bg-card p-4 text-xs">
       <h4 className="flex items-center gap-2 font-mono uppercase tracking-wider text-amber-300">
         <Layers className="h-3.5 w-3.5" /> Thermodynamic & ESMS Balance Deltas
       </h4>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="rounded-lg bg-[#050506] p-2.5">
-          <p className="text-[10px] text-[#8c947c]">Heat Delta</p>
-          <p className="mt-0.5 font-mono text-sm text-[#e0e4d2]">
+        <div className="rounded-lg bg-background p-2.5">
+          <p className="text-[10px] text-muted-foreground">Heat Delta</p>
+          <p className="mt-0.5 font-mono text-sm text-foreground">
             {heatSign}
             {thermodynamicDeltas.heat.toFixed(2)}
           </p>
         </div>
-        <div className="rounded-lg bg-[#050506] p-2.5">
-          <p className="text-[10px] text-[#8c947c]">Reactivity</p>
-          <p className="mt-0.5 font-mono text-sm text-[#e0e4d2]">
+        <div className="rounded-lg bg-background p-2.5">
+          <p className="text-[10px] text-muted-foreground">Reactivity</p>
+          <p className="mt-0.5 font-mono text-sm text-foreground">
             {reactSign}
             {thermodynamicDeltas.reactivity.toFixed(2)}
           </p>
         </div>
-        <div className="rounded-lg bg-[#050506] p-2.5">
-          <p className="text-[10px] text-[#8c947c]">Spirit / Essence</p>
-          <p className="mt-0.5 font-mono text-sm text-[#e0e4d2]">
+        <div className="rounded-lg bg-background p-2.5">
+          <p className="text-[10px] text-muted-foreground">Spirit / Essence</p>
+          <p className="mt-0.5 font-mono text-sm text-foreground">
             {esmsDeltas.spirit >= 0 ? '+' : ''}
             {esmsDeltas.spirit.toFixed(1)} / {esmsDeltas.essence >= 0 ? '+' : ''}
             {esmsDeltas.essence.toFixed(1)}
           </p>
         </div>
-        <div className="rounded-lg bg-[#050506] p-2.5">
-          <p className="text-[10px] text-[#8c947c]">Matter / Substance</p>
-          <p className="mt-0.5 font-mono text-sm text-[#e0e4d2]">
+        <div className="rounded-lg bg-background p-2.5">
+          <p className="text-[10px] text-muted-foreground">Matter / Substance</p>
+          <p className="mt-0.5 font-mono text-sm text-foreground">
             {esmsDeltas.matter >= 0 ? '+' : ''}
             {esmsDeltas.matter.toFixed(1)} / {esmsDeltas.substance >= 0 ? '+' : ''}
             {esmsDeltas.substance.toFixed(1)}
@@ -505,14 +504,14 @@ function DualSkyComparisonStrip({ telemetry }: { telemetry: YearOverYearTelemetr
   const [open, setOpen] = useState(true)
 
   return (
-    <div className="rounded-2xl border border-[#424936]/80 bg-[#050506]/60 p-4 sm:p-5">
+    <div className="rounded-2xl border border-border/80 bg-background/60 p-4 sm:p-5">
       <button
         type="button"
         onClick={() => setOpen(prev => !prev)}
         aria-expanded={open}
         aria-controls="dual-sky-comparison-details"
         aria-label="Toggle Year-over-Year Dual Sky Telemetry details"
-        className="flex w-full items-center justify-between text-left text-sm text-[#c2cab0] hover:text-[#e0e4d2]"
+        className="flex w-full items-center justify-between text-left text-sm text-secondary-foreground hover:text-foreground"
       >
         <span className="flex items-center gap-2 font-headline-sm text-base text-[#7bd1fa]">
           <Sparkles className="h-4 w-4 text-amber-400" />
@@ -527,7 +526,7 @@ function DualSkyComparisonStrip({ telemetry }: { telemetry: YearOverYearTelemetr
       {open && (
         <div
           id="dual-sky-comparison-details"
-          className="mt-4 space-y-4 border-t border-[#424936]/60 pt-4"
+          className="mt-4 space-y-4 border-t border-border/60 pt-4"
         >
           <ShiftedRulersBadges rulers={telemetry.shiftedRulers} />
           <ElementalSpectrumGauges telemetry={telemetry} />
@@ -607,13 +606,13 @@ function TurnCard({
     <li
       className={`grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-xl transition-colors sm:gap-x-4 ${
         isHost
-          ? 'border border-[#b8fc4b]/20 bg-[#b8fc4b]/[0.03] p-4 sm:p-5'
-          : 'border border-[#424936]/40 bg-[#090b0e]/80 p-4'
+          ? 'border border-cosmicViolet/20 bg-cosmicViolet/[0.03] p-4 sm:p-5'
+          : 'border border-border/40 bg-card/80 p-4'
       }`}
     >
       <span
         aria-hidden="true"
-        className="flex h-10 w-10 items-center justify-center rounded-xl border bg-[#050506] text-xl"
+        className="flex h-10 w-10 items-center justify-center rounded-xl border bg-background text-xl"
         style={{ color: style.color, borderColor: `${style.color}50` }}
       >
         {style.glyph}
@@ -626,7 +625,7 @@ function TurnCard({
           </span>
 
           {isHost && (
-            <span className="rounded bg-[#b8fc4b]/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#b8fc4b]">
+            <span className="rounded bg-cosmicViolet/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cosmicViolet">
               {hostRoleBadge}
             </span>
           )}
@@ -643,7 +642,7 @@ function TurnCard({
           )}
 
           {placementCtx && (
-            <span className="rounded border border-[#424936]/60 bg-[#050506] px-2 py-0.5 font-mono text-[10px] text-[#c2cab0]">
+            <span className="rounded border border-border/60 bg-background px-2 py-0.5 font-mono text-[10px] text-secondary-foreground">
               {placementCtx.returnDignity === placementCtx.referenceDignity
                 ? placementCtx.returnDignity
                 : `${placementCtx.returnDignity} → ${placementCtx.referenceDignity}`}
@@ -668,14 +667,14 @@ function TurnCard({
             </span>
           )}
 
-          <span className="text-[10px] text-[#8c947c]">
+          <span className="text-[10px] text-muted-foreground">
             {turn.provenance.source === 'grounded_briefing'
               ? 'Astronomical briefing'
               : 'Council voice'}
           </span>
         </div>
 
-        <p className="mt-2 max-w-[82ch] whitespace-pre-wrap font-body-md text-sm leading-7 text-[#e0e4d2]">
+        <p className="mt-2 max-w-[82ch] whitespace-pre-wrap font-body-md text-sm leading-7 text-foreground">
           {turn.text}
         </p>
 
@@ -686,7 +685,7 @@ function TurnCard({
             aria-expanded={expanded}
             aria-controls={`evidence-${turn.id}`}
             aria-label={`Toggle claim evidence for ${turn.speakerName}`}
-            className="inline-flex items-center gap-1 rounded border border-[#424936]/60 bg-[#050506] px-2 py-1 text-[11px] text-[#c2cab0] hover:border-[#7bd1fa]/60"
+            className="inline-flex items-center gap-1 rounded border border-border/60 bg-background px-2 py-1 text-[11px] text-secondary-foreground hover:border-[#7bd1fa]/60"
           >
             <span>Core claim</span>
             <ChevronDown
@@ -698,7 +697,7 @@ function TurnCard({
           {turn.coverageIds.map(topic => (
             <span
               key={topic}
-              className="rounded bg-[#424936]/30 px-2 py-0.5 text-[10px] text-[#8c947c]"
+              className="rounded bg-[#424936]/30 px-2 py-0.5 text-[10px] text-muted-foreground"
             >
               #{topic}
             </span>
@@ -708,10 +707,10 @@ function TurnCard({
         {expanded && (
           <div
             id={`evidence-${turn.id}`}
-            className="mt-2.5 rounded-lg border border-[#7bd1fa]/30 bg-[#7bd1fa]/[0.04] p-3 text-xs leading-relaxed text-[#c2cab0]"
+            className="mt-2.5 rounded-lg border border-[#7bd1fa]/30 bg-[#7bd1fa]/[0.04] p-3 text-xs leading-relaxed text-secondary-foreground"
           >
             <p className="font-medium text-[#7bd1fa]">Substantive Claim:</p>
-            <p className="mt-0.5 text-[#e0e4d2]">{turn.newClaim}</p>
+            <p className="mt-0.5 text-foreground">{turn.newClaim}</p>
           </div>
         )}
       </div>
@@ -806,15 +805,9 @@ function SolarReturnChatPanel({
     return () => requestRef.current?.abort()
   }, [edition.id])
 
-  const starterPrompts = useMemo(
-    () => buildStarterPrompts(edition, yearsAgo),
-    [edition, yearsAgo]
-  )
+  const starterPrompts = useMemo(() => buildStarterPrompts(edition, yearsAgo), [edition, yearsAgo])
 
-  const submitQuestion = async (
-    rawText: string,
-    overrideDelegate?: CouncilSpeakerKey | null
-  ) => {
+  const submitQuestion = async (rawText: string, overrideDelegate?: CouncilSpeakerKey | null) => {
     const text = rawText.trim()
     if (!text || sending) return
     const activeDelegate = overrideDelegate !== undefined ? overrideDelegate : selectedDelegate
@@ -899,28 +892,32 @@ function SolarReturnChatPanel({
   return (
     <div
       ref={chatSectionRef}
-      className="rounded-xl border border-[#424936]/70 bg-[#090b0e] p-4 sm:p-5 space-y-4"
+      className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 space-y-4"
     >
       <div>
         <h4 className="font-headline-sm text-sm text-[#7bd1fa]">
           Inquire into the Solar Return Conclave
         </h4>
-        <p className="mt-1 text-xs text-[#8c947c]">
+        <p className="mt-1 text-xs text-muted-foreground">
           Address the whole circle or pick a specific planetary delegate to hear how this{' '}
           {yearsAgo === 1 ? '1-year' : `${yearsAgo}-year`} placement shift answers your question.
         </p>
       </div>
 
       {/* Delegate targeting pills */}
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Target planetary delegate">
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Target planetary delegate"
+      >
         <button
           type="button"
           onClick={() => onSelectDelegate(null)}
           aria-pressed={selectedDelegate === null}
           className={`rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
             selectedDelegate === null
-              ? 'border-[#b8fc4b] bg-[#b8fc4b]/15 font-semibold text-[#b8fc4b]'
-              : 'border-[#424936]/70 bg-[#050506] text-[#c2cab0] hover:border-[#b8fc4b]/40'
+              ? 'border-cosmicViolet bg-cosmicViolet/15 font-semibold text-cosmicViolet'
+              : 'border-border/70 bg-background text-secondary-foreground hover:border-cosmicViolet/40'
           }`}
         >
           ✦ All Council
@@ -935,10 +932,11 @@ function SolarReturnChatPanel({
               type="button"
               onClick={() => onSelectDelegate(active ? null : key)}
               aria-pressed={active}
+              aria-label={`Ask ${planet}`}
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                 active
                   ? 'border-amber-400 bg-amber-400/20 font-semibold text-amber-200'
-                  : 'border-[#424936]/70 bg-[#050506] text-[#c2cab0] hover:border-amber-400/40'
+                  : 'border-border/70 bg-background text-secondary-foreground hover:border-amber-400/40'
               }`}
             >
               <span style={{ color: style.color }}>{style.glyph}</span>
@@ -950,7 +948,7 @@ function SolarReturnChatPanel({
 
       {/* Contextual starter prompts */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[#8c947c] mr-1">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground mr-1">
           Try:
         </span>
         {starterPrompts.map(starter => (
@@ -963,7 +961,7 @@ function SolarReturnChatPanel({
               setQuestion(starter.question)
               void submitQuestion(starter.question, starter.delegate ?? selectedDelegate)
             }}
-            className="rounded-lg border border-[#7bd1fa]/25 bg-[#7bd1fa]/[0.05] px-2.5 py-1 text-[11px] text-[#c2cab0] hover:border-[#7bd1fa]/60 hover:text-[#e0e4d2] disabled:opacity-50"
+            className="rounded-lg border border-[#7bd1fa]/25 bg-[#7bd1fa]/[0.05] px-2.5 py-1 text-[11px] text-secondary-foreground hover:border-[#7bd1fa]/60 hover:text-foreground disabled:opacity-50"
           >
             {starter.label}
           </button>
@@ -972,10 +970,10 @@ function SolarReturnChatPanel({
 
       {/* Live multi-turn exchanges */}
       {exchanges.length > 0 && (
-        <div className="space-y-4 border-t border-[#424936]/50 pt-4" aria-live="polite">
+        <div className="space-y-4 border-t border-border/50 pt-4" aria-live="polite">
           {exchanges.map((exchange, idx) => (
             <div key={`${idx}-${exchange.question.slice(0, 16)}`} className="space-y-3">
-              <div className="rounded-lg border border-amber-400/30 bg-amber-400/[0.05] p-3 text-xs text-[#e0e4d2]">
+              <div className="rounded-lg border border-amber-400/30 bg-amber-400/[0.05] p-3 text-xs text-foreground">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300 block mb-1">
                   {exchange.targetDelegate
                     ? `Your question to ${exchange.targetDelegate.charAt(0).toUpperCase() + exchange.targetDelegate.slice(1)}`
@@ -994,7 +992,7 @@ function SolarReturnChatPanel({
       )}
 
       {sending && (
-        <div className="flex items-center gap-2 rounded-lg border border-[#424936]/50 bg-[#050506] px-3 py-2.5 text-xs text-amber-200">
+        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-background px-3 py-2.5 text-xs text-amber-200">
           <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
           <span>
             Convening{' '}
@@ -1007,7 +1005,10 @@ function SolarReturnChatPanel({
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+        >
           {error}
         </div>
       )}
@@ -1020,7 +1021,7 @@ function SolarReturnChatPanel({
           placeholder="Ask about your year-over-year elemental shift..."
           aria-label="Private question for the Solar Return Council"
           disabled={sending}
-          className="min-w-0 flex-1 rounded-lg border border-[#424936] bg-[#050506] px-3 py-2 text-xs text-[#e0e4d2] placeholder-[#8c947c] focus:border-amber-400 focus:outline-none disabled:opacity-60"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder-muted-foreground focus:border-amber-400 focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
@@ -1100,7 +1101,7 @@ export function SolarReturnCouncil({
   const handleAskPlanet = (planet: CouncilPlanet) => {
     const key = planet.toLowerCase() as CouncilSpeakerKey
     setSelectedDelegate(key)
-    chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    chatSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }
 
   const handleChannelVoice = async () => {
@@ -1143,7 +1144,7 @@ export function SolarReturnCouncil({
     <section
       id="solar-return-council"
       aria-label="Solar Return Historical Planetary Council"
-      className="rounded-3xl border border-[#424936] bg-[#050506] p-4 text-[#e0e4d2] sm:p-6 lg:p-8"
+      className="rounded-3xl border border-border bg-background p-4 text-foreground sm:p-6 lg:p-8"
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <ModeSwitcher mode={activeMode} onModeChange={handleModeChange} />
@@ -1165,7 +1166,7 @@ export function SolarReturnCouncil({
             onClick={() => void refresh()}
             disabled={loading}
             aria-label="Refresh Solar Return Council Edition"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#424936] px-3 py-1.5 text-xs text-[#c2cab0] hover:text-[#e0e4d2] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-secondary-foreground hover:text-foreground disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -1174,7 +1175,7 @@ export function SolarReturnCouncil({
       </div>
 
       {/* Multi-Year Solar Return Time Machine Controls */}
-      <div className="mt-4 rounded-2xl border border-amber-500/25 bg-[#090b0e] p-3.5 sm:p-4 space-y-3">
+      <div className="mt-4 rounded-2xl border border-amber-500/25 bg-card p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -1182,7 +1183,7 @@ export function SolarReturnCouncil({
               onClick={() => setYearsAgo(prev => Math.min(MAX_YEARS_BACK, prev + 1))}
               disabled={yearsAgo >= MAX_YEARS_BACK || loading}
               aria-label="Step back one solar return year"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#424936] bg-[#050506] px-2.5 py-1.5 font-mono text-xs text-[#e0e4d2] hover:border-amber-400/60 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground hover:border-amber-400/60 disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5 text-amber-400" />
               <span>Older Year</span>
@@ -1197,7 +1198,7 @@ export function SolarReturnCouncil({
                 className="bg-transparent font-semibold text-amber-300 focus:outline-none"
               >
                 {Array.from({ length: MAX_YEARS_BACK }, (_, i) => i + 1).map(yr => (
-                  <option key={yr} value={yr} className="bg-[#090b0e] text-[#e0e4d2]">
+                  <option key={yr} value={yr} className="bg-card text-foreground">
                     {`-${yr} ${yr === 1 ? 'Year' : 'Years'} (${refYear - yr})`}
                   </option>
                 ))}
@@ -1209,7 +1210,7 @@ export function SolarReturnCouncil({
               onClick={() => setYearsAgo(prev => Math.max(1, prev - 1))}
               disabled={yearsAgo <= 1 || loading}
               aria-label="Step forward one solar return year"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#424936] bg-[#050506] px-2.5 py-1.5 font-mono text-xs text-[#e0e4d2] hover:border-amber-400/60 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground hover:border-amber-400/60 disabled:opacity-40"
             >
               <span>Newer Year</span>
               <ChevronRight className="h-3.5 w-3.5 text-amber-400" />
@@ -1217,8 +1218,8 @@ export function SolarReturnCouncil({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-lg border border-[#424936] bg-[#050506] px-2.5 py-1.5 text-xs text-[#c2cab0]">
-              <Calendar className="h-3.5 w-3.5 text-[#b8fc4b]" />
+            <label className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-secondary-foreground">
+              <Calendar className="h-3.5 w-3.5 text-cosmicViolet" />
               <span className="font-mono text-[11px]">Anchor Date:</span>
               <input
                 type="date"
@@ -1226,7 +1227,7 @@ export function SolarReturnCouncil({
                 value={anchorDate}
                 max={new Date().toISOString().slice(0, 10)}
                 onChange={e => setAnchorDate(e.target.value)}
-                className="bg-transparent font-mono text-xs text-[#e0e4d2] focus:outline-none"
+                className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
               />
             </label>
             {(anchorDate || yearsAgo !== 1) && (
@@ -1236,7 +1237,7 @@ export function SolarReturnCouncil({
                   setAnchorDate('')
                   setYearsAgo(1)
                 }}
-                className="rounded-lg border border-[#424936] px-2.5 py-1.5 font-mono text-[11px] text-[#b8fc4b] hover:border-[#b8fc4b]/50"
+                className="rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-cosmicViolet hover:border-cosmicViolet/50"
               >
                 Reset
               </button>
@@ -1245,7 +1246,7 @@ export function SolarReturnCouncil({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-[#8c947c]">
+          <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
             Cycle Jumps:
           </span>
           {CYCLE_PRESETS.map(preset => {
@@ -1258,7 +1259,7 @@ export function SolarReturnCouncil({
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   active
                     ? 'border-amber-400 bg-amber-400/20 font-semibold text-amber-200'
-                    : 'border-[#424936]/70 bg-[#050506] text-[#c2cab0] hover:border-amber-400/40 hover:text-[#e0e4d2]'
+                    : 'border-border/70 bg-background text-secondary-foreground hover:border-amber-400/40 hover:text-foreground'
                 }`}
               >
                 <span>{preset.label}</span>
@@ -1288,10 +1289,10 @@ export function SolarReturnCouncil({
             />
 
             <div>
-              <h2 className="font-headline-sm text-2xl text-[#e0e4d2] sm:text-3xl">
+              <h2 className="font-headline-sm text-2xl text-foreground sm:text-3xl">
                 {edition.title}
               </h2>
-              <p className="mt-2 max-w-4xl text-sm leading-relaxed text-[#c2cab0]">
+              <p className="mt-2 max-w-4xl text-sm leading-relaxed text-secondary-foreground">
                 {edition.summary}
               </p>
             </div>
@@ -1319,7 +1320,7 @@ export function SolarReturnCouncil({
             />
           </>
         ) : loading ? (
-          <div className="flex items-center gap-3 py-12 text-sm text-[#8c947c]">
+          <div className="flex items-center gap-3 py-12 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin text-amber-400" />
             <span>
               Resolving {yearsAgo}-Year Solar Return ephemeris ({refYear - yearsAgo}) and convening
