@@ -14,7 +14,7 @@
  *    - MetadataPointer (Type 18) -> ProgramConfig PDA + Mint Address
  *    - TokenMetadata (Type 19) -> Immutably matches verified Arweave URIs
  *    - PermissionedBurn (Type 28) -> ProgramConfig PDA
- * 7. Writes verified deployment receipt to deployments/solana-mainnet.json.
+ * 7. Records live initialization in the cluster registry. Rehearsal receipts are opt-in.
  */
 
 import crypto from 'node:crypto'
@@ -31,7 +31,10 @@ import {
 import ASOL_PROGRAM_IDL from '@/lib/solana/idl/asol_program.json'
 import type { AsolProgram } from '@/lib/solana/idl/asol_program'
 import { getSolanaServiceSigner, type KmsSolanaSigner } from '@/lib/solana/kms-signer'
-import { SOLANA_MAINNET_GENESIS_HASH } from '@/lib/solana/network-config'
+import {
+  SOLANA_DEVNET_GENESIS_HASH,
+  SOLANA_MAINNET_GENESIS_HASH,
+} from '@/lib/solana/network-config'
 import { ESMS_METADATA_URIS, ESMS_NAMES, ESMS_SYMBOLS } from '@/lib/solana/vectors'
 import { getProgramDataAddress } from '@/scripts/governance/squads-multisig-runbook'
 
@@ -103,10 +106,13 @@ export function parseArgs(argv: string[]): InitMainnetCliOptions {
       options.allowLocalSigner = true
     } else if (arg === '--skip-uri-liveness-check') {
       options.skipUriLivenessCheck = true
-    } else if (arg === '--rpc-url' && argv[i + 1]) {
-      options.rpcUrl = argv[++i]
-    } else if (arg === '--deployments-file' && argv[i + 1]) {
-      options.deploymentsFile = argv[++i]
+    } else if (arg === '--rpc-url' || arg === '--deployments-file') {
+      const value = argv[++i]
+      if (!value || value.startsWith('-')) {
+        throw new Error(`Missing value for ${arg}`)
+      }
+      if (arg === '--rpc-url') options.rpcUrl = value
+      else options.deploymentsFile = value
     } else if (arg === '--help' || arg === '-h') {
       console.log(`
 Usage: bun run scripts/deploy/init-mainnet.ts [options]
@@ -117,10 +123,12 @@ Options:
   --allow-local-signer         Allow using a local filesystem/env keypair (prohibited on Mainnet by default).
   --skip-uri-liveness-check    Skip remote Arweave metadata URI accessibility verification.
   --rpc-url <url>              Solana RPC endpoint URL (overrides SOLANA_RPC_URL).
-  --deployments-file <f>       Target JSON deployment receipt file (default: deployments/solana-mainnet.json).
+  --deployments-file <f>       Override the live receipt path. Dry runs only write when given a new output file.
   --help, -h                   Show this help message.
 `)
       process.exit(0)
+    } else {
+      throw new Error(`Unknown initializer option: ${arg}`)
     }
   }
 
@@ -279,6 +287,68 @@ export function validateMintAccountData(
   }
 }
 
+function receiptPath(cluster: string, options: InitMainnetCliOptions) {
+  if (options.dryRun && !options.deploymentsFile) return
+  const registryDir = path.resolve('deployments')
+  const network = cluster === 'mainnet-beta' ? 'mainnet' : cluster
+  const registry = path.join(registryDir, `solana-${network}.json`)
+  const target = path.resolve(options.deploymentsFile ?? registry)
+  const liveRegistries = ['solana-mainnet.json', 'solana-devnet.json'].map(name =>
+    path.join(registryDir, name)
+  )
+  if (liveRegistries.includes(target) && (options.dryRun || target !== registry)) {
+    throw new Error('Only a live initialization on the matching cluster may update its registry')
+  }
+  return target
+}
+
+async function readDeploymentRecord(target: string, genesisHash: string) {
+  let previous: Record<string, unknown> = {}
+  try {
+    previous = JSON.parse(await fs.readFile(target, 'utf8'))
+    if (!previous || typeof previous !== 'object' || Array.isArray(previous)) {
+      throw new Error(`Expected a deployment receipt object at ${target}`)
+    }
+    if (previous.genesisHash && previous.genesisHash !== genesisHash) {
+      throw new Error(`Deployment receipt at ${target} belongs to a different cluster`)
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  return previous
+}
+
+async function writeInitializationReceipt(target: string, receipt: InitMainnetReceipt) {
+  const previous = receipt.dryRun ? {} : await readDeploymentRecord(target, receipt.genesisHash)
+  const status = receipt.dryRun ? 'dry_run_completed' : 'initialized'
+  const storedMints = previous.mints
+  const mints =
+    storedMints && typeof storedMints === 'object' && !Array.isArray(storedMints)
+      ? Object.fromEntries(
+          receipt.mints.map(mint => {
+            const key = mint.element.toLowerCase()
+            const entry = (storedMints as Record<string, object>)[key]
+            return [key, { ...entry, ...mint }]
+          })
+        )
+      : receipt.mints
+  const contents = JSON.stringify({ ...previous, ...receipt, mints, status }, null, 2)
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  const temporary = `${target}.${crypto.randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, contents, { flag: 'wx' })
+    if (receipt.dryRun) {
+      // Publish a complete rehearsal receipt only if the requested name is still free.
+      await fs.link(temporary, target)
+    } else {
+      await fs.rename(temporary, target)
+    }
+  } finally {
+    await fs.rm(temporary, { force: true })
+  }
+  console.log(`[InitMainnet] Deployment receipt written to: ${target}`)
+}
+
 /**
  * Execute the complete post-deployment initialization flow for Solana Mainnet.
  */
@@ -295,7 +365,7 @@ export async function initMainnet(
   const connection = new Connection(rpcUrl, 'confirmed')
 
   // 1. Genesis Hash Check
-  console.log(`[InitMainnet] Querying cluster genesis hash at: ${rpcUrl}`)
+  console.log('[InitMainnet] Querying cluster genesis hash...')
   const genesisHash = await connection.getGenesisHash()
   const isMainnet = genesisHash === SOLANA_MAINNET_GENESIS_HASH
 
@@ -305,6 +375,14 @@ export async function initMainnet(
       `Solana cluster genesis mismatch! Expected ${SOLANA_MAINNET_GENESIS_HASH} (Mainnet-Beta), but cluster returned ${genesisHash}. Pass --allow-devnet to bypass for testing.`
     )
   }
+
+  const cluster = isMainnet
+    ? 'mainnet-beta'
+    : genesisHash === SOLANA_DEVNET_GENESIS_HASH
+      ? 'devnet'
+      : 'custom'
+  const target = receiptPath(cluster, options)
+  if (target && !options.dryRun) await readDeploymentRecord(target, genesisHash)
 
   // 2. Signer Resolution
   const signer =
@@ -326,7 +404,7 @@ export async function initMainnet(
   }
 
   // 3. Metadata URIs Liveness Check (Hard Pre-Flight)
-  if (!options.skipUriLivenessCheck && !options.allowDevnet) {
+  if (!options.skipUriLivenessCheck && isMainnet) {
     console.log(`[InitMainnet] Performing metadata URI liveness pre-flight check...`)
     for (let i = 0; i < ESMS_METADATA_URIS.length; i++) {
       const uri = ESMS_METADATA_URIS[i]
@@ -367,7 +445,7 @@ export async function initMainnet(
       )
     } else {
       throw new Error(
-        `Program ${programId.toBase58()} is not deployed on-chain at ${rpcUrl}. Deploy the program before running post-deploy initialization.`
+        `Program ${programId.toBase58()} is not deployed on the selected cluster. Deploy the program before running post-deploy initialization.`
       )
     }
   }
@@ -490,7 +568,7 @@ export async function initMainnet(
         )
       }
       const verified = validateMintAccountData(info.data, mintAddresses[i], i, programConfigPda, {
-        allowDevnetUri: options.allowDevnet,
+        allowDevnetUri: !isMainnet,
       })
       if (!verified.isValid) {
         throw new Error(
@@ -503,42 +581,10 @@ export async function initMainnet(
           ` | URI: ${verified.metadataUri}`
       )
     }
-  } else {
-    // Provide simulated verification in dry run
-    for (let i = 0; i < 4; i++) {
-      verifiedMints.push({
-        mintIndex: i,
-        element: ESMS_NAMES[i],
-        symbol: ESMS_SYMBOLS[i],
-        address: mintAddresses[i].toBase58(),
-        metadataUri: ESMS_METADATA_URIS[i],
-        hasNonTransferable: true,
-        hasPermanentDelegate: true,
-        hasMetadataPointer: true,
-        hasTokenMetadata: true,
-        hasPermissionedBurn: true,
-        decimals: 4,
-        isValid: true,
-      })
-    }
-  }
-
-  // 7. Write Deployment Receipt
-  const defaultReceiptFilename = isMainnet ? 'solana-mainnet.json' : 'solana-devnet.json'
-  const deploymentsPath = path.resolve(
-    options.deploymentsFile ?? path.join(process.cwd(), 'deployments', defaultReceiptFilename)
-  )
-
-  let existingDeployments: Record<string, unknown> = {}
-  try {
-    const raw = await fs.readFile(deploymentsPath, 'utf8')
-    existingDeployments = JSON.parse(raw)
-  } catch {
-    // Fresh file
   }
 
   const receipt: InitMainnetReceipt = {
-    cluster: isMainnet ? 'mainnet-beta' : 'devnet',
+    cluster,
     genesisHash,
     programId: programId.toBase58(),
     programConfigPda: programConfigPda.toBase58(),
@@ -552,16 +598,7 @@ export async function initMainnet(
     timestamp: new Date().toISOString(),
   }
 
-  const updatedDeployments = {
-    ...existingDeployments,
-    ...receipt,
-    status: options.dryRun ? 'dry_run_completed' : 'initialized',
-  }
-
-  await fs.mkdir(path.dirname(deploymentsPath), { recursive: true })
-  await fs.writeFile(deploymentsPath, JSON.stringify(updatedDeployments, null, 2), 'utf8')
-  console.log(`[InitMainnet] Deployment receipt updated at: ${deploymentsPath}`)
-
+  if (target) await writeInitializationReceipt(target, receipt)
   return receipt
 }
 

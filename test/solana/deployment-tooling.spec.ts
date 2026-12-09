@@ -1,18 +1,25 @@
 // @vitest-environment node
 
+import { spawnSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { PublicKey } from '@solana/web3.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Connection, PublicKey } from '@solana/web3.js'
 import {
   ASOL_SOLANA_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   getEsmsMintAddresses,
   getProgramConfigAddress,
 } from '@/lib/solana/esms'
-import { SOLANA_MAINNET_GENESIS_HASH } from '@/lib/solana/network-config'
+import { KmsSolanaSigner } from '@/lib/solana/kms-signer'
+import {
+  SOLANA_DEVNET_GENESIS_HASH,
+  SOLANA_MAINNET_GENESIS_HASH,
+} from '@/lib/solana/network-config'
 import { ESMS_METADATA_URIS, ESMS_NAMES, ESMS_SYMBOLS } from '@/lib/solana/vectors'
 import {
+  initMainnet,
   parseArgs,
   validateMintAccountData,
   TOKEN_2022_TLV_START,
@@ -166,6 +173,118 @@ describe('Solana Mainnet Deployment & Initialization Tooling (Workstream 5)', ()
     })
   })
 
+  it.each([['--dryrun'], ['--rpc-url'], ['--deployments-file', '--dry-run']])(
+    'rejects invalid CLI input starting with %s',
+    (...args) => expect(() => parseArgs(args)).toThrow()
+  )
+
+  describe('initialization receipts', () => {
+    let workspace: string
+    const options = {
+      ...parseArgs([]),
+      rpcUrl: 'http://localhost:8899',
+      skipUriLivenessCheck: true,
+    }
+    const signer = new KmsSolanaSigner({ provider: 'aws', keyId: 'test-key', publicKey: authority })
+    beforeEach(async () => {
+      workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'asol-init-'))
+      vi.spyOn(process, 'cwd').mockReturnValue(workspace)
+      vi.spyOn(Connection.prototype, 'getGenesisHash').mockResolvedValue(
+        SOLANA_MAINNET_GENESIS_HASH
+      )
+      vi.spyOn(Connection.prototype, 'getAccountInfo').mockResolvedValue(null)
+      vi.spyOn(Connection.prototype, 'getMultipleAccountsInfo').mockResolvedValue([
+        null,
+        null,
+        null,
+        null,
+      ])
+    })
+    afterEach(async () => {
+      vi.restoreAllMocks()
+      await fs.rm(workspace, { recursive: true, force: true })
+    })
+
+    it('keeps dry runs off disk by default and omits unverified mint claims', async () => {
+      const receipt = await initMainnet({ ...options, dryRun: true }, signer)
+      expect(receipt.mints).toEqual([])
+      expect(await fs.readdir(workspace)).toEqual([])
+    })
+
+    it('keeps mainnet URI checks enabled when devnet is allowed and keeps the RPC URL out of progress logs', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('metadata unavailable'))
+      const rpcUrl = 'http://localhost:8899/private-endpoint?key=test-placeholder'
+      await expect(
+        initMainnet(
+          {
+            ...options,
+            rpcUrl,
+            dryRun: true,
+            allowDevnet: true,
+            skipUriLivenessCheck: false,
+          },
+          signer
+        )
+      ).rejects.toThrow('Metadata URI liveness check failed')
+      expect(log.mock.calls.flat().join(' ')).not.toContain('private-endpoint')
+      expect(Connection.prototype.getAccountInfo).not.toHaveBeenCalled()
+    })
+
+    it('writes an explicit rehearsal receipt once and protects both live registries', async () => {
+      const run = (deploymentsFile: string) =>
+        initMainnet({ ...options, dryRun: true, deploymentsFile }, signer)
+      for (const cluster of ['mainnet', 'devnet']) {
+        await expect(run(`deployments/solana-${cluster}.json`)).rejects.toThrow('matching cluster')
+      }
+      await run('preview.json')
+      const file = path.join(workspace, 'preview.json')
+      const first = await fs.readFile(file, 'utf8')
+      expect(JSON.parse(first)).toMatchObject({ dryRun: true, status: 'dry_run_completed' })
+      await expect(run('preview.json')).rejects.toMatchObject({ code: 'EEXIST' })
+      expect(await fs.readFile(file, 'utf8')).toBe(first)
+    })
+
+    it('preserves the named mainnet mint entries and governance metadata on live readback', async () => {
+      const account = {
+        data: Buffer.alloc(0),
+        executable: false,
+        lamports: 1,
+        owner: TOKEN_2022_PROGRAM_ID,
+      }
+      vi.mocked(Connection.prototype.getAccountInfo).mockResolvedValue(account)
+      vi.mocked(Connection.prototype.getMultipleAccountsInfo).mockResolvedValue(
+        mints.map((mint, i) => ({ ...account, data: buildMockMintBuffer(authority, mint, i) }))
+      )
+      const dir = path.join(workspace, 'deployments')
+      await fs.mkdir(dir)
+      const file = path.join(dir, 'solana-mainnet.json')
+      await fs.copyFile(path.join(WORKSPACE_ROOT, 'deployments/solana-mainnet.json'), file)
+      const before = JSON.parse(await fs.readFile(file, 'utf8'))
+      await initMainnet(options, signer)
+      const after = JSON.parse(await fs.readFile(file, 'utf8'))
+      expect(after.status).toBe('initialized')
+      expect(after.governance).toEqual(before.governance)
+      for (const key of Object.keys(before.mints)) {
+        expect(after.mints[key]).toMatchObject({ ...before.mints[key], isValid: true })
+      }
+    })
+
+    it('rejects damaged or wrong-cluster records before initialization', async () => {
+      const file = path.join(workspace, 'receipt.json')
+      for (const contents of [
+        '{',
+        'null',
+        JSON.stringify({ genesisHash: SOLANA_DEVNET_GENESIS_HASH }),
+      ]) {
+        await fs.writeFile(file, contents)
+        await expect(initMainnet({ ...options, deploymentsFile: file }, signer)).rejects.toThrow()
+        expect(await fs.readFile(file, 'utf8')).toBe(contents)
+      }
+      expect(Connection.prototype.getAccountInfo).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Token-2022 On-Chain Mint Layout Validation', () => {
     it('validates a compliant Token-2022 mint account buffer for each element', () => {
       for (let i = 0; i < 4; i++) {
@@ -285,6 +404,19 @@ describe('Solana Mainnet Deployment & Initialization Tooling (Workstream 5)', ()
   })
 
   describe('Deployment Script Security & Attributes (deploy-mainnet.sh)', () => {
+    it.each([['--dryrun'], ['--rpc-url'], ['--keypair', '--dry-run']])(
+      'rejects invalid shell options starting with %s before checking deployment prerequisites',
+      (...args) => {
+        const result = spawnSync(
+          'bash',
+          [path.join(WORKSPACE_ROOT, 'scripts/deploy/deploy-mainnet.sh'), ...args],
+          { encoding: 'utf8' }
+        )
+        expect(result.status).toBe(2)
+        expect(result.stdout).not.toContain('Checking toolchain prerequisites')
+      }
+    )
+
     it('verifies deploy-mainnet.sh exists, is executable, and contains strict guards', async () => {
       const scriptPath = path.join(WORKSPACE_ROOT, 'scripts', 'deploy', 'deploy-mainnet.sh')
       const stat = await fs.stat(scriptPath)

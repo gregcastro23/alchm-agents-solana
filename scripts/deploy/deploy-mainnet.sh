@@ -34,7 +34,6 @@ print_banner() {
     echo -e "${CYAN}🪐  Planetary Agents — Solana Mainnet Deployment & Initializer${NC}"
     echo -e "${PURPLE}========================================================================${NC}"
     echo -e "Target Program ID: ${GREEN}${EXPECTED_PROGRAM_ID}${NC}"
-    echo -e "RPC Endpoint:      ${BLUE}${RPC_URL}${NC}"
     echo -e "Mode:              $( [ "$DRY_RUN" = true ] && echo -e "${YELLOW}DRY-RUN (SIMULATION)${NC}" || echo -e "${GREEN}LIVE DEPLOYMENT${NC}" )"
     echo -e "${PURPLE}========================================================================${NC}\n"
 }
@@ -53,7 +52,7 @@ usage() {
     echo "  --keypair <path>       Deployer keypair JSON path (for buffer deploy)"
     echo "  --help, -h             Show this help message"
     echo ""
-    exit 0
+    exit "${1:-0}"
 }
 
 # Parse command-line arguments
@@ -83,20 +82,24 @@ while [[ $# -gt 0 ]]; do
             ALLOW_UNCOMMITTED=true
             shift
             ;;
-        --rpc-url)
-            RPC_URL="$2"
-            shift 2
-            ;;
-        --keypair)
-            KEYPAIR_PATH="$2"
+        --rpc-url|--keypair)
+            if [[ -z "${2:-}" || "$2" == -* ]]; then
+                echo "Missing value for $1" >&2
+                usage 2
+            fi
+            if [[ "$1" == "--rpc-url" ]]; then
+                RPC_URL="$2"
+            else
+                KEYPAIR_PATH="$2"
+            fi
             shift 2
             ;;
         --help|-h)
             usage
             ;;
         *)
-            echo -e "${RED}Unknown option: $1${NC}"
-            usage
+            echo "Unknown deployment option" >&2
+            usage 2
             ;;
     esac
 done
@@ -163,7 +166,7 @@ GENESIS_RESP=$(curl -s -X POST -H "Content-Type: application/json" \
 if [[ "$GENESIS_RESP" =~ \"result\":\"([^\"]+)\" ]]; then
     ACTUAL_GENESIS="${BASH_REMATCH[1]}"
 else
-    echo -e "${RED}❌ Failed to query genesis hash from RPC: $RPC_URL${NC}"
+    echo -e "${RED}❌ Failed to query genesis hash from the configured RPC endpoint${NC}"
     exit 1
 fi
 
@@ -272,13 +275,13 @@ if [ "$DRY_RUN" = true ]; then
     echo -e "  ${YELLOW}[DRY RUN] Would execute:${NC}"
     echo -e "    solana program deploy ${TARGET_SO} \\"
     echo -e "      --program-id ${EXPECTED_PROGRAM_ID} \\"
-    echo -e "      --url ${RPC_URL}"
+    echo '      --url <configured RPC endpoint>'
 else
     DEPLOY_ARGS=("$TARGET_SO" "--program-id" "$EXPECTED_PROGRAM_ID" "--url" "$RPC_URL")
     if [ -n "$KEYPAIR_PATH" ]; then
         DEPLOY_ARGS+=("--keypair" "$KEYPAIR_PATH")
     fi
-    echo -e "  Executing: solana program deploy ${DEPLOY_ARGS[*]}"
+    echo "  Deploying the program to the verified cluster..."
     solana program deploy "${DEPLOY_ARGS[@]}"
     echo -e "  ${GREEN}✅ Program deployed successfully${NC}"
 fi
@@ -300,7 +303,7 @@ if [ "$ALLOW_LOCAL_SIGNER" = true ]; then
 fi
 INIT_ARGS+=("--rpc-url" "$RPC_URL")
 
-echo -e "  Executing: bun run scripts/deploy/init-mainnet.ts ${INIT_ARGS[*]}"
+echo "  Running the post-deployment initializer..."
 bun run scripts/deploy/init-mainnet.ts "${INIT_ARGS[@]}"
 
 # ------------------------------------------------------------------------------
@@ -328,7 +331,9 @@ fi
 echo -e "\n${GREEN}========================================================================${NC}"
 echo -e "${GREEN}🎉  Solana Mainnet Deployment Sequence Completed Successfully${NC}"
 echo -e "${GREEN}========================================================================${NC}"
-echo -e "Receipt File:  ${CYAN}deployments/solana-mainnet.json${NC}"
+if [ "$DRY_RUN" = true ]; then
+    echo "Rehearsal completed without writing a deployment receipt."
+fi
 echo -e "Program ID:    ${GREEN}${EXPECTED_PROGRAM_ID}${NC}"
-echo -e "Cluster:       ${BLUE}${RPC_URL}${NC}"
+echo -e "Genesis hash:  ${BLUE}${ACTUAL_GENESIS}${NC}"
 echo -e "${GREEN}========================================================================${NC}\n"
