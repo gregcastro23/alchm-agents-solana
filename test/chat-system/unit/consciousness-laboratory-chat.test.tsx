@@ -11,12 +11,24 @@ vi.mock('@/components/misc/unified-multi-agent-chat', () => ({
     planetaryConfigs,
     customHeader,
     enableGroupDynamics,
+    onSessionUpdate,
   }: any) => (
     <div data-testid="unified-chat" data-open={isOpen} data-dynamics={enableGroupDynamics}>
       <div data-testid="chat-title">{title}</div>
       <div data-testid="historical-count">{historicalAgents.length}</div>
       <div data-testid="planetary-count">{planetaryConfigs.length}</div>
       {customHeader}
+      <button
+        onClick={() =>
+          onSessionUpdate?.({
+            id: 'snapshot-session',
+            agents: [],
+            messages: [{ id: 'message-1', content: 'Council response' }],
+          })
+        }
+      >
+        Receive session
+      </button>
     </div>
   ),
 }))
@@ -138,7 +150,7 @@ describe('ConsciousnessLaboratoryChat Component', () => {
     it('handles preset selection', async () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
-      const presetCard = screen.getByText('Test Consciousness Laboratory').closest('div')
+      const presetCard = screen.getByRole('button', { name: 'Open Test Consciousness Laboratory' })
       expect(presetCard).toBeInTheDocument()
 
       fireEvent.click(presetCard!)
@@ -154,7 +166,7 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
       const customTab = screen.getByText('Custom Experiment')
-      fireEvent.click(customTab)
+      fireEvent.mouseDown(customTab, { button: 0, ctrlKey: false })
 
       expect(screen.getByText('Design Custom Experiment')).toBeInTheDocument()
     })
@@ -163,7 +175,7 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
       const customTab = screen.getByText('Custom Experiment')
-      fireEvent.click(customTab)
+      fireEvent.mouseDown(customTab, { button: 0, ctrlKey: false })
 
       expect(screen.getByText('Historical Consciousness Agents')).toBeInTheDocument()
       expect(screen.getByText('Leonardo da Vinci')).toBeInTheDocument()
@@ -175,7 +187,7 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
       const customTab = screen.getByText('Custom Experiment')
-      fireEvent.click(customTab)
+      fireEvent.mouseDown(customTab, { button: 0, ctrlKey: false })
 
       expect(screen.getByText('Planetary Agents')).toBeInTheDocument()
       expect(screen.getByText('Sun')).toBeInTheDocument()
@@ -187,17 +199,16 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
       const customTab = screen.getByText('Custom Experiment')
-      fireEvent.click(customTab)
+      fireEvent.mouseDown(customTab, { button: 0, ctrlKey: false })
 
       // Select a historical agent
-      const jungCheckbox =
-        screen.getByDisplayValue('carl-jung') || screen.getByLabelText(/Carl Jung/i)
+      const jungCheckbox = screen.getByRole('checkbox', { name: 'Carl Jung' })
       if (jungCheckbox) {
         fireEvent.click(jungCheckbox)
       }
 
       // Select a planetary agent
-      const sunCheckbox = screen.getByDisplayValue('Sun') || screen.getByLabelText(/Sun/i)
+      const sunCheckbox = screen.getByRole('checkbox', { name: /Sun/ })
       if (sunCheckbox) {
         fireEvent.click(sunCheckbox)
       }
@@ -217,7 +228,7 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       render(<ConsciousnessLaboratoryChat {...defaultProps} />)
 
       const customTab = screen.getByText('Custom Experiment')
-      fireEvent.click(customTab)
+      fireEvent.mouseDown(customTab, { button: 0, ctrlKey: false })
 
       const startButton = screen.getByText('Start Custom Experiment')
       expect(startButton).toBeDisabled()
@@ -235,29 +246,30 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       expect(screen.getByText('Test Consciousness Laboratory')).toBeInTheDocument()
     })
 
-    it('shows experiment status controls', () => {
+    it('keeps snapshot saving unavailable until a session arrives', () => {
       render(
         <ConsciousnessLaboratoryChat {...defaultProps} initialExperiment="test-consciousness-lab" />
       )
 
-      expect(screen.getByText('Status')).toBeInTheDocument()
-      expect(screen.getByText('Standby')).toBeInTheDocument()
-
-      const statusToggle = screen.getByRole('switch')
-      expect(statusToggle).not.toBeChecked()
+      expect(screen.getByText('Session snapshot')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Save snapshot' })).toBeDisabled()
     })
 
-    it('handles experiment mode toggle', async () => {
+    it('saves the latest session and confirms the snapshot', () => {
+      const onExperimentComplete = vi.fn()
       render(
-        <ConsciousnessLaboratoryChat {...defaultProps} initialExperiment="test-consciousness-lab" />
+        <ConsciousnessLaboratoryChat
+          {...defaultProps}
+          initialExperiment="test-consciousness-lab"
+          onExperimentComplete={onExperimentComplete}
+        />
       )
-
-      const statusToggle = screen.getByRole('switch')
-      fireEvent.click(statusToggle)
-
-      await waitFor(() => {
-        expect(screen.getByText('Recording')).toBeInTheDocument()
-      })
+      fireEvent.click(screen.getByRole('button', { name: 'Receive session' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save snapshot' }))
+      expect(onExperimentComplete).toHaveBeenCalledWith(
+        expect.objectContaining({ session: expect.objectContaining({ id: 'snapshot-session' }) })
+      )
+      expect(screen.getByRole('status')).toHaveTextContent('Snapshot saved')
     })
 
     it.skip('displays advanced settings when enabled', () => {
@@ -503,18 +515,12 @@ describe('ConsciousnessLaboratoryChat Component', () => {
       expect(screen.getByTestId('historical-count')).toHaveTextContent('0')
     })
 
-    it('handles experiment mode errors gracefully', async () => {
+    it('does not offer saving when there is no export handler', () => {
       render(
         <ConsciousnessLaboratoryChat {...defaultProps} initialExperiment="test-consciousness-lab" />
       )
-
-      // Should not crash when toggling experiment mode
-      const statusToggle = screen.getByRole('switch')
-      fireEvent.click(statusToggle)
-
-      await waitFor(() => {
-        expect(screen.getByTestId('unified-chat')).toBeInTheDocument()
-      })
+      fireEvent.click(screen.getByRole('button', { name: 'Receive session' }))
+      expect(screen.getByRole('button', { name: 'Save snapshot' })).toBeDisabled()
     })
   })
 
@@ -553,12 +559,13 @@ describe('ConsciousnessLaboratoryChat Component', () => {
   })
 
   describe('Callback Handling', () => {
-    it('calls onClose when chat is closed', () => {
+    it('leaves the page unobstructed when closed', () => {
       const mockOnClose = vi.fn()
 
       render(<ConsciousnessLaboratoryChat {...defaultProps} onClose={mockOnClose} isOpen={false} />)
 
-      expect(screen.getByTestId('unified-chat')).toHaveAttribute('data-open', 'false')
+      expect(screen.queryByTestId('unified-chat')).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
 
     it('handles session updates', () => {

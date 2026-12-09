@@ -136,9 +136,6 @@ function GalleryPageContent() {
   const [selectedAgents, setSelectedAgents] = useState<string[]>([])
   const [factionFilter, setFactionFilter] = useState<string>('all')
   const [clockTime, setClockTime] = useState('')
-  const [stars, setStars] = useState<
-    Array<{ width: string; height: string; left: string; top: string; animation: string }>
-  >([])
   const [filters, setFilters] = useState<{
     element: Element | 'all'
     consciousnessLevel: ConsciousnessLevel | 'all'
@@ -168,19 +165,6 @@ function GalleryPageContent() {
     return () => clearInterval(timer)
   }, [])
 
-  // Generate the decorative starfield client-side only (Math.random() at render
-  // time differs SSR vs client → hydration mismatch; defer to a mount effect).
-  useEffect(() => {
-    setStars(
-      Array.from({ length: 80 }).map(() => ({
-        width: `${Math.random() * 2 + 0.5}px`,
-        height: `${Math.random() * 2 + 0.5}px`,
-        left: `${Math.random() * 100}%`,
-        top: `${Math.random() * 100}%`,
-        animation: `twinkle ${Math.random() * 4 + 2}s infinite ease-in-out`,
-      }))
-    )
-  }, [])
   const [agents, setAgents] = useState<CraftedAgent[]>([])
   const [filteredAgents, setFilteredAgents] = useState<CraftedAgent[]>([])
   const [visibleCount, setVisibleCount] = useState(12)
@@ -509,24 +493,7 @@ function GalleryPageContent() {
   }
 
   return (
-    <div className="min-h-screen text-[#e0e1f3] relative bg-[#10131f] overflow-x-hidden font-body-md">
-      {/* Dynamic Starfield Background */}
-      <div className="starfield fixed inset-0 z-0 pointer-events-none overflow-hidden bg-radial-gradient">
-        {stars.map((style, i) => (
-          <div key={i} className="star absolute bg-white rounded-full opacity-35" style={style} />
-        ))}
-      </div>
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-        @keyframes twinkle {
-          0%, 100% { opacity: 0.2; transform: scale(1); }
-          50% { opacity: 0.8; transform: scale(1.2); }
-        }
-      `,
-        }}
-      />
-
+    <div className="cosmic-page min-h-screen text-foreground relative overflow-x-hidden font-body-md">
       <div className="container relative z-10 py-xxl space-y-gutter max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
         {/* Header */}
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-md pb-lg border-b border-border-gold/30 mb-xl">
@@ -796,6 +763,8 @@ function GalleryPageContent() {
                 variant={viewMode === 'grid' ? 'default' : 'ghost'}
                 size="sm"
                 onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
                 className={`rounded-none h-8 w-10 p-0 border-none ${viewMode === 'grid' ? 'bg-primary-gold/10 text-primary-gold' : 'text-muted-text hover:text-white bg-[#0b0e19]/50'}`}
               >
                 <Grid3X3 className="w-4 h-4" />
@@ -804,6 +773,8 @@ function GalleryPageContent() {
                 variant={viewMode === 'list' ? 'default' : 'ghost'}
                 size="sm"
                 onClick={() => setViewMode('list')}
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
                 className={`rounded-none h-8 w-10 p-0 border-none ${viewMode === 'list' ? 'bg-primary-gold/10 text-primary-gold' : 'text-muted-text hover:text-white bg-[#0b0e19]/50'}`}
               >
                 <List className="w-4 h-4" />
@@ -1089,19 +1060,21 @@ function GalleryPageContent() {
         </details>
 
         {/* Historical Council Chat Modal */}
-        <HistoricalCouncilChat
-          isOpen={showGroupChat}
-          onClose={() => setShowGroupChat(false)}
-          historicalAgents={agents}
-          filterBySelectedAgents={selectedAgents}
-          title="Gallery Consciousness Council"
-          maxAgents={5}
-          allowMonica={true}
-          showAgentBiographies={true}
-          enableTimelineView={true}
-          enableEraFilters={true}
-          enableSpecializationGroups={true}
-        />
+        {showGroupChat && (
+          <HistoricalCouncilChat
+            isOpen={showGroupChat}
+            onClose={() => setShowGroupChat(false)}
+            historicalAgents={agents}
+            filterBySelectedAgents={selectedAgents}
+            title="Gallery Consciousness Council"
+            maxAgents={5}
+            allowMonica={true}
+            showAgentBiographies={true}
+            enableTimelineView={true}
+            enableEraFilters={true}
+            enableSpecializationGroups={true}
+          />
+        )}
       </div>
     </div>
   )

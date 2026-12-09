@@ -12,7 +12,7 @@ import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { rateStats, evaluateSeals, earnedSeals, type CoreStats } from '@/lib/agents/rating'
 
 export default function PlanetaryCouncilPage() {
-  const [isOpen, setIsOpen] = useState(true)
+  const [isOpen, setIsOpen] = useState(false)
   const skyData = usePlanetaryPositions()
   const skySource = skyData.planetaryPositions[0]?.source
   const isLiveSwiss = skySource === 'swiss-ephemeris'
@@ -53,17 +53,7 @@ export default function PlanetaryCouncilPage() {
   }, [skyData.planetaryPositions, skyData.alchmQuantities])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0c0319] via-[#1a0838] to-[#0c0319] text-white relative">
-      {/* Starfield Background */}
-      <div
-        className="fixed inset-0 z-0 pointer-events-none opacity-50"
-        style={{
-          backgroundImage:
-            'radial-gradient(2px 2px at 15% 25%, rgba(255, 255, 255, 0.7), transparent), radial-gradient(1.5px 1.5px at 78% 12%, rgba(167, 139, 250, 0.8), transparent), radial-gradient(1px 1px at 35% 68%, rgba(255, 255, 255, 0.6), transparent)',
-          backgroundSize: '500px 500px, 400px 400px, 300px 300px',
-        }}
-      />
-
+    <div className="cosmic-page min-h-screen text-foreground relative">
       <div className="container relative z-10 mx-auto py-8 px-4">
         <div className="mb-8 text-center">
           <h1 className="text-4xl font-bold mb-4 flex items-center justify-center gap-3">
@@ -155,7 +145,7 @@ export default function PlanetaryCouncilPage() {
             <ul className="space-y-2 text-sm text-purple-200/70">
               <li className="flex items-start">
                 <span className="mr-2">•</span>
-                <span>Select up to 5 planetary agents to form your council</span>
+                <span>Select up to 7 planetary agents to form your council</span>
               </li>
               <li className="flex items-start">
                 <span className="mr-2">•</span>

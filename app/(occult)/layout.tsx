@@ -14,8 +14,7 @@ export const metadata: Metadata = {
  */
 export default function OccultLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="occult-shell relative min-h-[calc(100vh-4rem)] bg-obsidian-deep text-on-background">
-      <div className="absolute inset-0 grid-bg pointer-events-none" aria-hidden />
+    <div className="occult-shell cosmic-page relative min-h-[calc(100vh-4rem)] text-on-background">
       <div className="relative">{children}</div>
     </div>
   )

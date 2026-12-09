@@ -268,7 +268,7 @@ export default function MonicaPage() {
   }, [liveConsciousness, monicaConstant, alchmQuantities])
 
   return (
-    <div className="min-h-screen bg-[#070611] text-zinc-100 relative overflow-x-hidden py-8 pb-20">
+    <div className="cosmic-page min-h-screen text-foreground relative overflow-x-hidden py-8 pb-20">
       <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_at_top,rgba(124,58,237,0.16),transparent_60%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.08),transparent_55%)]" />
 
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 space-y-8">

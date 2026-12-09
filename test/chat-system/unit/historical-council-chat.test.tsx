@@ -265,12 +265,13 @@ describe('HistoricalCouncilChat Component', () => {
   })
 
   describe('Callback Handling', () => {
-    it('calls onClose when chat is closed', () => {
+    it('leaves the page unobstructed when closed', () => {
       const mockOnClose = vi.fn()
 
       render(<HistoricalCouncilChat {...defaultProps} onClose={mockOnClose} isOpen={false} />)
 
-      expect(screen.getByTestId('unified-chat')).toHaveAttribute('data-open', 'false')
+      expect(screen.queryByTestId('unified-chat')).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
 
     it('handles session updates', () => {

@@ -238,7 +238,7 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
     : null
 
   return (
-    <div className="relative min-h-screen bg-[#10131f] text-[#e0e1f3] font-body-md overflow-x-hidden">
+    <div className="cosmic-page relative min-h-screen text-foreground font-body-md overflow-x-hidden">
       {/* Client Component for Starfield, Live Clock, and Scrolling Telemetry Logs */}
       <StitchProfileClient
         monicaConstant={agentMonica}

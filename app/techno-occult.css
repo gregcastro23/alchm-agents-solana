@@ -23,10 +23,11 @@
 
 /* ── Glass system ──────────────────────────────────────────────────── */
 .glass-panel {
-  background: rgba(30, 18, 49, 0.6);
+  background:
+    linear-gradient(135deg, rgb(var(--violet-rgb) / 0.035), transparent 60%), var(--site-panel);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid hsl(var(--border) / 0.75);
 }
 .glass-float,
 .glass-floating {

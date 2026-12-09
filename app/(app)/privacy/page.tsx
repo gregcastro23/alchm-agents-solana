@@ -6,7 +6,7 @@ export default function PrivacyPolicyPage() {
   const lastUpdated = 'July 26, 2026'
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#0a0a1a] via-[#11091e] to-[#070714] text-white">
+    <div className="cosmic-page min-h-screen text-foreground">
       <div className="mx-auto max-w-4xl px-4 py-12 md:py-20">
         {/* Header */}
         <div className="border-b border-white/10 pb-8">

@@ -423,56 +423,56 @@ export function QuickChartAttachmentGenerator({
   const bigThree = data.birth?.bigThree || { sun: 'Aries', moon: 'Cancer', rising: 'Leo' }
 
   return (
-    <div className="glass-panel rounded-2xl border-[#23262B] p-6 md:p-8 bg-[#0e1015]/90 backdrop-blur-2xl relative overflow-hidden my-6 shadow-2xl">
+    <div className="glass-panel rounded-2xl border-border p-6 md:p-8 bg-card/90 backdrop-blur-2xl relative overflow-hidden my-6 shadow-2xl">
       {/* Background accents */}
       <div className="absolute -top-24 -right-24 w-96 h-96 bg-gradient-to-br from-[#b8fc4b]/10 via-[#7bd1fa]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-gradient-to-tr from-[#a855f7]/10 via-transparent to-transparent rounded-full blur-3xl pointer-events-none" />
 
       {/* Header section */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#23262B] pb-6 mb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-6 mb-6">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#b8fc4b]/10 border border-[#b8fc4b]/30 text-[#b8fc4b] font-mono-label text-[11px] uppercase tracking-widest mb-3">
-            <Zap className="w-3.5 h-3.5 text-[#b8fc4b]" /> Any LLM Chat Attachment Generator
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cosmicViolet/10 border border-cosmicViolet/30 text-cosmicViolet font-mono-label text-[11px] uppercase tracking-widest mb-3">
+            <Zap className="w-3.5 h-3.5 text-cosmicViolet" /> Any LLM Chat Attachment Generator
           </div>
-          <h2 className="font-headline-lg text-2xl md:text-3xl font-bold text-[#e0e4d2] tracking-tight">
+          <h2 className="font-headline-lg text-2xl md:text-3xl font-bold text-foreground tracking-tight">
             Personal Chart Context Attachment
           </h2>
-          <p className="text-[#8c947c] text-sm mt-1 max-w-2xl">
+          <p className="text-muted-foreground text-sm mt-1 max-w-2xl">
             Enter your exact birth date, time, and location below to generate a rich chart context
             file (.md, .txt, or .json) ready to attach to ChatGPT, Claude, or any AI chat.
           </p>
         </div>
 
         {/* Big Three Summary Badge */}
-        <div className="flex flex-col items-start md:items-end gap-1 shrink-0 bg-[#16181d] border border-[#23262B] rounded-xl p-3.5 min-w-[200px]">
+        <div className="flex flex-col items-start md:items-end gap-1 shrink-0 bg-secondary border border-border rounded-xl p-3.5 min-w-[200px]">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#b8fc4b] animate-pulse" />
-            <span className="font-mono-label text-xs text-[#b8fc4b] font-semibold truncate max-w-[160px]">
+            <span className="w-2 h-2 rounded-full bg-cosmicViolet animate-pulse" />
+            <span className="font-mono-label text-xs text-cosmicViolet font-semibold truncate max-w-[160px]">
               {selectedChartIds.length > 1
                 ? `Multi-Chart (${selectedChartIds.length} Selected)`
                 : charts.find(c => c.id === selectedChartIds[0])?.chartName || 'Active Chart'}
             </span>
           </div>
-          <div className="text-xs text-[#e0e4d2] font-mono font-bold">
+          <div className="text-xs text-foreground font-mono font-bold">
             ☉ {bigThree.sun} · ☽ {bigThree.moon} · ⇡ {bigThree.rising}
           </div>
-          <div className="text-[10px] text-[#8c947c] font-mono">
+          <div className="text-[10px] text-muted-foreground font-mono">
             {data.birth?.place || 'Live Sky Transits Applied'}
           </div>
         </div>
       </div>
 
       {/* Prominent Callout Banner */}
-      <div className="mb-6 bg-gradient-to-r from-[#b8fc4b]/10 via-[#7bd1fa]/10 to-transparent border border-[#b8fc4b]/30 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="mb-6 bg-gradient-to-r from-[#b8fc4b]/10 via-[#7bd1fa]/10 to-transparent border border-cosmicViolet/30 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[#b8fc4b]/20 border border-[#b8fc4b]/40 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5 text-[#b8fc4b]" />
+          <div className="w-9 h-9 rounded-full bg-cosmicViolet/20 border border-cosmicViolet/40 flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-cosmicViolet" />
           </div>
           <div>
-            <div className="font-headline-sm text-sm font-bold text-[#e0e4d2]">
+            <div className="font-headline-sm text-sm font-bold text-foreground">
               Input your Birth Date, Time & Location below
             </div>
-            <div className="text-xs text-[#8c947c]">
+            <div className="text-xs text-muted-foreground">
               Exact birth time & location are required for accurate Ascendant (Rising sign), house
               cusps, and live transit overlays.
             </div>
@@ -481,7 +481,7 @@ export function QuickChartAttachmentGenerator({
 
         <button
           onClick={() => setShowForm(prev => !prev)}
-          className="px-4 py-2 rounded-lg text-xs font-mono font-bold bg-[#b8fc4b] text-black hover:bg-[#c9fe6b] transition-all shrink-0 active:scale-95 shadow-md flex items-center gap-1.5"
+          className="px-4 py-2 rounded-lg text-xs font-mono font-bold bg-cosmicViolet text-accent-foreground hover:bg-cosmicViolet-hi transition-all shrink-0 active:scale-95 shadow-md flex items-center gap-1.5"
         >
           {showForm
             ? 'Hide Birth Form'
@@ -494,15 +494,15 @@ export function QuickChartAttachmentGenerator({
       {/* Saved Chart Multi-Selection Bar */}
       <div className="mb-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="font-mono-label text-xs uppercase tracking-wider text-[#8c947c] flex items-center gap-2">
-            <Compass className="w-3.5 h-3.5 text-[#b8fc4b]" /> Select Charts to Include (
+          <label className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <Compass className="w-3.5 h-3.5 text-cosmicViolet" /> Select Charts to Include (
             {selectedChartIds.length} / {charts.length} selected)
           </label>
 
           <div className="flex items-center gap-3">
             <button
               onClick={handleSelectAllCharts}
-              className="text-xs font-mono text-[#b8fc4b] hover:underline"
+              className="text-xs font-mono text-cosmicViolet hover:underline"
             >
               {selectedChartIds.length === charts.length
                 ? 'Select Single Chart'
@@ -510,7 +510,7 @@ export function QuickChartAttachmentGenerator({
             </button>
             <button
               onClick={() => setShowForm(prev => !prev)}
-              className="py-1.5 px-3 rounded-lg text-xs font-mono text-[#b8fc4b] bg-[#b8fc4b]/10 border border-[#b8fc4b]/30 hover:bg-[#b8fc4b]/20 transition-all flex items-center gap-1.5 font-bold"
+              className="py-1.5 px-3 rounded-lg text-xs font-mono text-cosmicViolet bg-cosmicViolet/10 border border-cosmicViolet/30 hover:bg-cosmicViolet/20 transition-all flex items-center gap-1.5 font-bold"
             >
               {showForm ? <ChevronUp className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
               {showForm ? 'Close Input Form' : '+ Add Additional Chart'}
@@ -528,13 +528,13 @@ export function QuickChartAttachmentGenerator({
                 onClick={() => handleToggleChart(c)}
                 className={`py-2 px-3.5 rounded-xl text-xs font-mono transition-all flex items-center gap-2 cursor-pointer border ${
                   isSelected
-                    ? 'bg-[#1d2319] border-[#b8fc4b] text-[#b8fc4b] font-bold shadow-[0_0_15px_rgba(184,252,75,0.15)]'
-                    : 'bg-[#16181d] border-[#23262B] text-[#8c947c] hover:border-[#8c947c]/50 hover:text-[#e0e4d2]'
+                    ? 'bg-[#1d2319] border-cosmicViolet text-cosmicViolet font-bold shadow-[0_0_15px_rgba(167,139,250,0.15)]'
+                    : 'bg-secondary border-border text-muted-foreground hover:border-[#8c947c]/50 hover:text-foreground'
                 }`}
               >
                 <span className="flex items-center gap-1.5">
                   {isSelected ? (
-                    <Check className="w-3.5 h-3.5 text-[#b8fc4b]" />
+                    <Check className="w-3.5 h-3.5 text-cosmicViolet" />
                   ) : (
                     <span className="opacity-40">✦</span>
                   )}
@@ -543,7 +543,7 @@ export function QuickChartAttachmentGenerator({
                 {c.id !== 'demo' && (
                   <button
                     onClick={e => handleDeleteChart(c.id, e)}
-                    className="p-1 rounded text-[#8c947c] hover:text-red-400 transition-colors"
+                    className="p-1 rounded text-muted-foreground hover:text-red-400 transition-colors"
                     title="Remove saved chart"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -557,19 +557,19 @@ export function QuickChartAttachmentGenerator({
 
       {/* Primary Birth Information Input Form */}
       {showForm && (
-        <div className="mb-6 p-5 md:p-6 rounded-xl bg-[#090b0e] border border-[#b8fc4b]/40 space-y-4 animate-fadeIn shadow-2xl relative">
-          <div className="flex items-center justify-between border-b border-[#23262B] pb-3">
-            <h3 className="text-sm font-headline-sm font-bold text-[#b8fc4b] flex items-center gap-2">
+        <div className="mb-6 p-5 md:p-6 rounded-xl bg-card border border-cosmicViolet/40 space-y-4 animate-fadeIn shadow-2xl relative">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <h3 className="text-sm font-headline-sm font-bold text-cosmicViolet flex items-center gap-2">
               <Calendar className="w-4 h-4" /> Birth Parameters Form
             </h3>
-            <span className="text-[11px] font-mono text-[#8c947c]">
+            <span className="text-[11px] font-mono text-muted-foreground">
               Generates high-precision Ascendant & Equal House cusps
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label className="block text-[11px] font-mono text-[#8c947c] uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">
                 Chart Name / Label
               </label>
               <input
@@ -577,41 +577,41 @@ export function QuickChartAttachmentGenerator({
                 value={formName}
                 onChange={e => setFormName(e.target.value)}
                 placeholder="e.g. Partner, Secondary, Friend"
-                className="w-full bg-[#16181d] border border-[#23262B] focus:border-[#b8fc4b] rounded-lg px-3 py-2 text-xs font-mono text-[#e0e4d2] outline-none transition-all"
+                className="w-full bg-secondary border border-border focus:border-cosmicViolet rounded-lg px-3 py-2 text-xs font-mono text-foreground outline-none transition-all"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-mono text-[#8c947c] uppercase tracking-wider mb-1.5">
-                Birth Date <span className="text-[#b8fc4b]">*</span>
+              <label className="block text-[11px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">
+                Birth Date <span className="text-cosmicViolet">*</span>
               </label>
               <div className="relative">
                 <input
                   type="date"
                   value={formDate}
                   onChange={e => setFormDate(e.target.value)}
-                  className="w-full bg-[#16181d] border border-[#23262B] focus:border-[#b8fc4b] rounded-lg px-3 py-2 text-xs font-mono text-[#e0e4d2] outline-none transition-all"
+                  className="w-full bg-secondary border border-border focus:border-cosmicViolet rounded-lg px-3 py-2 text-xs font-mono text-foreground outline-none transition-all"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-mono text-[#8c947c] uppercase tracking-wider mb-1.5">
-                Exact Birth Time <span className="text-[#b8fc4b]">*</span>
+              <label className="block text-[11px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">
+                Exact Birth Time <span className="text-cosmicViolet">*</span>
               </label>
               <div className="relative">
                 <input
                   type="time"
                   value={formTime}
                   onChange={e => setFormTime(e.target.value)}
-                  className="w-full bg-[#16181d] border border-[#23262B] focus:border-[#b8fc4b] rounded-lg px-3 py-2 text-xs font-mono text-[#e0e4d2] outline-none transition-all"
+                  className="w-full bg-secondary border border-border focus:border-cosmicViolet rounded-lg px-3 py-2 text-xs font-mono text-foreground outline-none transition-all"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-mono text-[#8c947c] uppercase tracking-wider mb-1.5">
-                City / Location <span className="text-[#b8fc4b]">*</span>
+              <label className="block text-[11px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">
+                City / Location <span className="text-cosmicViolet">*</span>
               </label>
               <div className="relative">
                 <input
@@ -619,7 +619,7 @@ export function QuickChartAttachmentGenerator({
                   value={formLocName}
                   onChange={e => setFormLocName(e.target.value)}
                   placeholder="e.g. New York, London, Tokyo, Los Angeles"
-                  className="w-full bg-[#16181d] border border-[#23262B] focus:border-[#b8fc4b] rounded-lg px-3 py-2 text-xs font-mono text-[#e0e4d2] outline-none transition-all"
+                  className="w-full bg-secondary border border-border focus:border-cosmicViolet rounded-lg px-3 py-2 text-xs font-mono text-foreground outline-none transition-all"
                 />
               </div>
             </div>
@@ -628,14 +628,14 @@ export function QuickChartAttachmentGenerator({
           <div className="flex justify-end gap-3 pt-2">
             <button
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 rounded-lg text-xs font-mono text-[#8c947c] hover:text-[#e0e4d2] transition-colors"
+              className="px-4 py-2 rounded-lg text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
             >
               Cancel
             </button>
             <button
               onClick={() => calculateChartAttachment()}
               disabled={calculating}
-              className="px-5 py-2 rounded-lg text-xs font-mono font-bold bg-[#b8fc4b] text-black hover:bg-[#c9fe6b] transition-all flex items-center gap-2 disabled:opacity-50 active:scale-95 shadow-lg"
+              className="px-5 py-2 rounded-lg text-xs font-mono font-bold bg-cosmicViolet text-accent-foreground hover:bg-cosmicViolet-hi transition-all flex items-center gap-2 disabled:opacity-50 active:scale-95 shadow-lg"
             >
               {calculating ? (
                 <>
@@ -652,7 +652,7 @@ export function QuickChartAttachmentGenerator({
       )}
 
       {/* Primary Action Buttons */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 mb-6 bg-[#16181d] p-4 rounded-xl border border-[#23262B]">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 mb-6 bg-secondary p-4 rounded-xl border border-border">
         <div className="flex flex-wrap items-center gap-2">
           {FORMATS.map(f => {
             const Icon = f.icon
@@ -663,8 +663,8 @@ export function QuickChartAttachmentGenerator({
                 onClick={() => setFormat(f.id)}
                 className={`px-3 py-2 rounded-lg text-xs font-mono flex items-center gap-2 transition-all ${
                   active
-                    ? 'bg-[#b8fc4b] text-black font-bold shadow-md'
-                    : 'bg-[#0e1015] text-[#8c947c] hover:text-[#e0e4d2] border border-[#23262B]'
+                    ? 'bg-cosmicViolet text-accent-foreground font-bold shadow-md'
+                    : 'bg-card text-muted-foreground hover:text-foreground border border-border'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -679,8 +679,8 @@ export function QuickChartAttachmentGenerator({
             onClick={handleCopy}
             className={`flex-1 sm:flex-none px-5 py-2.5 rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-95 ${
               copied
-                ? 'bg-emerald-500 text-black shadow-[0_0_20px_rgba(16,185,129,0.4)]'
-                : 'bg-[#b8fc4b] text-black hover:bg-[#c9fe6b] shadow-[0_0_20px_rgba(184,252,75,0.25)]'
+                ? 'bg-emerald-500 text-accent-foreground shadow-[0_0_20px_rgba(16,185,129,0.4)]'
+                : 'bg-cosmicViolet text-accent-foreground hover:bg-cosmicViolet-hi shadow-[0_0_20px_rgba(167,139,250,0.25)]'
             }`}
           >
             {copied ? (
@@ -700,7 +700,7 @@ export function QuickChartAttachmentGenerator({
 
           <button
             onClick={handleDownload}
-            className="px-4 py-2.5 rounded-xl bg-[#0e1015] border border-[#23262B] text-[#e0e4d2] hover:border-[#b8fc4b]/50 hover:text-[#b8fc4b] font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-95"
+            className="px-4 py-2.5 rounded-xl bg-card border border-border text-foreground hover:border-cosmicViolet/50 hover:text-cosmicViolet font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-95"
             title="Download file to computer"
           >
             <Download className="w-4 h-4" /> Download
@@ -710,8 +710,8 @@ export function QuickChartAttachmentGenerator({
 
       {/* Included Sections Checkboxes */}
       <div className="mb-6 space-y-3">
-        <label className="font-mono-label text-xs uppercase tracking-wider text-[#8c947c] flex items-center gap-2">
-          <Layers className="w-3.5 h-3.5 text-[#b8fc4b]" /> Included Report Sections
+        <label className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+          <Layers className="w-3.5 h-3.5 text-cosmicViolet" /> Included Report Sections
         </label>
         <div className="flex flex-wrap gap-2 text-xs font-mono">
           {[
@@ -731,16 +731,16 @@ export function QuickChartAttachmentGenerator({
                 onClick={() => toggleOption(k)}
                 className={`px-3 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 ${
                   active
-                    ? 'bg-[#1b2118] border-[#b8fc4b]/50 text-[#b8fc4b]'
-                    : 'bg-[#16181d] border-[#23262B] text-[#8c947c] hover:text-[#e0e4d2]'
+                    ? 'bg-secondary border-cosmicViolet/50 text-cosmicViolet'
+                    : 'bg-secondary border-border text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <div
                   className={`w-3 h-3 rounded-sm border flex items-center justify-center ${
-                    active ? 'bg-[#b8fc4b] border-[#b8fc4b]' : 'border-[#8c947c]'
+                    active ? 'bg-cosmicViolet border-cosmicViolet' : 'border-[#8c947c]'
                   }`}
                 >
-                  {active && <Check className="w-2.5 h-2.5 text-black stroke-[3]" />}
+                  {active && <Check className="w-2.5 h-2.5 text-accent-foreground stroke-[3]" />}
                 </div>
                 {item.label}
               </button>
@@ -750,18 +750,18 @@ export function QuickChartAttachmentGenerator({
       </div>
 
       {/* Collapsible Live Preview Drawer */}
-      <div className="border border-[#23262B] rounded-xl bg-[#090b0e] overflow-hidden">
+      <div className="border border-border rounded-xl bg-card overflow-hidden">
         <button
           onClick={() => setShowPreview(prev => !prev)}
-          className="w-full px-4 py-3 bg-[#16181d] flex items-center justify-between text-xs font-mono text-[#8c947c] hover:text-[#e0e4d2] transition-colors"
+          className="w-full px-4 py-3 bg-secondary flex items-center justify-between text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
         >
           <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#b8fc4b]" />
-            <span className="text-[#e0e4d2] font-semibold">
+            <FileText className="w-4 h-4 text-cosmicViolet" />
+            <span className="text-foreground font-semibold">
               Live Attachment Payload Preview{' '}
               {selectedChartIds.length > 1 ? `(${selectedChartIds.length} Charts Combined)` : ''}
             </span>
-            <span className="text-[10px] text-[#8c947c]">
+            <span className="text-[10px] text-muted-foreground">
               ({lineCount} lines · {charCount.toLocaleString()} chars · ~
               {tokenEstimate.toLocaleString()} tokens)
             </span>
@@ -770,8 +770,8 @@ export function QuickChartAttachmentGenerator({
         </button>
 
         {showPreview && (
-          <div className="p-4 bg-[#090b0e] border-t border-[#23262B]">
-            <pre className="font-mono text-[11px] text-[#c2cab0] leading-relaxed overflow-x-auto max-h-[360px] p-4 bg-[#050608] rounded-lg border border-[#23262B] select-all scrollbar-thin scrollbar-thumb-[#23262B] scrollbar-track-transparent">
+          <div className="p-4 bg-card border-t border-border">
+            <pre className="font-mono text-[11px] text-secondary-foreground leading-relaxed overflow-x-auto max-h-[360px] p-4 bg-[#050608] rounded-lg border border-border select-all scrollbar-thin scrollbar-thumb-[#23262B] scrollbar-track-transparent">
               {outputText}
             </pre>
           </div>
@@ -779,14 +779,14 @@ export function QuickChartAttachmentGenerator({
       </div>
 
       {/* Footer link to Context Card Studio */}
-      <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-[#8c947c] pt-4 border-t border-[#23262B]">
+      <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-muted-foreground pt-4 border-t border-border">
         <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#b8fc4b]" />
+          <CheckCircle2 className="w-4 h-4 text-cosmicViolet" />
           <span>Attachment payload optimized for GPT-4o, Claude 3.5 Sonnet, DeepSeek & Gemini</span>
         </div>
         <button
           onClick={() => router.push('/context-card')}
-          className="text-[#b8fc4b] hover:underline flex items-center gap-1 font-semibold shrink-0"
+          className="text-cosmicViolet hover:underline flex items-center gap-1 font-semibold shrink-0"
         >
           Open Context Card Studio <ExternalLink className="w-3.5 h-3.5" />
         </button>

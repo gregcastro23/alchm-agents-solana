@@ -19,8 +19,20 @@ export function RootChrome({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <a
+        href={isLandingSurface ? '#landing-content' : '#main-content'}
+        className="fixed left-4 top-4 z-[100] -translate-y-24 rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground focus:translate-y-0"
+      >
+        Skip to content
+      </a>
       {!isLandingSurface && !isDesktopSurface && <Navigation />}
-      <main className="flex-1 min-h-[calc(100vh-4rem)]">{children}</main>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 min-h-[calc(100vh-4rem)] scroll-mt-28 outline-none"
+      >
+        {children}
+      </main>
       {!hideHud && <TokenHUD />}
     </>
   )

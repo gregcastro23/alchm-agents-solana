@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SolarReturnCouncil } from '@/components/landing/solar-return-council'
 import type { SolarReturnCouncilEdition } from '@/lib/agents/council/solar-return-types'
 
@@ -399,9 +399,11 @@ describe('SolarReturnCouncil Component', () => {
     expect(screen.getByText('Conclave Synthesis')).toBeInTheDocument()
 
     // Planetary delegates
-    expect(screen.getByText('Moon')).toBeInTheDocument()
-    expect(screen.getByText('Mars')).toBeInTheDocument()
-    expect(screen.getByText('Jupiter')).toBeInTheDocument()
+    for (const planet of ['Moon', 'Mars', 'Jupiter']) {
+      const turn = mockEdition.turns.find(turn => turn.speakerName === planet)!
+      const dialogueItem = screen.getByText(turn.text).closest('li')!
+      expect(within(dialogueItem).getByText(planet)).toBeVisible()
+    }
   })
 
   it('supports interactive accordion toggles on turn claims', () => {
@@ -498,7 +500,7 @@ describe('SolarReturnCouncil Component', () => {
 
     render(<SolarReturnCouncil initialEdition={mockEdition} />)
 
-    const saturnPill = screen.getByRole('button', { name: /Saturn/i })
+    const saturnPill = screen.getByRole('button', { name: 'Ask Saturn', exact: true })
     fireEvent.click(saturnPill)
     expect(saturnPill).toHaveAttribute('aria-pressed', 'true')
 
@@ -511,7 +513,9 @@ describe('SolarReturnCouncil Component', () => {
     fireEvent.click(askButton)
 
     await waitFor(() => {
-      expect(screen.getByText(/Moving from Capricorn containment into Taurus steadiness/i)).toBeInTheDocument()
+      expect(
+        screen.getByText(/Moving from Capricorn containment into Taurus steadiness/i)
+      ).toBeInTheDocument()
     })
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -519,7 +523,14 @@ describe('SolarReturnCouncil Component', () => {
       expect.objectContaining({ method: 'POST' })
     )
     expect(screen.getByText(/How does my shifted Moon affect focus\?/i)).toBeInTheDocument()
-    expect(screen.getByText(/Combining steadiness with decisive expression/i)).toBeInTheDocument()
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).targetDelegate).toBe('saturn')
+    const replies = screen.getByRole('list', { name: 'Solar Return Follow-Up Replies' })
+    fireEvent.click(
+      within(replies).getByRole('button', { name: 'Toggle claim evidence for Gregory Castro' })
+    )
+    expect(
+      within(replies).getByText(/Combining steadiness with decisive expression/i)
+    ).toBeVisible()
   })
 
   it('renders placement context chips and wheel-to-chat planet targeting', () => {
@@ -536,7 +547,7 @@ describe('SolarReturnCouncil Component', () => {
     const askMarsBtn = screen.getByRole('button', { name: /Ask Mars about this shift/i })
     fireEvent.click(askMarsBtn)
 
-    const marsDelegatePill = screen.getByRole('button', { name: /^♂ Mars$/i })
+    const marsDelegatePill = screen.getByRole('button', { name: 'Ask Mars', exact: true })
     expect(marsDelegatePill).toHaveAttribute('aria-pressed', 'true')
   })
 

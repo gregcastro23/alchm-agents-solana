@@ -74,7 +74,10 @@ const config: Config = {
         },
         gold: { DEFAULT: 'var(--gold)', hi: 'var(--gold-hi)' },
         cosmicRose: 'var(--rose)',
-        cosmicViolet: { DEFAULT: 'var(--violet)', hi: 'var(--violet-hi)' },
+        cosmicViolet: {
+          DEFAULT: 'rgb(var(--violet-rgb) / <alpha-value>)',
+          hi: 'var(--violet-hi)',
+        },
         // ESMS coin currency (existing)
         alchemical: {
           spirit: '#a855f7', // purple-500

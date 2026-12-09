@@ -1,16 +1,16 @@
 'use client'
 
-import React, { useState, useRef, useEffect, useCallback } from 'react'
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-// Dialog components removed - now using floating panel
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
-import { X, Send, Sparkles, Users, Activity, Settings, Filter, Eye, EyeOff } from 'lucide-react'
+import { X, Send, Sparkles, Users, Activity, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { AiGeneratedPill } from '@/components/ui/ai-generated-pill'
 import { AiDisclaimer } from '@/components/ui/ai-disclaimer'
@@ -22,6 +22,7 @@ import type {
   AgentFilter,
   ChatSession,
   MonicaRole,
+  PlanetaryConfig,
 } from '@/lib/unified-agent-types'
 import type { CraftedAgent } from '@/lib/agent-types'
 import { unifiedAgentFactory } from '@/lib/unified-agent-factory'
@@ -38,6 +39,8 @@ interface UnifiedMultiAgentChatProps {
 
   // Initial configuration
   initialAgents?: string[]
+  initialMonicaIncluded?: boolean
+  initialMonicaRole?: MonicaRole['type']
   maxAgents?: number
   allowMonica?: boolean
   enableAutoSync?: boolean
@@ -75,10 +78,16 @@ interface UnifiedMultiAgentChatProps {
   onAgentEvolution?: (agentId: string, evolution: any) => void
 }
 
+const EMPTY_HISTORICAL_AGENTS: CraftedAgent[] = []
+const EMPTY_PLANETARY_CONFIGS: PlanetaryConfig[] = []
+const EMPTY_INITIAL_AGENTS: string[] = []
+
 export function UnifiedMultiAgentChat({
-  historicalAgents = [],
-  planetaryConfigs = [],
-  initialAgents = [],
+  historicalAgents = EMPTY_HISTORICAL_AGENTS,
+  planetaryConfigs = EMPTY_PLANETARY_CONFIGS,
+  initialAgents = EMPTY_INITIAL_AGENTS,
+  initialMonicaIncluded = false,
+  initialMonicaRole = 'guide',
   maxAgents = 6,
   allowMonica = true,
   enableAutoSync: _enableAutoSync = false,
@@ -90,7 +99,7 @@ export function UnifiedMultiAgentChat({
   messageStyle = 'default',
   modelOverrides,
   enableGroupDynamics = true,
-  enableExport: _enableExport = true,
+  enableExport = true,
   enablePresets: _enablePresets = true,
   enableMemoryPersistence = true,
   enableEraFilters: _enableEraFilters = false,
@@ -104,7 +113,6 @@ export function UnifiedMultiAgentChat({
   onAgentEvolution,
 }: UnifiedMultiAgentChatProps) {
   // Core state
-  const [availableAgents, setAvailableAgents] = useState<UnifiedAgent[]>([])
   const [selectedAgents, setSelectedAgents] = useState<UnifiedAgent[]>([])
   const [messages, setMessages] = useState<Message[]>([])
   const [inputMessage, setInputMessage] = useState('')
@@ -113,7 +121,6 @@ export function UnifiedMultiAgentChat({
   // UI state
   const [showAgentSelection, setShowAgentSelection] = useState(false)
   const [_showGroupDynamics, _setShowGroupDynamics] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
   const [viewMode, setViewMode] = useState<'chat' | 'dynamics' | 'insights'>('chat')
 
   // Filtering and search
@@ -121,9 +128,8 @@ export function UnifiedMultiAgentChat({
   const [searchQuery, setSearchQuery] = useState('')
 
   // Monica coordination
-  const [monicaIncluded, setMonicaIncluded] = useState(false)
-  const [monicaRole, setMonicaRole] = useState<MonicaRole['type']>('guide')
-  const [monicaAgent, setMonicaAgent] = useState<UnifiedAgent | null>(null)
+  const [monicaIncluded, setMonicaIncluded] = useState(initialMonicaIncluded)
+  const [monicaRole, setMonicaRole] = useState<MonicaRole['type']>(initialMonicaRole)
 
   // Group dynamics
   const [groupDynamics, setGroupDynamics] = useState<GroupDynamics | null>(null)
@@ -133,11 +139,11 @@ export function UnifiedMultiAgentChat({
   const ragEnabled = true
 
   // Session management
-  const [currentSession, setCurrentSession] = useState<ChatSession | null>(null)
+  const [sessionIdentity] = useState(() => ({ id: crypto.randomUUID(), startedAt: new Date() }))
+  const onSessionUpdateRef = useRef(onSessionUpdate)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  // Initialize available agents from props
-  useEffect(() => {
+  const availableAgents = useMemo(() => {
     const agents: UnifiedAgent[] = []
 
     // Add historical agents
@@ -150,33 +156,49 @@ export function UnifiedMultiAgentChat({
       agents.push(unifiedAgentFactory.createFromPlanetary(config))
     })
 
-    setAvailableAgents(agents)
+    return agents
   }, [historicalAgents, planetaryConfigs])
 
-  // Initialize selected agents from initialAgents prop - separate effect to avoid dependency size warning
+  const initialAgentKey = initialAgents.join(',')
+  const initializedSelection = useRef<string | null>(null)
+
+  // Keep refreshed planetary positions without restoring agents the user removed.
   useEffect(() => {
-    if (initialAgents && initialAgents.length > 0 && availableAgents.length > 0) {
+    if (availableAgents.length === 0) return
+    if (initializedSelection.current !== initialAgentKey) {
+      const initialIds = initialAgentKey.split(',')
       const preselected = availableAgents.filter(
         agent =>
-          initialAgents.includes(agent.id) ||
-          (agent.planetaryData && initialAgents.includes(agent.planetaryData.planet))
+          initialIds.includes(agent.id) ||
+          (agent.planetaryData && initialIds.includes(agent.planetaryData.planet))
       )
-      if (preselected.length > 0) {
-        setSelectedAgents(preselected)
-      }
+      initializedSelection.current = initialAgentKey
+      setSelectedAgents(preselected.slice(0, maxAgents))
+      return
     }
-    // Only run when availableAgents is populated and initialAgents changes
-  }, [availableAgents.length, initialAgents?.join(',')])
+    setSelectedAgents(previous =>
+      previous
+        .flatMap(selected => {
+          const refreshed = availableAgents.find(
+            agent =>
+              agent.id === selected.id ||
+              (selected.planetaryData &&
+                agent.planetaryData?.planet === selected.planetaryData.planet)
+          )
+          return refreshed ? [{ ...refreshed, status: selected.status }] : []
+        })
+        .slice(0, maxAgents)
+    )
+  }, [availableAgents, initialAgentKey, maxAgents])
 
   // Auto-scroll to bottom
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
+    if (messages.length > 0) messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [messages])
 
-  // Initialize Monica if allowed
-  useEffect(() => {
-    if (allowMonica && monicaIncluded && !monicaAgent) {
-      const monica = unifiedAgentFactory.createMonicaCoordinator({
+  const monicaAgent = useMemo(() => {
+    if (allowMonica && monicaIncluded) {
+      return unifiedAgentFactory.createMonicaCoordinator({
         type: monicaRole,
         capabilities: {
           synthesizeInsights: true,
@@ -188,26 +210,43 @@ export function UnifiedMultiAgentChat({
         },
         specializations: ['Group Dynamics', 'Consciousness Evolution', 'Multi-Agent Coordination'],
       })
-      setMonicaAgent(monica)
-    } else if (!monicaIncluded && monicaAgent) {
-      setMonicaAgent(null)
     }
-  }, [monicaIncluded, monicaRole, allowMonica, monicaAgent])
+    return null
+  }, [monicaIncluded, monicaRole, allowMonica])
 
-  // Update session when changes occur
-  useEffect(() => {
-    if (currentSession && onSessionUpdate) {
-      const updatedSession: ChatSession = {
-        ...currentSession,
-        agents: [...selectedAgents, ...(monicaAgent ? [monicaAgent] : [])],
-        messages,
-        groupDynamics: groupDynamics || currentSession.groupDynamics,
-        lastMessageAt: new Date(),
-      }
-      setCurrentSession(updatedSession)
-      onSessionUpdate(updatedSession)
+  const currentSession = useMemo<ChatSession>(() => {
+    const agents = [...selectedAgents, ...(monicaAgent ? [monicaAgent] : [])]
+    return {
+      ...sessionIdentity,
+      agents,
+      messages,
+      groupDynamics: groupDynamics ?? {
+        activeAgents: agents,
+        consciousnessNetwork: {
+          connections: [],
+          groupConsciousness: null,
+          dominantElements: [],
+          synergies: [],
+          tensions: [],
+        },
+        communicationPatterns: { messageFlow: {}, crossReferences: [], emergentTopics: [] },
+      },
+      lastMessageAt: messages.at(-1)?.timestamp ?? sessionIdentity.startedAt,
+      status: 'active',
+      insights: messages.flatMap(message => message.metadata?.synthesizedInsights ?? []),
+      exportable: enableExport,
     }
-  }, [selectedAgents, messages, groupDynamics, monicaAgent, currentSession, onSessionUpdate])
+  }, [sessionIdentity, selectedAgents, monicaAgent, messages, groupDynamics, enableExport])
+
+  // A consumer may update its own state in this callback. Changing the callback
+  // must not create another session update and a render loop.
+  useEffect(() => {
+    onSessionUpdateRef.current = onSessionUpdate
+  }, [onSessionUpdate])
+
+  useEffect(() => {
+    if (isOpen) onSessionUpdateRef.current?.(currentSession)
+  }, [currentSession, isOpen])
 
   // Filter available agents based on search and filters
   const filteredAgents = availableAgents.filter(agent => {
@@ -348,6 +387,9 @@ export function UnifiedMultiAgentChat({
           const event = eventLine.replace('event: ', '').trim()
           const dataStr = dataLine.replace('data: ', '').trim()
 
+          // Server failures are conversation failures, not malformed JSON.
+          if (event === 'error') throw new Error('The council could not complete its response')
+
           try {
             const parsedData = JSON.parse(dataStr)
             const allAgents = [...selectedAgents, ...(monicaAgent ? [monicaAgent] : [])]
@@ -420,8 +462,6 @@ export function UnifiedMultiAgentChat({
                   onAgentEvolution(evolution.agentId, evolution.changes)
                 })
               }
-            } else if (event === 'error') {
-              throw new Error(parsedData.error)
             }
           } catch (e) {
             console.error('Failed to parse SSE JSON chunk', e, dataStr)
@@ -476,16 +516,9 @@ export function UnifiedMultiAgentChat({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setShowSettings(!showSettings)}
-              className="border-white/20 bg-white/5 hover:bg-white/10 text-white"
-              aria-label="Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
               onClick={() => setShowAgentSelection(!showAgentSelection)}
+              aria-label={showAgentSelection ? 'Hide agent selection' : 'Show agent selection'}
+              aria-expanded={showAgentSelection}
               className="border-white/20 bg-white/5 hover:bg-white/10 text-white"
             >
               {showAgentSelection ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -496,24 +529,22 @@ export function UnifiedMultiAgentChat({
         {/* Search and filters */}
         <div className="flex gap-2 mt-2">
           <Input
+            aria-label="Search council agents"
             placeholder="Search agents..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => {
+              setSearchQuery(e.target.value)
+              setShowAgentSelection(true)
+            }}
             className="flex-1 bg-black/20 border-white/20 text-white placeholder:text-purple-300/50 focus-visible:ring-purple-500/50"
           />
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-white/20 bg-white/5 hover:bg-white/10 text-white"
-          >
-            <Filter className="w-4 h-4" />
-          </Button>
         </div>
 
         {/* Monica toggle */}
         {allowMonica && (
           <div className="flex items-center gap-2 mt-2 p-2 bg-purple-900/20 border border-purple-500/30 rounded-lg">
             <Checkbox
+              aria-label="Include Monica"
               checked={monicaIncluded}
               onCheckedChange={handleMonicaToggle}
               className="border-purple-500/50 data-[state=checked]:bg-purple-600"
@@ -522,6 +553,7 @@ export function UnifiedMultiAgentChat({
               Include Monica as {monicaRole}
             </span>
             <select
+              aria-label="Monica's role"
               value={monicaRole}
               onChange={e => setMonicaRole(e.target.value as MonicaRole['type'])}
               className="ml-auto text-xs bg-black/40 border border-purple-500/30 rounded px-2 py-1 text-white"
@@ -565,6 +597,7 @@ export function UnifiedMultiAgentChat({
                       variant="ghost"
                       size="sm"
                       onClick={() => handleAgentRemove(agent.id)}
+                      aria-label={`Remove ${agent.name}`}
                       className="h-auto p-1 text-purple-300 hover:text-white hover:bg-white/10"
                     >
                       <X className="w-3 h-3" />
@@ -582,6 +615,16 @@ export function UnifiedMultiAgentChat({
               {filteredAgents.map(agent => (
                 <div
                   key={agent.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Select ${agent.name}`}
+                  aria-pressed={selectedAgents.some(selected => selected.id === agent.id)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      handleAgentSelect(agent)
+                    }
+                  }}
                   className={`p-3 border rounded-lg cursor-pointer transition-colors hover:bg-white/5 border-white/10 ${
                     selectedAgents.find(a => a.id === agent.id)
                       ? 'bg-purple-500/20 border-purple-500/50'
@@ -841,6 +884,7 @@ export function UnifiedMultiAgentChat({
       <AiDisclaimer compact className="mb-2.5" />
       <div className="flex gap-2">
         <Input
+          aria-label="Message your council"
           value={inputMessage}
           onChange={e => setInputMessage(e.target.value)}
           placeholder={
@@ -853,6 +897,7 @@ export function UnifiedMultiAgentChat({
           className="flex-1 bg-black/40 border-white/20 text-white placeholder:text-purple-300/50 focus-visible:ring-purple-500/50"
         />
         <Button
+          aria-label="Send message"
           onClick={handleSendMessage}
           disabled={!inputMessage.trim() || selectedAgents.length === 0 || isLoading}
           className="bg-purple-600 hover:bg-purple-700 text-white border border-purple-500/50 shadow-[0_0_15px_rgba(139,92,246,0.3)]"
@@ -873,17 +918,25 @@ export function UnifiedMultiAgentChat({
   if (!isOpen) return null
 
   return (
-    <>
-      {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/50 z-[200] backdrop-blur-sm" onClick={onClose} />
-
-      {/* Floating Left Panel */}
-      <div className="fixed left-0 top-0 bottom-0 w-full max-w-2xl z-[201] flex flex-col bg-[#0c0319]/95 backdrop-blur-xl shadow-[5px_0_30px_rgba(139,92,246,0.15)] border-r border-purple-500/30 text-white animate-in slide-in-from-left duration-300">
+    <Sheet
+      open={isOpen}
+      onOpenChange={open => {
+        if (!open) onClose()
+      }}
+    >
+      <SheetContent
+        side="left"
+        overlayClassName="z-[200] bg-black/50 backdrop-blur-sm"
+        className="z-[201] flex h-dvh w-full flex-col gap-0 p-0 sm:max-w-2xl bg-[#0c0319]/95 backdrop-blur-xl shadow-[5px_0_30px_rgba(139,92,246,0.15)] border-purple-500/30 text-white"
+      >
+        <SheetDescription className="sr-only">
+          Choose participants and explore a question with your council.
+        </SheetDescription>
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-purple-500/30 bg-black/40">
+        <div className="flex shrink-0 items-center justify-between gap-3 p-4 pr-12 border-b border-purple-500/30 bg-black/40">
           <div className="flex items-center gap-3">
             <Users className="w-5 h-5 text-purple-400" />
-            <h2 className="font-semibold text-lg">{title}</h2>
+            <SheetTitle className="font-semibold text-lg">{title}</SheetTitle>
             {enableGroupDynamics && groupDynamics && (
               <Badge
                 variant="outline"
@@ -900,18 +953,10 @@ export function UnifiedMultiAgentChat({
             <div className="text-xs bg-primary/10 text-primary px-2 py-1 rounded border border-primary/20">
               RAG Active
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="hover:bg-red-900/50 text-white hover:text-red-200 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </Button>
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           {/* Custom header */}
           {customHeader && <div className="mb-4">{customHeader}</div>}
 
@@ -919,7 +964,7 @@ export function UnifiedMultiAgentChat({
           <Tabs
             value={viewMode}
             onValueChange={v => setViewMode(v as any)}
-            className="flex-1 flex flex-col"
+            className="min-h-[28rem] flex flex-col"
           >
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="chat">Chat</TabsTrigger>
@@ -927,7 +972,10 @@ export function UnifiedMultiAgentChat({
               <TabsTrigger value="insights">Insights</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="chat" className="flex-1 flex flex-col mt-4">
+            <TabsContent
+              value="chat"
+              className="flex-1 flex flex-col mt-4 data-[state=inactive]:hidden"
+            >
               {renderAgentSelection()}
 
               <Card className="flex-1 flex flex-col bg-black/20 backdrop-blur-sm border-white/10 text-white overflow-hidden">
@@ -1018,16 +1066,24 @@ export function UnifiedMultiAgentChat({
                   <CardTitle>Session Insights</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-center text-gray-500 py-8">
-                    Consciousness insights will appear here as the conversation develops
-                  </div>
+                  {currentSession.insights.length > 0 ? (
+                    <ul className="space-y-3 list-disc pl-5">
+                      {currentSession.insights.map((insight, index) => (
+                        <li key={index}>{insight}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-center text-muted-foreground py-8">
+                      No synthesized insights have been returned for this conversation yet.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>
           </Tabs>
         </div>
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   )
 }
 

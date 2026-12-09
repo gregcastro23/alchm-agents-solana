@@ -233,16 +233,18 @@ export function LivePriceIndexTicker({
             ? `${quote.name} (${quote.symbol}) ESMS Token index on Solana Devnet`
             : undefined
         }
-        className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-[#0e1014] border border-[#23262B] hover:border-[#8c947c]/60 transition-colors"
+        className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-card border border-border hover:border-[#8c947c]/60 transition-colors"
       >
         <Icon className={`w-3.5 h-3.5 ${vis.text}`} aria-hidden="true" />
-        <span className="font-mono-label text-[10px] font-bold text-[#e0e4d2]">{quote.symbol}</span>
-        <span className="font-mono-label text-[11px] text-[#e0e4d2] font-semibold">
+        <span className="font-mono-label text-[10px] font-bold text-foreground">
+          {quote.symbol}
+        </span>
+        <span className="font-mono-label text-[11px] text-foreground font-semibold">
           {formatIndex(quote)} IDX
         </span>
         <span
           className={`font-mono-label text-[9px] px-1.5 py-0.2 rounded font-bold flex items-center gap-0.5 ${
-            change.isPositive ? 'text-[#b8fc4b] bg-[#b8fc4b]/10' : 'text-[#ff7b72] bg-[#ff7b72]/10'
+            change.isPositive ? 'text-success bg-success/10' : 'text-[#ff7b72] bg-[#ff7b72]/10'
           }`}
         >
           {change.isPositive ? (
@@ -252,7 +254,7 @@ export function LivePriceIndexTicker({
           )}
           {change.text}
         </span>
-        <span className="text-[9px] font-mono-label text-[#8c947c] hidden sm:inline">
+        <span className="text-[9px] font-mono-label text-muted-foreground hidden sm:inline">
           [SKY {Math.round(quote.weight * 100)}%]
         </span>
       </div>
@@ -269,10 +271,10 @@ export function LivePriceIndexTicker({
       <span className="font-mono-label text-[10px] font-bold text-amber-300">
         TRIPLICATE: {trade.makerName} ⇄ {trade.takerName}
       </span>
-      <span className="font-mono-label text-[10px] text-[#e0e4d2]">
+      <span className="font-mono-label text-[10px] text-foreground">
         {trade.gaveAmount} {trade.gaveToken} ➔ {trade.receivedAmount} {trade.receivedToken}
       </span>
-      <span className="font-mono-label text-[9px] px-1.5 py-0.2 rounded font-bold text-[#b8fc4b] bg-[#b8fc4b]/15 border border-[#b8fc4b]/30">
+      <span className="font-mono-label text-[9px] px-1.5 py-0.2 rounded font-bold text-success bg-success/15 border border-success/30">
         +{trade.resonanceBonusPct}% REBATE
       </span>
     </div>
@@ -288,7 +290,7 @@ export function LivePriceIndexTicker({
       <span className="font-mono-label text-[10px] font-bold text-emerald-300 uppercase">
         WINDOW: {win.harmonicAspect}
       </span>
-      <span className="font-mono-label text-[9px] px-1.5 py-0.2 rounded font-bold text-[#b8fc4b] bg-[#b8fc4b]/15 border border-[#b8fc4b]/30">
+      <span className="font-mono-label text-[9px] px-1.5 py-0.2 rounded font-bold text-success bg-success/15 border border-success/30">
         +{win.bonusPct}% SYNASTRY
       </span>
     </div>
@@ -308,19 +310,22 @@ export function LivePriceIndexTicker({
   if (variant === 'ribbon') {
     return (
       <div
-        className={`w-full relative overflow-hidden bg-[#050506]/95 border-y border-[#23262B] backdrop-blur-md z-20 py-2 ${className}`}
+        className={`w-full relative overflow-hidden bg-background/95 border-y border-border backdrop-blur-md z-20 py-2 ${className}`}
         role="region"
         aria-label="Live ESMS Token index on Solana Devnet"
       >
         {/* Ambient edge fade gradients */}
-        <div className="absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-[#050506] to-transparent z-10 pointer-events-none" />
-        <div className="absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[#050506] to-transparent z-10 pointer-events-none" />
+        <div className="absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-background to-transparent z-10 pointer-events-none" />
+        <div className="absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-background to-transparent z-10 pointer-events-none" />
 
         <div className="flex items-center">
           {/* Static Left Badge */}
-          <div className="shrink-0 flex items-center gap-2 pl-4 pr-3 border-r border-[#23262B] z-20 bg-[#050506]">
-            <span className="led-dot led-green animate-pulse" aria-hidden="true" />
-            <span className="font-mono-label text-[9px] uppercase tracking-widest text-[#b8fc4b] font-bold">
+          <div className="shrink-0 flex items-center gap-2 pl-4 pr-3 border-r border-border z-20 bg-background">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full bg-success animate-pulse"
+              aria-hidden="true"
+            />
+            <span className="font-mono-label text-[9px] uppercase tracking-widest text-success font-bold">
               ESMS DEVNET INDEX
             </span>
           </div>
@@ -330,7 +335,7 @@ export function LivePriceIndexTicker({
             <div className="ticker-continuous items-center gap-8 whitespace-nowrap cursor-pointer">
               {/* Render duplicated sets for seamless continuous marquee loop */}
               {quotesList.length === 0 ? (
-                <span className="px-4 font-mono-label text-[10px] text-[#8c947c]">
+                <span className="px-4 font-mono-label text-[10px] text-muted-foreground">
                   {loading ? 'SYNCING CANONICAL ESMS ORACLE…' : (error ?? 'PRICE ORACLE OFFLINE')}
                 </span>
               ) : (
@@ -345,9 +350,9 @@ export function LivePriceIndexTicker({
           </div>
 
           {/* Right Controls */}
-          <div className="shrink-0 flex items-center gap-2 pr-4 pl-3 border-l border-[#23262B] z-20 bg-[#050506]">
+          <div className="shrink-0 flex items-center gap-2 pr-4 pl-3 border-l border-border z-20 bg-background">
             <span
-              className="font-mono-label text-[9px] px-2 py-0.5 rounded border border-[#424936] text-[#c2cab0]"
+              className="font-mono-label text-[9px] px-2 py-0.5 rounded border border-border text-secondary-foreground"
               title="Dimensionless ESMS index points — not a USD or SOL market quote"
             >
               IDX
@@ -355,7 +360,7 @@ export function LivePriceIndexTicker({
             <button
               onClick={() => refresh()}
               disabled={loading}
-              className="text-[#8c947c] hover:text-[#b8fc4b] transition-colors"
+              className="text-muted-foreground hover:text-success transition-colors"
               title="Refresh live ESMS Token index"
               aria-label="Refresh live ESMS Token index"
             >
@@ -376,21 +381,21 @@ export function LivePriceIndexTicker({
   return (
     <div className={`space-y-6 ${className}`}>
       {/* Top Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 glass-panel p-5 rounded-xl border-[#23262B]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 glass-panel p-5 rounded-xl border-border">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-[#b8fc4b]/10 rounded-lg border border-[#b8fc4b]/30">
-            <Coins className="w-6 h-6 text-[#b8fc4b]" aria-hidden="true" />
+          <div className="p-2.5 bg-success/10 rounded-lg border border-success/30">
+            <Coins className="w-6 h-6 text-success" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-headline-sm text-lg text-[#e0e4d2]">
+              <h3 className="font-headline-sm text-lg text-foreground">
                 Canonical ESMS Price Index
               </h3>
-              <span className="font-mono-label text-[9px] uppercase px-2 py-0.5 rounded border border-[#b8fc4b]/40 text-[#b8fc4b] bg-[#b8fc4b]/10">
+              <span className="font-mono-label text-[9px] uppercase px-2 py-0.5 rounded border border-success/40 text-success bg-success/10">
                 Solana Devnet · Token-2022
               </span>
             </div>
-            <p className="font-body-md text-xs text-[#8c947c] mt-0.5">
+            <p className="font-body-md text-xs text-muted-foreground mt-0.5">
               Live Solana Devnet index shared with alchm.kitchen. Index points are dimensionless;
               the separate mint and redeem rails are the only USD values.
             </p>
@@ -398,7 +403,7 @@ export function LivePriceIndexTicker({
         </div>
 
         <div className="flex items-center gap-3 self-end sm:self-center">
-          <span className="font-mono-label text-[9px] text-[#8c947c]">
+          <span className="font-mono-label text-[9px] text-muted-foreground">
             {error
               ? 'ORACLE OFFLINE'
               : lastRefreshed
@@ -411,7 +416,7 @@ export function LivePriceIndexTicker({
             disabled={loading}
             title="Refresh live ESMS Token index"
             aria-label="Refresh live ESMS Token index"
-            className="flex items-center gap-1.5 px-3 py-1.5 font-mono-label text-[10px] tracking-wider rounded border border-[#424936] text-[#c2cab0] hover:border-[#b8fc4b] hover:text-[#b8fc4b] transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 font-mono-label text-[10px] tracking-wider rounded border border-border text-secondary-foreground hover:border-success hover:text-success transition-all"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             <span>SYNC</span>
@@ -444,7 +449,7 @@ export function LivePriceIndexTicker({
       {/* Four ESMS quantity cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {quotesList.length === 0 && (
-          <div className="sm:col-span-2 lg:col-span-4 glass-panel rounded-xl p-6 border border-[#424936] font-mono-label text-xs text-[#8c947c]">
+          <div className="sm:col-span-2 lg:col-span-4 glass-panel rounded-xl p-6 border border-border font-mono-label text-xs text-muted-foreground">
             {loading
               ? 'Synchronizing the canonical ESMS oracle…'
               : (error ?? 'Price oracle offline')}
@@ -480,14 +485,14 @@ export function LivePriceIndexTicker({
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <h4 className="font-headline-sm text-base font-bold text-[#e0e4d2]">
+                        <h4 className="font-headline-sm text-base font-bold text-foreground">
                           {quote.name}
                         </h4>
-                        <span className="font-mono-label text-[9px] text-[#8c947c]">
+                        <span className="font-mono-label text-[9px] text-muted-foreground">
                           ({quote.symbol})
                         </span>
                       </div>
-                      <span className="font-mono-label text-[9px] text-[#8c947c]">
+                      <span className="font-mono-label text-[9px] text-muted-foreground">
                         {quote.contributingPlanets}
                       </span>
                     </div>
@@ -496,7 +501,7 @@ export function LivePriceIndexTicker({
                   <span
                     className={`font-mono-label text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-0.5 ${
                       change.isPositive
-                        ? 'text-[#b8fc4b] bg-[#b8fc4b]/10 border border-[#b8fc4b]/30'
+                        ? 'text-success bg-success/10 border border-success/30'
                         : 'text-[#ff7b72] bg-[#ff7b72]/10 border border-[#ff7b72]/30'
                     }`}
                   >
@@ -511,19 +516,19 @@ export function LivePriceIndexTicker({
 
                 {/* Price Display */}
                 <div className="my-4">
-                  <div className="font-mono-label text-[10px] text-[#8c947c] uppercase tracking-wider mb-0.5">
+                  <div className="font-mono-label text-[10px] text-muted-foreground uppercase tracking-wider mb-0.5">
                     Neutral Cost Index
                   </div>
-                  <div className="font-headline-lg text-2xl md:text-3xl font-bold text-[#e0e4d2] tracking-tight">
-                    {formatIndex(quote)} <span className="text-sm text-[#8c947c]">IDX</span>
+                  <div className="font-headline-lg text-2xl md:text-3xl font-bold text-foreground tracking-tight">
+                    {formatIndex(quote)} <span className="text-sm text-muted-foreground">IDX</span>
                   </div>
                   <div className="flex items-center gap-2 mt-1">
-                    <span className="font-mono-label text-[10px] text-[#8c947c]">
+                    <span className="font-mono-label text-[10px] text-muted-foreground">
                       Velocity (1h):
                     </span>
                     <span
                       className={`font-mono-label text-[10px] font-semibold ${
-                        quote.change1hPct >= 0 ? 'text-[#b8fc4b]' : 'text-[#ff7b72]'
+                        quote.change1hPct >= 0 ? 'text-success' : 'text-[#ff7b72]'
                       }`}
                     >
                       {quote.change1hPct >= 0 ? '+' : ''}
@@ -533,12 +538,12 @@ export function LivePriceIndexTicker({
                 </div>
 
                 {/* Harmonic Sparkline Curve */}
-                <div className="my-3 py-2 border-y border-[#23262B] flex items-center justify-between">
+                <div className="my-3 py-2 border-y border-border flex items-center justify-between">
                   <div className="space-y-1">
-                    <span className="font-mono-label text-[9px] text-[#8c947c] block uppercase">
+                    <span className="font-mono-label text-[9px] text-muted-foreground block uppercase">
                       Quantized Sky Share
                     </span>
-                    <span className="font-mono-label text-[11px] font-bold text-[#e0e4d2]">
+                    <span className="font-mono-label text-[11px] font-bold text-foreground">
                       {(quote.weight * 100).toFixed(2)}%
                     </span>
                   </div>
@@ -552,34 +557,34 @@ export function LivePriceIndexTicker({
                 </div>
 
                 {/* Oracle basis */}
-                <div className="mb-4 bg-[#050506]/50 rounded p-2.5 border border-[#23262B]">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono-label text-[#c2cab0]">
+                <div className="mb-4 bg-background/50 rounded p-2.5 border border-border">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono-label text-secondary-foreground">
                     <Sparkles className={`w-3 h-3 ${vis.text}`} aria-hidden="true" />
                     <span className="truncate">{data?.basis.model ?? 'Canonical ESMS oracle'}</span>
                   </div>
-                  <div className="font-body-md text-[10px] text-[#8c947c] mt-1 leading-snug">
+                  <div className="font-body-md text-[10px] text-muted-foreground mt-1 leading-snug">
                     {quote.description}
                   </div>
                 </div>
               </div>
 
               {/* Solana Mint Address & Actions Footer */}
-              <div className="pt-3 border-t border-[#23262B] space-y-2">
+              <div className="pt-3 border-t border-border space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-label text-[9px] text-[#8c947c] uppercase">
+                  <span className="font-mono-label text-[9px] text-muted-foreground uppercase">
                     Solana Devnet Mint (Token-2022)
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => copyToClipboard(quote.mintAddress, quote.axis)}
-                      className="flex items-center gap-1 font-mono-label text-[9px] px-2 py-0.5 rounded bg-[#1d2116] border border-[#424936] text-[#c2cab0] hover:text-[#b8fc4b] hover:border-[#b8fc4b] transition-colors"
+                      className="flex items-center gap-1 font-mono-label text-[9px] px-2 py-0.5 rounded bg-secondary border border-border text-secondary-foreground hover:text-success hover:border-success transition-colors"
                       title={`Copy ${quote.name} Solana Devnet mint address`}
                       aria-label={`Copy ${quote.name} Solana Devnet mint address`}
                     >
                       {isCopied ? (
                         <>
-                          <Check className="w-2.5 h-2.5 text-[#b8fc4b]" />
-                          <span className="text-[#b8fc4b]">COPIED</span>
+                          <Check className="w-2.5 h-2.5 text-success" />
+                          <span className="text-success">COPIED</span>
                         </>
                       ) : (
                         <>
@@ -592,7 +597,7 @@ export function LivePriceIndexTicker({
                       href={`https://explorer.solana.com/address/${quote.mintAddress}?cluster=devnet`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#8c947c] hover:text-[#7bd1fa] transition-colors p-0.5"
+                      className="text-muted-foreground hover:text-[#7bd1fa] transition-colors p-0.5"
                       title={`View ${quote.name} on Solana Devnet Explorer`}
                       aria-label={`View ${quote.name} on Solana Devnet Explorer`}
                     >

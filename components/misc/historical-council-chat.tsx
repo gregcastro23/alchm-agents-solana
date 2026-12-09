@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Clock,
   Users,
@@ -29,6 +29,8 @@ import {
   getOptimalMonicaRole,
   type HistoricalCouncilPreset,
 } from '@/lib/council-presets'
+
+const EMPTY_AGENT_IDS: string[] = []
 
 interface HistoricalCouncilChatProps {
   // Core functionality
@@ -64,8 +66,8 @@ export function HistoricalCouncilChat({
   onClose,
   historicalAgents,
   initialCouncil,
-  initialAgents = [],
-  filterBySelectedAgents = [],
+  initialAgents = EMPTY_AGENT_IDS,
+  filterBySelectedAgents = EMPTY_AGENT_IDS,
   title = 'Historical Council Chamber',
   maxAgents = 5,
   allowMonica = true,
@@ -94,6 +96,7 @@ export function HistoricalCouncilChat({
 
   // Load selection from localStorage
   useEffect(() => {
+    if (!isOpen) return
     if (initialCouncil || initialAgents.length > 0 || filterBySelectedAgents.length > 0) return
 
     try {
@@ -115,10 +118,11 @@ export function HistoricalCouncilChat({
     } catch (e) {
       console.warn('Failed to parse historical council selection from localStorage', e)
     }
-  }, [initialCouncil, initialAgents, filterBySelectedAgents])
+  }, [isOpen, initialCouncil, initialAgents, filterBySelectedAgents])
 
   // Save selection to localStorage
   useEffect(() => {
+    if (!isOpen) return
     try {
       localStorage.setItem(
         'historical-council-selection',
@@ -130,7 +134,7 @@ export function HistoricalCouncilChat({
     } catch (e) {
       console.warn('Failed to save to localStorage', e)
     }
-  }, [selectedPreset, customAgents])
+  }, [isOpen, selectedPreset, customAgents])
 
   // Memoized filtered presets
   const filteredPresets = useMemo(() => {
@@ -233,7 +237,7 @@ export function HistoricalCouncilChat({
       </div>
 
       {/* Filters */}
-      <div className="flex gap-4 justify-center">
+      <div className="flex flex-wrap gap-4 justify-center">
         <div className="flex items-center gap-2">
           <label htmlFor="difficulty-filter" className="text-sm font-medium">
             Difficulty:
@@ -450,27 +454,31 @@ export function HistoricalCouncilChat({
     )
   }
 
+  if (!isOpen) return null
+
   return (
     <>
       {/* Preset Selection Modal */}
-      {showPresetSelection && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-background rounded-lg w-full max-w-4xl max-h-[90vh] overflow-hidden">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">Select Historical Council</h2>
-                <Button variant="ghost" onClick={() => setShowPresetSelection(false)}>
-                  ×
-                </Button>
-              </div>
-              <ScrollArea className="max-h-[70vh]">{renderPresetSelection()}</ScrollArea>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={showPresetSelection}
+        onOpenChange={open => {
+          if (!open) onClose()
+        }}
+      >
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-w-4xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6"
+        >
+          <DialogHeader>
+            <DialogTitle>Select Historical Council</DialogTitle>
+          </DialogHeader>
+          {renderPresetSelection()}
+        </DialogContent>
+      </Dialog>
 
       {/* Main Chat Interface */}
       <UnifiedMultiAgentChat
+        key={selectedPreset?.id ?? 'custom'}
         // Core configuration
         isOpen={isOpen && !showPresetSelection}
         onClose={onClose}
@@ -478,10 +486,13 @@ export function HistoricalCouncilChat({
         variant="historical"
         // Agent configuration
         historicalAgents={historicalAgents}
-        planetaryConfigs={[]}
         initialAgents={validAgentIds}
         maxAgents={maxAgents}
-        allowMonica={selectedPreset?.includeMonica || allowMonica}
+        allowMonica={allowMonica}
+        initialMonicaIncluded={allowMonica && (selectedPreset?.includeMonica ?? false)}
+        initialMonicaRole={
+          selectedPreset?.monicaRole ?? getOptimalMonicaRole('historical', validAgentIds.length)
+        }
         // Historical-specific features
         enableGroupDynamics={true}
         enableExport={true}

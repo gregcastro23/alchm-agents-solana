@@ -428,7 +428,7 @@ export default function ChartInterpreterPage() {
   }, [chartData, chartRatingSummary])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-950/20 via-background to-purple-950/20">
+    <div className="cosmic-page min-h-screen">
       {/* Header */}
       <div className="border-b border-white/10 bg-background/85 backdrop-blur-md sticky top-0 z-40">
         <div className="container py-6">

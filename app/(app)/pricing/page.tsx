@@ -69,7 +69,7 @@ export default function PricingPage() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#0a0a1a] via-[#0d0a1e] to-[#11091e] text-white py-12 px-4">
+    <div className="cosmic-page min-h-screen text-foreground py-12 px-4">
       <div className="mx-auto max-w-5xl space-y-12">
         {/* Header */}
         <div className="text-center space-y-3">
