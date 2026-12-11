@@ -41,6 +41,8 @@ export interface PhiAxisIndexInput {
 // Golden ratio constant
 const PHI = 1.618033988749895
 
+export const PHYSICS_VERSION = 'esms-v2.0' as const
+
 // Classification thresholds based on consciousness levels
 const PHI_AXIS_INDEX_CLASSIFICATIONS: PhiAxisIndexClassification[] = [
   {

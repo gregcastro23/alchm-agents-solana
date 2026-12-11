@@ -1,16 +1,12 @@
 /**
- * Tests for planetaryFBD — the free-body-diagram builder.
+ * Tests for planetaryFBD — the free-body-diagram builder (`esms-v2.0`).
  *
- * The builder no longer accepts a caller-supplied `perPlanet` stub: it derives
- * every ESMS number from the engine's own three-layer decomposition
- * (calculateEnhancedAlchemicalFromPlanetsDetailed). That makes the cards a
- * DECOMPOSITION of the sky rather than a lookalike recomputation, so the
- * headline test here is the reconciliation invariant:
+ * Every ESMS number on a card comes from the canonical esms-v2.0 three-layer
+ * engine (`calculateEnhancedAlchemicalFromPlanetsDetailed`), so the headline
+ * invariant here is exact reconciliation including OP1 shares & `R_fp`:
  *
- *   Σ cards[].esms + totals.groundingVessel.esms === totals.esms
- *
- * The remaining suites use small hand-computable synthetic skies where the
- * expected geometry is obvious by inspection.
+ *   Σ cards[].esms + totals.groundingVessel.esms + totals.residual === totals.esms
+ *   Σ cards[].esms + totals.unattributed === totals.esms
  */
 import {
   ASPECT_GLYPHS,
@@ -25,6 +21,8 @@ import {
   type PlanetFBD,
 } from '@/lib/alchm-fbd/planetaryFBD'
 import { getAspectESMSEffect } from '@/lib/alchm-fbd/aspectESMSEffects'
+import { calculateEnhancedAlchemicalFromPlanetsDetailed } from '@/lib/alchm-fbd/planetaryAlchemyMapping'
+import { computeDecanElementalWeights, signIndexFromName } from '@/lib/physicsV2'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -33,8 +31,8 @@ import { getAspectESMSEffect } from '@/lib/alchm-fbd/aspectESMSEffects'
 type Axis = 'Spirit' | 'Essence' | 'Matter' | 'Substance'
 const AXES: Axis[] = ['Spirit', 'Essence', 'Matter', 'Substance']
 
-/** Reconciliation tolerance — the invariant is exact up to float accumulation. */
-const EPSILON = 1e-9
+/** Reconciliation tolerance — esms-v2.0 closes within <= 1e-12. */
+const EPSILON = 1e-12
 
 function byPlanet(cards: PlanetFBD[], planet: string): PlanetFBD {
   const card = cards.find(c => c.planet === planet)
@@ -94,69 +92,99 @@ describe('buildFreeBodyDiagrams — reconciliation invariant', () => {
         expect(cards).toHaveLength(10)
       })
 
-      test('Σ cards[].esms + groundingVessel.esms === totals.esms on all four axes', () => {
+      test('Σ cards[].esms + groundingVessel.esms + residual === totals.esms within 1e-12', () => {
+        expect(totals.physicsVersion).toBe('esms-v2.0')
         const vessel = totals.groundingVessel
         expect(vessel).not.toBeNull()
         const summed = sumCardEsms(cards)
 
         for (const axis of AXES) {
-          const reconciled = summed[axis] + (vessel?.esms[axis] ?? 0)
+          const reconciled = summed[axis] + (vessel?.esms[axis] ?? 0) + totals.residual[axis]
           expect(Math.abs(reconciled - totals.esms[axis])).toBeLessThan(EPSILON)
+          expect(Math.abs(summed[axis] + totals.unattributed[axis] - totals.esms[axis])).toBeLessThan(
+            EPSILON
+          )
         }
       })
 
-      test('the grounding vessel is injected when no Ascendant is supplied', () => {
+      test('the positional grounding vessel is injected when no Ascendant is supplied', () => {
         expect(totals.groundingVessel?.injected).toBe(true)
-        // Physical Vessel = flat (+1) to all four, weight 1.0, dignity Neutral.
-        for (const axis of AXES) {
-          expect(totals.groundingVessel?.esms[axis]).toBeCloseTo(1, 9)
-        }
+        // Positional Ascendant vessel for default aries degree 0 (decan 0)
+        expect(totals.groundingVessel?.esms.Spirit).toBeCloseTo(1.0, 12)
+        expect(totals.groundingVessel?.esms.Essence).toBeCloseTo(0.5, 12)
+        expect(totals.groundingVessel?.esms.Matter).toBeCloseTo(0.6, 12)
+        expect(totals.groundingVessel?.esms.Substance).toBeCloseTo(0.75, 12)
       })
 
-      test('the aspect layer is already inside totals.esms, not added on top', () => {
-        for (const axis of AXES) {
-          expect(Number.isFinite(totals.aspectModifications[axis])).toBe(true)
-        }
-        // Σ cards already carries the FULL aspect layer: each pair effect is
-        // split in half across two cards, so the halves re-add to the whole.
+      test('the aspect layer (OP1 shares) is already inside card.esms & totals.esms', () => {
+        const engine = calculateEnhancedAlchemicalFromPlanetsDetailed(RICH_SKY_POSITIONS, diurnal)
         const summed = sumCardEsms(cards)
         const vessel = totals.groundingVessel
+        const cardAspectShare: Record<Axis, number> = {
+          Spirit: cards.reduce((s, c) => s + c.aspectShare.Spirit, 0),
+          Essence: cards.reduce((s, c) => s + c.aspectShare.Essence, 0),
+          Matter: cards.reduce((s, c) => s + c.aspectShare.Matter, 0),
+          Substance: cards.reduce((s, c) => s + c.aspectShare.Substance, 0),
+        }
+        const vesselAspectShare = engine.perPlanet.Ascendant?.aspectShareEsms ?? {
+          Spirit: 0,
+          Essence: 0,
+          Matter: 0,
+          Substance: 0,
+        }
+
         for (const axis of AXES) {
-          const planetBaseLayer = summed[axis] - totals.aspectModifications[axis]
-          const engineBaseLayer =
-            totals.esms[axis] - totals.aspectModifications[axis] - (vessel?.esms[axis] ?? 0)
-          expect(planetBaseLayer).toBeCloseTo(engineBaseLayer, 9)
+          expect(Number.isFinite(totals.aspectModifications[axis])).toBe(true)
+          expect(cardAspectShare[axis] + vesselAspectShare[axis]).toBeCloseTo(
+            totals.aspectModifications[axis],
+            12
+          )
+          const planetLayer12 = summed[axis] - cardAspectShare[axis]
+          const expectedLayer12 =
+            totals.esms[axis] -
+            totals.aspectModifications[axis] -
+            ((vessel?.esms[axis] ?? 0) - vesselAspectShare[axis]) -
+            totals.residual[axis]
+          expect(planetLayer12).toBeCloseTo(expectedLayer12, 12)
         }
       })
     })
   }
 
-  test('in a DAY chart Matter/Substance come entirely from the grounding vessel', () => {
-    // Every planet maps to Spirit/Essence in the diurnal sect, so the planets'
-    // base Matter/Substance is 0 and the whole material floor is the vessel.
-    // A regression that drops the vessel makes the cards claim Q = 0 for the
-    // entire sky — which is why this is asserted separately from the sum.
+  test('in a DAY chart dual-axis Moon & inverted Uranus give Matter; Substance comes from aspects/vessel', () => {
     const { cards, totals } = buildFreeBodyDiagrams({
       positions: RICH_SKY_POSITIONS,
       diurnal: true,
     })
+    const moon = byPlanet(cards, 'Moon')
+    const uranus = byPlanet(cards, 'Uranus')
     const summed = sumCardEsms(cards)
+    const summedAspectMatter = cards.reduce((s, c) => s + c.aspectShare.Matter, 0)
+    const summedAspectSubstance = cards.reduce((s, c) => s + c.aspectShare.Substance, 0)
 
-    for (const axis of ['Matter', 'Substance'] as Axis[]) {
-      // Whatever Matter/Substance the cards carry is purely the aspect layer.
-      expect(summed[axis]).toBeCloseTo(totals.aspectModifications[axis], 9)
-      // …and the vessel supplies a real, non-zero material floor.
-      expect(totals.groundingVessel?.esms[axis]).toBeGreaterThan(0)
-    }
+    // Dual-axis Moon carries Essence & Matter in diurnal sect; inverted Uranus carries Matter in diurnal sect.
+    expect(moon.esms.Essence - moon.aspectShare.Essence).toBeGreaterThan(0)
+    expect(moon.esms.Matter - moon.aspectShare.Matter).toBeGreaterThan(0)
+    expect(uranus.esms.Matter - uranus.aspectShare.Matter).toBeGreaterThan(0)
+    expect(summed.Matter - summedAspectMatter).toBeGreaterThan(0)
+
+    // Diurnal planetary sect bases carry zero Substance; planet Substance is strictly aspect share (clamped at ESMS_CHANNEL_FLOOR = 1e-6).
+    const flooredAspectSubstance = cards.reduce(
+      (s, c) => s + Math.max(c.aspectShare.Substance, 1e-6),
+      0
+    )
+    expect(summed.Substance).toBeCloseTo(flooredAspectSubstance, 9)
+    expect(totals.groundingVessel?.esms.Substance).toBeGreaterThan(0)
   })
 
   test('in a NIGHT chart the planets themselves carry Matter', () => {
-    const { cards, totals } = buildFreeBodyDiagrams({
+    const { cards } = buildFreeBodyDiagrams({
       positions: RICH_SKY_POSITIONS,
       diurnal: false,
     })
     const summed = sumCardEsms(cards)
-    expect(summed.Matter - totals.aspectModifications.Matter).toBeGreaterThan(0)
+    const summedAspectMatter = cards.reduce((s, c) => s + c.aspectShare.Matter, 0)
+    expect(summed.Matter - summedAspectMatter).toBeGreaterThan(0)
   })
 
   test('a SUPPLIED Ascendant is still card-less, still reconciles, and is not flagged injected', () => {
@@ -173,12 +201,12 @@ describe('buildFreeBodyDiagrams — reconciliation invariant', () => {
 
     expect(cards.map(c => c.planet)).toEqual(['Venus', 'Mars'])
     expect(cards.find(c => c.planet === 'Ascendant')).toBeUndefined()
-    // Supplied rather than injected this time.
     expect(totals.groundingVessel?.injected).toBe(false)
 
     const summed = sumCardEsms(cards)
     for (const axis of AXES) {
-      const reconciled = summed[axis] + (totals.groundingVessel?.esms[axis] ?? 0)
+      const reconciled =
+        summed[axis] + (totals.groundingVessel?.esms[axis] ?? 0) + totals.residual[axis]
       expect(Math.abs(reconciled - totals.esms[axis])).toBeLessThan(EPSILON)
     }
   })
@@ -281,15 +309,25 @@ describe('aspect vectors (exact trine)', () => {
     expect(trine?.aspect?.offsetDeg).toBeCloseTo(-120, 9)
   })
 
-  test("each card carries HALF the pair's ESMS delta, so the pair re-adds to one", () => {
+  test('OP1 pair delta sums cleanly across Mars & Venus aspectShares', () => {
+    const engine = calculateEnhancedAlchemicalFromPlanetsDetailed(TRINE_SKY.positions, true)
     const mars = byPlanet(cards, 'Mars')
     const venus = byPlanet(cards, 'Venus')
+    const v2Aspect = engine.aspects[0]
     const strength = mars.vectors.find(v => v.kind === 'aspect')?.aspect?.strength ?? NaN
     const effect = getAspectESMSEffect('Mars', 'Venus', 'trine')
 
     const marsDelta = mars.vectors.find(v => v.kind === 'aspect')?.aspect?.esmsDelta
-    expect(marsDelta?.Spirit).toBeCloseTo(effect.Spirit * strength, 9)
-    expect(marsDelta?.Essence).toBeCloseTo(effect.Essence * strength, 9)
+    expect(marsDelta?.Spirit).toBeCloseTo(v2Aspect.delta.Spirit, 12)
+    expect(marsDelta?.Essence).toBeCloseTo(v2Aspect.delta.Essence, 12)
+    expect(marsDelta?.Matter).toBeCloseTo(v2Aspect.delta.Matter, 12)
+    expect(marsDelta?.Substance).toBeCloseTo(v2Aspect.delta.Substance, 12)
+    for (const axis of AXES) {
+      expect(mars.aspectShare[axis] + venus.aspectShare[axis]).toBeCloseTo(
+        v2Aspect.delta[axis],
+        12
+      )
+    }
     expect(mars.vectors.find(v => v.kind === 'aspect')?.aspect?.description).toBe(
       effect.description
     )
@@ -439,10 +477,10 @@ describe('aspect kinematics (applying / separating / degraded)', () => {
 describe('sign and sect pulls', () => {
   const { cards } = buildFreeBodyDiagrams(TRINE_SKY)
 
-  test("sign pull: 0.6 along the occupied sign's element axis", () => {
+  test("sign pull: 0.5 along the occupied sign's element axis", () => {
     const mars = byPlanet(cards, 'Mars')
     const signVec = mars.vectors.find(v => v.kind === 'sign')
-    expect(signVec?.magnitude).toBeCloseTo(0.6, 9)
+    expect(signVec?.magnitude).toBeCloseTo(0.5, 9)
     expect(signVec?.angleDeg).toBeCloseTo(ELEMENT_ANGLES.Water, 9) // cancer → Water ↓ 270°
     expect(signVec?.source).toBe('cancer')
     expect(mars.signElement).toBe('Water')
@@ -456,19 +494,24 @@ describe('sign and sect pulls', () => {
     expect(sectVec?.source).toBe('Fire')
   })
 
-  test("the elements row is the engine's 0.6 sign + 0.4 sect blend", () => {
+  test("the elements row is the engine's 0.50 sign + 0.10 decan + 0.40 sect blend", () => {
     const mars = byPlanet(cards, 'Mars')
-    expect(mars.elements.Water).toBeCloseTo(0.6, 9) // cancer
-    expect(mars.elements.Fire).toBeCloseTo(0.4, 9) // Mars diurnal sect
-    expect(mars.elements.Earth).toBeCloseTo(0, 9)
-    expect(mars.elements.Air).toBeCloseTo(0, 9)
+    const decan = computeDecanElementalWeights(signIndexFromName('cancer'), 10, true)
+    expect(mars.elements.Water).toBeCloseTo(0.5 + decan.Water, 9) // cancer sign + decan
+    expect(mars.elements.Fire).toBeCloseTo(0.4 + decan.Fire, 9) // Mars diurnal sect + decan
+    expect(mars.elements.Earth).toBeCloseTo(decan.Earth, 9)
+    expect(mars.elements.Air).toBeCloseTo(decan.Air, 9)
+    expect(
+      mars.elements.Fire + mars.elements.Water + mars.elements.Earth + mars.elements.Air
+    ).toBeCloseTo(1.0, 9)
     expect(mars.resultant.elementalPush.dominant).toBe('Water')
   })
 
   test('sect flips at night: Mars nocturnal is Water, stacking on the sign', () => {
     const { cards: night } = buildFreeBodyDiagrams({ ...TRINE_SKY, diurnal: false })
     const mars = byPlanet(night, 'Mars')
-    expect(mars.elements.Water).toBeCloseTo(1.0, 9) // 0.6 sign + 0.4 sect
+    const decan = computeDecanElementalWeights(signIndexFromName('cancer'), 10, false)
+    expect(mars.elements.Water).toBeCloseTo(0.9 + decan.Water, 9) // 0.5 sign + 0.4 sect + decan
     expect(mars.vectors.find(v => v.kind === 'sect')?.angleDeg).toBeCloseTo(ELEMENT_ANGLES.Water, 9)
   })
 })
@@ -486,65 +529,61 @@ function singleBody(planet: string, sign: string, exactLongitude: number) {
   }).cards[0]
 }
 
-describe('dignity vector', () => {
-  test('FALL (Venus in virgo): −10 ESMS points, ×0.90, dragging against the sign axis', () => {
+describe('dignity vector (5-fold manifest, DIGNITY_SCORE_DIVISOR = 50.0)', () => {
+  test('FALL (Venus in virgo at 171°): fall (-4) + triplicity (+3) = -1pt (×0.98), dragging against sign axis', () => {
     const venus = singleBody('Venus', 'virgo', 171)
 
     expect(venus.dignity.type).toBe('Fall')
-    expect(venus.dignity.esmsScale).toBe(-10)
-    expect(venus.dignity.multiplier).toBeCloseTo(0.9, 9)
+    expect(venus.dignity.esmsScale).toBe(-2)
+    expect(venus.dignity.multiplier).toBeCloseTo(0.98, 9)
 
     const dignityVec = venus.vectors.find(v => v.kind === 'dignity')
     expect(dignityVec).toBeDefined()
-    // |multiplier − 1| = 0.10 — the ESMS scale, not a 30% food-scale swing.
-    expect(dignityVec?.magnitude).toBeCloseTo(0.1, 9)
-    // virgo → Earth (180°), flipped 180° because the dignity drags.
+    expect(dignityVec?.magnitude).toBeCloseTo(0.02, 9)
     expect(dignityVec?.angleDeg).toBeCloseTo(normalizeAngle(ELEMENT_ANGLES.Earth + 180), 9)
     expect(dignityVec?.polarity).toBe('challenging')
   })
 
-  test("EXALTATION (Sun in aries): +7 ESMS points, ×1.07 — never the food scale's 1.30", () => {
+  test('EXALTATION (Sun in aries at 5°): exaltation (+4) + triplicity (+3) = +7pts (×1.14)', () => {
     const sun = singleBody('Sun', 'aries', 5)
 
     expect(sun.dignity.type).toBe('Exaltation')
-    expect(sun.dignity.esmsScale).toBe(7)
-    expect(sun.dignity.multiplier).toBeCloseTo(1.07, 9)
-    // Guard against re-introducing the ±15%-per-level food scale.
+    expect(sun.dignity.esmsScale).toBe(14)
+    expect(sun.dignity.multiplier).toBeCloseTo(1.14, 9)
     expect(sun.dignity.multiplier).not.toBeCloseTo(1.3, 2)
 
     const dignityVec = sun.vectors.find(v => v.kind === 'dignity')
-    expect(dignityVec?.magnitude).toBeCloseTo(0.07, 9)
-    // aries → Fire (90°), ALONG the axis because the dignity boosts.
+    expect(dignityVec?.magnitude).toBeCloseTo(0.14, 9)
     expect(dignityVec?.angleDeg).toBeCloseTo(ELEMENT_ANGLES.Fire, 9)
     expect(dignityVec?.polarity).toBe('harmonious')
   })
 
-  test('DOMICILE (Sun in leo): +10 ESMS points, ×1.10, along the sign axis', () => {
+  test('DOMICILE (Sun in leo at 135°): domicile (+5) + triplicity (+3) = +8pts (×1.16), along sign axis', () => {
     const sun = singleBody('Sun', 'leo', 135)
 
     expect(sun.dignity.type).toBe('Domicile')
-    expect(sun.dignity.esmsScale).toBe(10)
-    expect(sun.dignity.multiplier).toBeCloseTo(1.1, 9)
+    expect(sun.dignity.esmsScale).toBe(16)
+    expect(sun.dignity.multiplier).toBeCloseTo(1.16, 9)
 
     const dignityVec = sun.vectors.find(v => v.kind === 'dignity')
-    expect(dignityVec?.magnitude).toBeCloseTo(0.1, 9)
+    expect(dignityVec?.magnitude).toBeCloseTo(0.16, 9)
     expect(dignityVec?.angleDeg).toBeCloseTo(ELEMENT_ANGLES.Fire, 9) // leo → Fire
     expect(dignityVec?.polarity).toBe('harmonious')
   })
 
-  test('DETRIMENT (Venus in aries): −7 ESMS points, ×0.93, flipped', () => {
+  test('DETRIMENT (Venus in aries at 12°): detriment (-5) = -10 ESMS scale, ×0.90, flipped', () => {
     const venus = singleBody('Venus', 'aries', 12)
 
     expect(venus.dignity.type).toBe('Detriment')
-    expect(venus.dignity.esmsScale).toBe(-7)
-    expect(venus.dignity.multiplier).toBeCloseTo(0.93, 9)
+    expect(venus.dignity.esmsScale).toBe(-10)
+    expect(venus.dignity.multiplier).toBeCloseTo(0.9, 9)
     const dignityVec = venus.vectors.find(v => v.kind === 'dignity')
-    expect(dignityVec?.magnitude).toBeCloseTo(0.07, 9)
+    expect(dignityVec?.magnitude).toBeCloseTo(0.1, 9)
     expect(dignityVec?.angleDeg).toBeCloseTo(normalizeAngle(ELEMENT_ANGLES.Fire + 180), 9)
   })
 
-  test('NEUTRAL: no dignity vector at all (scale 0 would be a zero-length arrow)', () => {
-    const jupiter = singleBody('Jupiter', 'leo', 135)
+  test('NEUTRAL (0-fold Jupiter in aries at 8°): no dignity vector at all', () => {
+    const jupiter = singleBody('Jupiter', 'aries', 8)
 
     expect(jupiter.dignity.type).toBe('Neutral')
     expect(jupiter.dignity.esmsScale).toBe(0)
@@ -552,14 +591,13 @@ describe('dignity vector', () => {
     expect(jupiter.vectors.find(v => v.kind === 'dignity')).toBeUndefined()
   })
 
-  test('the multiplier the card reports is the one the engine applied: 1 + esmsScale/100', () => {
+  test('the multiplier the card reports equals 1 + esmsScale/100 (= 1 + score/50)', () => {
     const { cards } = buildFreeBodyDiagrams({
       positions: RICH_SKY_POSITIONS,
       diurnal: true,
     })
     for (const card of cards) {
       expect(card.dignity.multiplier).toBeCloseTo(1 + card.dignity.esmsScale / 100, 12)
-      expect([10, 7, 0, -7, -10]).toContain(card.dignity.esmsScale)
     }
   })
 })
@@ -587,19 +625,19 @@ describe('per-card normalization', () => {
   })
 
   test('a vector under 12% of the card max is clamped to the visibility floor', () => {
-    // Mars card max is the exact trine (1.0); its Fall dignity is only 0.10.
+    // Mars card max is the exact trine (1.0); its Fall dignity is 0.08 (8% < 12% floor).
     const mars = byPlanet(buildFreeBodyDiagrams(TRINE_SKY).cards, 'Mars')
     const dignity = mars.vectors.find(v => v.kind === 'dignity')
-    expect(dignity?.magnitude).toBeCloseTo(0.1, 9)
+    expect(dignity?.magnitude).toBeCloseTo(0.08, 9)
     expect(dignity?.normalized).toBeCloseTo(0.12, 9) // floored, raw preserved
   })
 
-  test('a card with no aspects normalizes against its own sign pull', () => {
-    const jupiter = singleBody('Jupiter', 'leo', 135)
+  test('a card with no aspects and zero dignity normalizes against its own sign pull (0.50)', () => {
+    const jupiter = singleBody('Jupiter', 'aries', 8)
     expect(jupiter.vectors.map(v => v.kind).sort()).toEqual(['sect', 'sign'])
-    expect(jupiter.normalizationScale).toBeCloseTo(0.6, 9)
+    expect(jupiter.normalizationScale).toBeCloseTo(0.5, 9)
     expect(jupiter.vectors.find(v => v.kind === 'sign')?.normalized).toBeCloseTo(1, 9)
-    expect(jupiter.vectors.find(v => v.kind === 'sect')?.normalized).toBeCloseTo(0.4 / 0.6, 9)
+    expect(jupiter.vectors.find(v => v.kind === 'sect')?.normalized).toBeCloseTo(0.4 / 0.5, 9)
   })
 })
 
@@ -790,7 +828,8 @@ describe('excluded aspect bodies', () => {
     // invariant still closes.
     const summed = sumCardEsms(cards)
     for (const axis of AXES) {
-      const reconciled = summed[axis] + (totals.groundingVessel?.esms[axis] ?? 0)
+      const reconciled =
+        summed[axis] + (totals.groundingVessel?.esms[axis] ?? 0) + totals.residual[axis]
       expect(Math.abs(reconciled - totals.esms[axis])).toBeLessThan(EPSILON)
     }
   })

@@ -4,6 +4,7 @@ import { AlchemicalElements } from './alchemizer-service.js'
 const GOLDEN_RATIO = 1.618033988749895
 
 export interface MonicaConstantResult {
+  physicsVersion: 'esms-v2.0'
   value: number
   components: {
     baseGoldenRatio: number
@@ -28,23 +29,29 @@ export function calculateMC(
   consciousnessLevel: number = 1
 ): MonicaConstantResult | null {
   try {
-    // Extract elemental values
+    // Extract elemental values and reject non-finite inputs explicitly (never fabricate phi)
     const { spirit, essence, matter, substance } = alchemicalElements
+    if (
+      ![spirit, essence, matter, substance, consciousnessLevel].every(
+        v => typeof v === 'number' && Number.isFinite(v)
+      )
+    ) {
+      return null
+    }
+    const axes = [spirit, essence, matter, substance].map(v => Math.max(0, v))
 
     // Calculate total elemental weight (T)
-    const totalWeight = spirit + essence + matter + substance
+    const totalWeight = axes.reduce((sum, v) => sum + v, 0)
 
-    // Calculate elemental balance (E)
-    // Balance is higher when elements are more evenly distributed
-    const mean = totalWeight / 4
-    const variance =
-      [spirit, essence, matter, substance].reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) /
-      4
+    // Normalize into unit-sum ESMS shares so esms-v2.0 chart magnitudes preserve scale-invariant balance
+    const shares = totalWeight > 0 ? axes.map(v => v / totalWeight) : [0.25, 0.25, 0.25, 0.25]
+    const mean = 0.25
+    const variance = shares.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / 4
     const standardDeviation = Math.sqrt(variance)
 
-    // Convert standard deviation to balance score (0-1, where 1 is perfect balance)
-    const maxPossibleStd = 0.5 // Maximum std dev is 0.5 when one element is 1 and others are 0
-    const elementalBalance = Math.max(0, 1 - standardDeviation / maxPossibleStd)
+    // Max std dev for a 4-element simplex vector ([1, 0, 0, 0]) is sqrt(3) / 4
+    const maxPossibleStd = Math.sqrt(3) / 4
+    const elementalBalance = totalWeight > 0 ? Math.max(0, 1 - standardDeviation / maxPossibleStd) : 0
 
     // Apply Monica Constant formula
     const elementalFactor = totalWeight > 0 ? 1 + elementalBalance / totalWeight : 1
@@ -66,6 +73,7 @@ export function calculateMC(
     )
 
     return {
+      physicsVersion: 'esms-v2.0',
       value: Math.round(monicaConstant * 1000) / 1000,
       components: {
         baseGoldenRatio: GOLDEN_RATIO,

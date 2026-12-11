@@ -13,6 +13,14 @@
  */
 
 import swisseph from 'swisseph'
+import {
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  getGravitationalInertiaV2,
+  isNewYorkSkyDiurnalLite,
+  resolveCanonicalV2Body,
+  type V2PlanetPositions,
+} from '../lib/physicsV2/index.js'
 
 export interface PlanetaryPosition {
   longitude: number // 0-360 degrees
@@ -28,10 +36,11 @@ export interface HouseSystem {
 }
 
 export interface ConsciousnessParameters {
-  spirit: number // Fire element (0-1)
-  essence: number // Air element (0-1)
-  matter: number // Water element (0-1)
-  substance: number // Earth element (0-1)
+  physicsVersion: 'esms-v2.0'
+  spirit: number
+  essence: number
+  matter: number
+  substance: number
   monicaConstant: number // (Spirit × φ + Essence) / (Matter + Substance + 1)
   planetaryInfluences: Record<
     string,
@@ -58,24 +67,22 @@ const PLANETS = {
   chiron: swisseph.SE_CHIRON,
 } as const
 
-// Planetary alchemy correspondences (from frontend alchemizer.ts)
-const PLANETARY_ALCHEMY: Record<
-  string,
-  { spirit: number; essence: number; matter: number; substance: number; element: string }
-> = {
-  sun: { spirit: 1, essence: 0, matter: 0, substance: 0, element: 'fire' },
-  moon: { spirit: 0, essence: 1, matter: 1, substance: 0, element: 'water' },
-  mercury: { spirit: 1, essence: 0, matter: 0, substance: 1, element: 'air' },
-  venus: { spirit: 0, essence: 1, matter: 1, substance: 0, element: 'water' },
-  mars: { spirit: 0, essence: 0, matter: 1, substance: 1, element: 'fire' },
-  jupiter: { spirit: 0, essence: 1, matter: 0, substance: 0, element: 'air' },
-  saturn: { spirit: 0, essence: 0, matter: 0, substance: 1, element: 'earth' },
-  uranus: { spirit: 1, essence: 0, matter: 0, substance: 0, element: 'air' },
-  neptune: { spirit: 0, essence: 1, matter: 0, substance: 0, element: 'water' },
-  pluto: { spirit: 0, essence: 0, matter: 1, substance: 0, element: 'earth' },
-}
-
 const GOLDEN_RATIO = 1.618033988749895 // φ (phi)
+const ZODIAC_SIGNS_LOWER = [
+  'aries',
+  'taurus',
+  'gemini',
+  'cancer',
+  'leo',
+  'virgo',
+  'libra',
+  'scorpio',
+  'sagittarius',
+  'capricorn',
+  'aquarius',
+  'pisces',
+] as const
+const ELEMENT_CYCLE = ['fire', 'earth', 'air', 'water'] as const
 
 /**
  * Convert Date to Julian Day Number
@@ -167,61 +174,50 @@ export function getHouseSystem(
 }
 
 /**
- * Calculate consciousness parameters from planetary positions
- * Implements the Monica Constant formula: MC = φ * (1 + E/T) * (1 + C/10)
+ * Calculate consciousness parameters from planetary positions using canonical esms-v2.0
  */
 export function calculateConsciousness(
   date: Date,
-  birthLatitude?: number,
-  birthLongitude?: number
+  _birthLatitude?: number,
+  _birthLongitude?: number
 ): ConsciousnessParameters {
   const positions = getPlanetaryPositions(date)
-
-  // Calculate alchemical totals
-  let totalSpirit = 0
-  let totalEssence = 0
-  let totalMatter = 0
-  let totalSubstance = 0
-
+  const diurnal = isNewYorkSkyDiurnalLite(date)
+  const v2Positions: V2PlanetPositions = {}
   const planetaryInfluences: Record<string, { element: string; strength: number }> = {}
 
   for (const [planet, position] of Object.entries(positions)) {
-    const alchemy = PLANETARY_ALCHEMY[planet]
-    if (!alchemy) continue
-
-    // Calculate strength based on speed (slower = more powerful influence)
-    // Retrograde planets (negative speed) have enhanced influence
-    const speedFactor = position.speed < 0 ? 1.5 : 1.0
-    const strength = (1 / (Math.abs(position.speed) + 0.1)) * speedFactor
-
-    totalSpirit += alchemy.spirit * strength
-    totalEssence += alchemy.essence * strength
-    totalMatter += alchemy.matter * strength
-    totalSubstance += alchemy.substance * strength
-
+    const canonical = resolveCanonicalV2Body(planet)
+    if (!canonical || !Number.isFinite(position.longitude)) continue
+    const normLon = ((position.longitude % 360) + 360) % 360
+    const signIdx = Math.floor(normLon / 30) % 12
+    v2Positions[canonical] = {
+      sign: ZODIAC_SIGNS_LOWER[signIdx],
+      degree: normLon % 30,
+      exactLongitude: normLon,
+      longitudeSpeed: position.speed,
+      distance: position.distance,
+    }
     planetaryInfluences[planet] = {
-      element: alchemy.element,
-      strength: strength,
+      element: ELEMENT_CYCLE[signIdx % 4],
+      strength: getGravitationalInertiaV2(canonical, position.distance),
     }
   }
 
-  // Normalize to 0-1 range
-  const maxTotal = Math.max(totalSpirit, totalEssence, totalMatter, totalSubstance, 1)
-  const spirit = totalSpirit / maxTotal
-  const essence = totalEssence / maxTotal
-  const matter = totalMatter / maxTotal
-  const substance = totalSubstance / maxTotal
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, diurnal)
+  aggregateZodiacElementalsV2(v2Positions, diurnal)
+  const { Spirit: spirit, Essence: essence, Matter: matter, Substance: substance } = detail.totals
 
   // Calculate Monica Constant: MC = φ * (1 + E/T) * (1 + C/10)
-  // Where E = Elemental Balance, T = Total Elemental Weight, C = Consciousness Level
-  const elementalBalance = spirit + essence // Air and Fire (active principles)
-  const totalElemental = spirit + essence + matter + substance
+  const elementalBalance = spirit + essence
+  const totalElemental = Math.max(spirit + essence + matter + substance, 1e-12)
   const consciousnessLevel = (spirit * GOLDEN_RATIO + essence) / (matter + substance + 1)
 
   const monicaConstant =
     GOLDEN_RATIO * (1 + elementalBalance / totalElemental) * (1 + consciousnessLevel / 10)
 
   return {
+    physicsVersion: 'esms-v2.0',
     spirit,
     essence,
     matter,

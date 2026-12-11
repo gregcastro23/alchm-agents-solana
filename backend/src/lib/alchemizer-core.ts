@@ -1,4 +1,10 @@
 import { logger } from '../utils/logger.js'
+import {
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPositions,
+} from './physicsV2/index.js'
 
 // Core constants and engine extracted into a shared module
 
@@ -84,10 +90,10 @@ export const planetInfo: Record<string, any> = {
   },
   Uranus: {
     'Dignity Effect': { Aquarius: 1, Scorpio: 2, Taurus: -3 },
-    Elements: ['Water', 'Air'],
-    Alchemy: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-    'Diurnal Element': 'Water',
-    'Nocturnal Element': 'Air',
+    Elements: ['Earth', 'Water'],
+    Alchemy: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 },
+    'Diurnal Element': 'Earth',
+    'Nocturnal Element': 'Water',
   },
   Neptune: {
     'Dignity Effect': { Pisces: 1, Cancer: 2, Virgo: -1, Capricorn: -2 },
@@ -424,21 +430,101 @@ export function getAbsoluteElementValue(elementTotals: ElementTotals): number {
   return elementTotals.Fire + elementTotals.Water + elementTotals.Air + elementTotals.Earth
 }
 
-// Full alchemize implementation ported from workspace rules
-export function alchemize(birth_info: any, horoscope_dict: any): AlchmInfo {
-  const horoscope = horoscope_dict['tropical']
-  const silent_mode = false
-  const celestialBodies = horoscope.CelestialBodies
-  let diurnal_or_nocturnal = 'Diurnal'
-  if (birth_info['hour'] < 5 || birth_info['hour'] > 17) {
-    diurnal_or_nocturnal = 'Nocturnal'
+const ZODIAC_SIGN_NAMES = [
+  'Aries',
+  'Taurus',
+  'Gemini',
+  'Cancer',
+  'Leo',
+  'Virgo',
+  'Libra',
+  'Scorpio',
+  'Sagittarius',
+  'Capricorn',
+  'Aquarius',
+  'Pisces',
+] as const
+
+const ASPECT_GROUP_KEYS: Record<string, string> = {
+  conjunction: 'All Conjunctions',
+  trine: 'All Trines',
+  square: 'All Squares',
+  opposition: 'All Oppositions',
+}
+
+function resolveBirthSect(birth_info: any): boolean {
+  if (typeof birth_info?.diurnal === 'boolean') return birth_info.diurnal
+  if (typeof birth_info?.isDiurnal === 'boolean') return birth_info.isDiurnal
+
+  if (typeof birth_info?.year === 'number' && typeof birth_info?.month === 'number') {
+    const dt = new Date(
+      Date.UTC(
+        birth_info.year,
+        birth_info.month - 1,
+        birth_info.day ?? 1,
+        birth_info.hour ?? 12,
+        birth_info.minute ?? 0,
+        0
+      )
+    )
+    if (!Number.isNaN(dt.getTime())) return isNewYorkSkyDiurnalLite(dt)
   }
-  const metadata: any = {}
-  metadata.name = 'Alchm NFT'
-  metadata.description =
-    'Alchm is unlike any other NFT collection on Earth. Just like people, no two Alchm NFTs are the same, and there is no limit on how many can exist. Your Alchm NFT has no random features, and is completely customized and unique to you. By minting, you gain permanent access to limitless information about your astrology and identity through our sites and apps.'
-  metadata.attributes = []
+
+  if (typeof birth_info?.birthDate === 'string' && birth_info.birthDate.trim()) {
+    const time =
+      typeof birth_info?.birthTime === 'string' && birth_info.birthTime.trim()
+        ? birth_info.birthTime.trim()
+        : '12:00'
+    const normalizedTime = time.length === 5 ? `${time}:00` : time
+    const dt = new Date(`${birth_info.birthDate.trim()}T${normalizedTime}Z`)
+    if (!Number.isNaN(dt.getTime())) return isNewYorkSkyDiurnalLite(dt)
+  }
+
+  return isNewYorkSkyDiurnalLite(new Date())
+}
+
+function resolveDecanLabel(degree: number): string {
+  if (degree < 10) return '1st Decan'
+  if (degree < 20) return '2nd Decan'
+  return '3rd Decan'
+}
+
+function extractEntryDegree(entry: any, fallbackDecimal?: number): number {
+  const formatted = entry?.ChartPosition?.Ecliptic?.ArcDegreesFormatted30
+  if (typeof formatted === 'string') {
+    const parsed = Number(formatted.split('°')[0])
+    if (Number.isFinite(parsed)) return parsed
+  }
+  if (typeof entry?.degree === 'number' && Number.isFinite(entry.degree)) {
+    return ((entry.degree % 30) + 30) % 30
+  }
+  if (typeof fallbackDecimal === 'number' && Number.isFinite(fallbackDecimal)) {
+    return ((fallbackDecimal % 30) + 30) % 30
+  }
+  return 0
+}
+
+function signDegreeFromLongitude(longitude: number): { sign: string; degree: number } {
+  const norm = ((longitude % 360) + 360) % 360
+  const idx = Math.floor(norm / 30) % 12
+  return { sign: ZODIAC_SIGN_NAMES[idx], degree: norm % 30 }
+}
+
+function denominatorOrOne(denom: number): number {
+  return Math.abs(denom) >= 1e-12 ? denom : 1.0
+}
+
+/**
+ * Full esms-v2.0 alchemize implementation built over physicsV2.
+ */
+export function alchemize(birth_info: any, horoscope_dict: any): AlchmInfo {
+  const horoscope = horoscope_dict?.tropical ?? horoscope_dict
+  const celestialBodies = horoscope?.CelestialBodies
+  const isDiurnal = resolveBirthSect(birth_info)
+
   const alchmInfo: any = {
+    physicsVersion: 'esms-v2.0',
+    esmsResidual: { Spirit: 0, Essence: 0, Matter: 0, Substance: 0 },
     'Sun Sign': '',
     'Major Arcana': { Sun: '', Ascendant: '' },
     'Minor Arcana': { Decan: '', Cusp: 'None' },
@@ -449,6 +535,7 @@ export function alchemize(birth_info: any, horoscope_dict: any): AlchmInfo {
       'Total Matter': 0,
       'Total Substance': 0,
       'Total Night Essence': 0,
+      'A #': 0,
     },
     'Chart Ruler': '',
     'Total Dignity Effect': createElementObject(),
@@ -504,355 +591,168 @@ export function alchemize(birth_info: any, horoscope_dict: any): AlchmInfo {
     },
   }
 
-  const rising_sign = horoscope.Ascendant['Sign']['label']
-  ;(planetInfo as any)['Ascendant']['Diurnal Element'] = signInfo[rising_sign]['Element']
-  ;(planetInfo as any)['Ascendant']['Nocturnal Element'] = signInfo[rising_sign]['Element']
-  alchmInfo['Major Arcana']['Ascendant'] = signInfo[rising_sign]['Major Tarot Card']
-
-  let planet: string, sign: string, house: string
-  let entry: any, trait_type: string, value: string
-  let sun_sign: string = ''
-  let celestial_bodies_index = 0
-  while (celestial_bodies_index < 11) {
-    if (celestial_bodies_index === 10) {
-      entry = horoscope.Ascendant
-      planet = 'Ascendant'
-    } else {
-      entry = celestialBodies['all'][celestial_bodies_index]
-      planet = entry['label']
-    }
-    alchmInfo['Planets'][planet]['Total Effect'] = createElementObject()
-    if (!silent_mode) {
-      // console.log('--- New Planet:', planet)
-    }
-
-    // Sign
-    sign = entry['Sign']['label']
-    alchmInfo['Planets'][planet]['Sign'] = sign
-    if (planet === 'Sun') {
-      trait_type = '"Sign" (Sun Sign)'
-      sun_sign = sign
-      alchmInfo['Sun Sign'] = sun_sign
-      alchmInfo['Major Arcana']['Sun'] = signInfo[sun_sign]['Major Tarot Card']
-      alchmInfo['Chart Ruler'] = signInfo[sun_sign]['Ruler']
-    } else {
-      trait_type = `${planet} Sign`
-    }
-    value = sign
-    metadata.attributes.push({ trait_type, value })
-
-    // Modality
-    const modality = signInfo[sign]['Modality']
-    alchmInfo['Planets'][planet]['Sign Modality'] = modality
-    alchmInfo[`# ${modality}`] += 1
-
-    // Diurnal and Nocturnal Elements
-    alchmInfo['Planets'][planet]['Diurnal Element'] =
-      `${signInfo[sign]['Element']} in ${planetInfo[planet]['Diurnal Element']}`
-    alchmInfo['Planets'][planet]['Nocturnal Element'] =
-      `${signInfo[sign]['Element']} in ${planetInfo[planet]['Nocturnal Element']}`
-
-    // All planets but Ascendant
-    if (planet !== 'Ascendant') {
-      // House
-      house = entry['House']['label']
-      alchmInfo['Planets'][planet]['House'] = house
-      trait_type = `${planet} House`
-      value = house
-      metadata.attributes.push({ trait_type, value })
-
-      // Degree & Decan Calculation
-      const degreeStr: string =
-        celestialBodies[planet.toLowerCase()]['ChartPosition']['Ecliptic'][
-          'ArcDegreesFormatted30'
-        ].split('°')[0]
-      const degree = Number(degreeStr)
-      let decan_value: number, decan_string: string
-      if (degreeStr.length === 1) {
-        decan_value = 1
-        decan_string = '1st Decan'
-      } else {
-        decan_value = Number(degreeStr[0]) + 1
-        if (decan_value > 3) {
-          decan_value = 3
-        }
-        if (decan_value === 2) {
-          decan_string = '2nd Decan'
-        } else {
-          decan_string = '3rd Decan'
-        }
-      }
-      alchmInfo['Planets'][planet]['Degree'] = degree
-      alchmInfo['Planets'][planet]['Decan'] = decan_string
-
-      // Dignity Effect
-      const dignity_effect = createElementObject()
-      const dignity_effect_value = planetInfo[planet]['Dignity Effect'][sign]
-      if (dignity_effect_value) {
-        if (Math.abs(dignity_effect_value) === 1 || Math.abs(dignity_effect_value) === 3) {
-          dignity_effect[signInfo[sign]['Element']] = (1 *
-            (dignity_effect_value / Math.abs(dignity_effect_value))) as number
-        }
-        if (Math.abs(dignity_effect_value) > 1) {
-          dignity_effect[planetInfo[planet]['Diurnal Element']] +=
-            1 * (dignity_effect_value / Math.abs(dignity_effect_value))
-          dignity_effect[planetInfo[planet]['Nocturnal Element']] +=
-            1 * (dignity_effect_value / Math.abs(dignity_effect_value))
-        }
-      }
-      alchmInfo['Planets'][planet]['Dignity Effect'] = dignity_effect
-      alchmInfo['Planets'][planet]['Total Effect'] = combineElementObjects(
-        alchmInfo['Planets'][planet]['Total Effect'],
-        dignity_effect
-      )
-      alchmInfo['Total Dignity Effect'] = combineElementObjects(
-        alchmInfo['Total Dignity Effect'],
-        dignity_effect
-      )
-
-      // Minor Arcana for Decan & Cusp (Sun only)
-      if (planet === 'Sun') {
-        alchmInfo['Minor Arcana']['Decan'] = signInfo[sun_sign]['Minor Tarot Cards'][decan_string]
-        if (degree < 1 || degree > 29) {
-          let new_sign_number: number
-          let sign_index = 0
-          while (signs[sign_index] !== sign) {
-            sign_index += 1
-          }
-          if (degree < 1) {
-            new_sign_number = (sign_index - 1) % 12
-            alchmInfo['Minor Arcana']['Cusp'] =
-              signInfo[signs[new_sign_number]]['Minor Tarot Cards']['3rd Decan']
-          } else if (degree > 29) {
-            new_sign_number = (sign_index + 1) % 12
-            alchmInfo['Minor Arcana']['Cusp'] =
-              signInfo[signs[new_sign_number]]['Minor Tarot Cards']['1st Decan']
-          }
-        }
-      }
-
-      // Decan Specific Elemental Effects
-      const decan_effect = createElementObject()
-      let planet_index = 0
-      while (planet_index < signInfo[sign]['Decan Effects'][decan_string].length) {
-        if (planet === signInfo[sign]['Decan Effects'][decan_string][planet_index]) {
-          decan_effect[signInfo[sign]['Element']] += 1
-        }
-        planet_index += 1
-      }
-      alchmInfo['Planets'][planet]['Decan Effect'] = decan_effect
-      alchmInfo['Planets'][planet]['Total Effect'] = combineElementObjects(
-        alchmInfo['Planets'][planet]['Total Effect'],
-        decan_effect
-      )
-      alchmInfo['Total Decan Effect'] = combineElementObjects(
-        alchmInfo['Total Decan Effect'],
-        decan_effect
-      )
-
-      // Degree Specific Elemental Effect
-      const degree_effect = createElementObject()
-      if (signInfo[sign]['Degree Effects'][planet]) {
-        const degree_minimum = signInfo[sign]['Degree Effects'][planet][0]
-        const degree_maximum = signInfo[sign]['Degree Effects'][planet][1]
-        if (degree >= degree_minimum && degree < degree_maximum) {
-          degree_effect[planetInfo[planet]['Diurnal Element']] += 1
-          degree_effect[planetInfo[planet]['Nocturnal Element']] += 1
-        }
-      }
-      alchmInfo['Planets'][planet]['Degree Effect'] = degree_effect
-      alchmInfo['Planets'][planet]['Total Effect'] = combineElementObjects(
-        alchmInfo['Planets'][planet]['Total Effect'],
-        degree_effect
-      )
-      alchmInfo['Total Degree Effect'] = combineElementObjects(
-        alchmInfo['Total Degree Effect'],
-        degree_effect
-      )
-
-      // Elemental Effect
-      const elemental_effect = createElementObject()
-      if (planet !== 'Sun' && planet !== 'Moon') {
-        if (planetInfo[planet]['Diurnal Element'] === signInfo[sign]['Element']) {
-          elemental_effect[signInfo[sign]['Element']] += 1
-        } else if (planetInfo[planet]['Nocturnal Element'] === signInfo[sign]['Element']) {
-          elemental_effect[signInfo[sign]['Element']] += 1
-        } else {
-          elemental_effect[signInfo[sign]['Element']] -= 1
-        }
-      } else {
-        if (planetInfo[planet][`${diurnal_or_nocturnal} Element`] === signInfo[sign]['Element']) {
-          elemental_effect[signInfo[sign]['Element']] += 1
-        }
-      }
-      alchmInfo['Planets'][planet]['Elemental Effect'] = elemental_effect
-      alchmInfo['Planets'][planet]['Total Effect'] = combineElementObjects(
-        alchmInfo['Planets'][planet]['Total Effect'],
-        elemental_effect
-      )
-      alchmInfo['Total Elemental Effect'] = combineElementObjects(
-        alchmInfo['Total Elemental Effect'],
-        elemental_effect
-      )
-
-      // Aspect Effects
-      alchmInfo['Planets'][planet]['Aspects'] = {}
-      alchmInfo['Planets'][planet]['Aspects']['Total Effect'] = createElementObject()
-      const aspect_list = horoscope.Aspects['points'][planet.toLowerCase()]
-      let aspect_type: string, aspect_planet: string, aspect_effect: ElementTotals, aspect_dict: any
-      let aspect_list_index = 0
-      while (aspect_list && aspect_list_index < aspect_list.length) {
-        aspect_dict = {}
-        aspect_type = capitalize(aspect_list[aspect_list_index]['aspectKey'])
-        if (!alchmInfo['Planets'][planet]['Aspects'][aspect_type]) {
-          alchmInfo['Planets'][planet]['Aspects'][aspect_type] = {
-            'Total Effect': createElementObject(),
-          }
-        }
-        if (aspect_list[aspect_list_index]['point1Label'] !== planet) {
-          aspect_planet = aspect_list[aspect_list_index]['point1Label']
-        } else {
-          aspect_planet = aspect_list[aspect_list_index]['point2Label']
-        }
-        aspect_dict['Planets'] = [planet, aspect_planet]
-        aspect_effect = createElementObject()
-        if ((planetInfo as any)[aspect_planet]) {
-          if (aspect_type === 'Conjunction') {
-            aspect_effect[signInfo[sign]['Element']] += 2
-          } else if (aspect_type === 'Opposition') {
-            aspect_effect[signInfo[sign]['Element']] -= 2
-          } else if (aspect_type === 'Trine') {
-            aspect_effect[signInfo[sign]['Element']] += 1
-          } else if (aspect_type === 'Square') {
-            if (aspect_planet === 'Ascendant') {
-              aspect_effect[signInfo[sign]['Element']] += 1
-            } else {
-              aspect_effect[signInfo[sign]['Element']] -= 1
-            }
-          }
-        }
-        alchmInfo['Planets'][planet]['Aspects'][aspect_type][aspect_planet] = aspect_effect
-        alchmInfo['Planets'][planet]['Aspects'][aspect_type]['Total Effect'] =
-          combineElementObjects(
-            aspect_effect,
-            alchmInfo['Planets'][planet]['Aspects'][aspect_type]['Total Effect']
-          )
-        alchmInfo['Planets'][planet]['Aspects']['Total Effect'] = combineElementObjects(
-          aspect_effect,
-          alchmInfo['Planets'][planet]['Aspects']['Total Effect']
-        )
-        alchmInfo['Planets'][planet]['Total Effect'] = combineElementObjects(
-          aspect_effect,
-          alchmInfo['Planets'][planet]['Total Effect']
-        )
-        alchmInfo['Total Aspect Effect'] = combineElementObjects(
-          aspect_effect,
-          alchmInfo['Total Aspect Effect']
-        )
-        aspect_dict['Effects'] = aspect_effect
-        aspect_dict['Sign'] = sign
-        if (alchmInfo[`All ${aspect_type}s`]) {
-          let aspect_dict_index = 0
-          let pair_already_recorded = false
-          while (aspect_dict_index < alchmInfo[`All ${aspect_type}s`].length) {
-            if (
-              alchmInfo[`All ${aspect_type}s`][aspect_dict_index]['Planets'].includes(planet) &&
-              alchmInfo[`All ${aspect_type}s`][aspect_dict_index]['Planets'].includes(aspect_planet)
-            ) {
-              pair_already_recorded = true
-              alchmInfo[`All ${aspect_type}s`][aspect_dict_index]['Effects'] =
-                combineElementObjects(
-                  aspect_effect,
-                  alchmInfo[`All ${aspect_type}s`][aspect_dict_index]['Effects']
-                )
-            }
-            aspect_dict_index += 1
-          }
-          if (!pair_already_recorded) {
-            alchmInfo[`All ${aspect_type}s`].push(aspect_dict)
-          }
-        }
-        aspect_list_index += 1
-      }
-
-      // Alchemy Values - always last
-      const total_effect_multiplier = getAbsoluteElementValue(
-        alchmInfo['Planets'][planet]['Total Effect']
-      )
-      alchmInfo['Planets'][planet]['Total Effect Multiplier'] = total_effect_multiplier
-      const base_alchemy_values = planetInfo[planet]['Alchemy']
-      const alchemy_values: any = {}
-      if (base_alchemy_values['Spirit']) {
-        const spirit_bonus = base_alchemy_values['Spirit'] * total_effect_multiplier
-        alchemy_values['Spirit'] = spirit_bonus
-        alchmInfo['Alchemy Effects']['Total Spirit'] += spirit_bonus
-        alchemy_values['Day Alchemy'] = { Spirit: spirit_bonus }
-      }
-      if (base_alchemy_values['Essence']) {
-        const essence_bonus = base_alchemy_values['Essence'] * total_effect_multiplier
-        alchemy_values['Essence'] = essence_bonus
-        alchmInfo['Alchemy Effects']['Total Essence'] += essence_bonus
-        if (alchemy_values['Spirit']) {
-          alchemy_values['Night Alchemy'] = { Essence: essence_bonus }
-          alchmInfo['Alchemy Effects']['Total Night Essence'] += essence_bonus
-        } else {
-          alchemy_values['Day Alchemy'] = { Essence: essence_bonus }
-          alchmInfo['Alchemy Effects']['Total Day Essence'] += essence_bonus
-        }
-      }
-      if (base_alchemy_values['Matter']) {
-        const matter_bonus = base_alchemy_values['Matter'] * total_effect_multiplier
-        alchemy_values['Matter'] = matter_bonus
-        alchmInfo['Alchemy Effects']['Total Matter'] += matter_bonus
-        alchemy_values['Night Alchemy'] = { Matter: matter_bonus }
-      }
-      if (base_alchemy_values['Substance']) {
-        const substance_bonus = base_alchemy_values['Substance'] * total_effect_multiplier
-        alchemy_values['Substance'] = substance_bonus
-        alchmInfo['Alchemy Effects']['Total Substance'] += substance_bonus
-        alchemy_values['Night Alchemy'] = { Substance: substance_bonus }
-      }
-      alchmInfo['Planets'][planet]['Alchemy Effects'] = alchemy_values
-    }
-    celestial_bodies_index += 1
+  const ascEntry = horoscope?.Ascendant
+  const risingLon = ascEntry?.ChartPosition?.Ecliptic?.DecimalDegrees
+  const risingSign =
+    ascEntry?.Sign?.label ??
+    (typeof risingLon === 'number' ? signDegreeFromLongitude(risingLon).sign : undefined)
+  if (risingSign && signInfo[risingSign]) {
+    alchmInfo['Major Arcana']['Ascendant'] = signInfo[risingSign]['Major Tarot Card']
   }
 
-  // Totals
-  alchmInfo['Total Effect Value'] = combineElementObjects(
-    alchmInfo['Total Dignity Effect'],
-    alchmInfo['Total Effect Value']
-  )
-  alchmInfo['Total Effect Value'] = combineElementObjects(
-    alchmInfo['Total Decan Effect'],
-    alchmInfo['Total Effect Value']
-  )
-  alchmInfo['Total Effect Value'] = combineElementObjects(
-    alchmInfo['Total Degree Effect'],
-    alchmInfo['Total Effect Value']
-  )
-  alchmInfo['Total Effect Value'] = combineElementObjects(
-    alchmInfo['Total Aspect Effect'],
-    alchmInfo['Total Effect Value']
-  )
-  alchmInfo['Total Effect Value'] = combineElementObjects(
-    alchmInfo['Total Elemental Effect'],
-    alchmInfo['Total Effect Value']
-  )
-  alchmInfo['Dominant Element'] = getElementRanking(alchmInfo['Total Effect Value'])[1]
+  const v2Positions: V2PlanetPositions = {}
+  const bodyOrder = [
+    'Sun',
+    'Moon',
+    'Mercury',
+    'Venus',
+    'Mars',
+    'Jupiter',
+    'Saturn',
+    'Uranus',
+    'Neptune',
+    'Pluto',
+    'Ascendant',
+  ]
 
-  alchmInfo['Total Chart Absolute Effect'] = getAbsoluteElementValue(
-    alchmInfo['Total Effect Value']
-  )
+  let modalityCounted = 0
+  for (let i = 0; i < bodyOrder.length; i++) {
+    const planet = bodyOrder[i]
+    const entry =
+      planet === 'Ascendant'
+        ? ascEntry
+        : celestialBodies?.all?.[i] ?? celestialBodies?.[planet.toLowerCase()]
+    if (!entry) continue
+
+    const decimalLon =
+      entry?.ChartPosition?.Ecliptic?.DecimalDegrees ??
+      (typeof entry?.exactLongitude === 'number' ? entry.exactLongitude : undefined) ??
+      (typeof entry?.longitude === 'number' ? entry.longitude : undefined)
+    const fallbackSignDeg =
+      typeof decimalLon === 'number' && Number.isFinite(decimalLon)
+        ? signDegreeFromLongitude(decimalLon)
+        : undefined
+    const sign: string | undefined =
+      entry?.Sign?.label ?? entry?.sign ?? fallbackSignDeg?.sign
+    if (!sign || !signInfo[sign]) continue
+
+    const degree = extractEntryDegree(entry, decimalLon)
+    const speed =
+      typeof entry?.longitudeSpeed === 'number'
+        ? entry.longitudeSpeed
+        : typeof entry?.speed === 'number'
+          ? entry.speed
+          : undefined
+    const distance =
+      typeof entry?.distance === 'number'
+        ? entry.distance
+        : typeof entry?.distanceAu === 'number'
+          ? entry.distanceAu
+          : undefined
+
+    v2Positions[planet] = {
+      sign: sign.toLowerCase(),
+      degree,
+      ...(typeof decimalLon === 'number' && Number.isFinite(decimalLon)
+        ? { exactLongitude: decimalLon }
+        : {}),
+      ...(typeof speed === 'number' && Number.isFinite(speed) ? { longitudeSpeed: speed } : {}),
+      ...(typeof distance === 'number' && Number.isFinite(distance) ? { distance } : {}),
+    }
+
+    const modality = signInfo[sign]['Modality']
+    alchmInfo['Planets'][planet]['Sign'] = sign
+    alchmInfo['Planets'][planet]['Sign Modality'] = modality
+    alchmInfo['Planets'][planet]['Degree'] = degree
+    alchmInfo['Planets'][planet]['Total Effect'] = createElementObject()
+    alchmInfo[`# ${modality}`] += 1
+    modalityCounted += 1
+
+    if (planet === 'Sun') {
+      alchmInfo['Sun Sign'] = sign
+      alchmInfo['Major Arcana']['Sun'] = signInfo[sign]['Major Tarot Card']
+      alchmInfo['Chart Ruler'] = signInfo[sign]['Ruler']
+      const decanString = resolveDecanLabel(degree)
+      alchmInfo['Minor Arcana']['Decan'] = signInfo[sign]['Minor Tarot Cards'][decanString]
+      if (degree < 1 || degree > 29) {
+        const signIndex = Object.values(signs).indexOf(sign)
+        if (signIndex >= 0) {
+          if (degree < 1) {
+            const prevSign = signs[(signIndex + 11) % 12]
+            alchmInfo['Minor Arcana']['Cusp'] = signInfo[prevSign]['Minor Tarot Cards']['3rd Decan']
+          } else {
+            const nextSign = signs[(signIndex + 1) % 12]
+            alchmInfo['Minor Arcana']['Cusp'] = signInfo[nextSign]['Minor Tarot Cards']['1st Decan']
+          }
+        }
+      }
+    }
+
+    if (planet !== 'Ascendant') {
+      if (entry?.House?.label) {
+        alchmInfo['Planets'][planet]['House'] = entry.House.label
+      }
+      alchmInfo['Planets'][planet]['Decan'] = resolveDecanLabel(degree)
+    }
+  }
+
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, isDiurnal)
+  const elementals = aggregateZodiacElementalsV2(v2Positions, isDiurnal)
+
+  alchmInfo.esmsResidual = { ...detail.residual }
+
+  for (const [planet, contribution] of Object.entries(detail.perPlanet)) {
+    if (!alchmInfo['Planets'][planet]) {
+      alchmInfo['Planets'][planet] = {}
+    }
+    alchmInfo['Planets'][planet]['Total Effect Multiplier'] = contribution.dignityMultiplier
+    alchmInfo['Planets'][planet]['Dignity Type'] = contribution.dignityType
+    alchmInfo['Planets'][planet]['Dignity Folds'] = contribution.dignityFolds
+    alchmInfo['Planets'][planet]['Alchemy Effects'] = {
+      Spirit: contribution.esms.Spirit,
+      Essence: contribution.esms.Essence,
+      Matter: contribution.esms.Matter,
+      Substance: contribution.esms.Substance,
+      layer12: contribution.layer12Esms,
+      aspectShare: contribution.aspectShareEsms,
+    }
+  }
+
+  for (const aspect of detail.aspects) {
+    const groupKey = ASPECT_GROUP_KEYS[String(aspect.type).toLowerCase()]
+    if (groupKey && Array.isArray(alchmInfo[groupKey])) {
+      alchmInfo[groupKey].push({
+        Planets: [aspect.planet1, aspect.planet2],
+        delta: aspect.delta,
+        orb: aspect.orb,
+        phase: aspect.kinematicState,
+      })
+    }
+  }
+
+  alchmInfo['Alchemy Effects']['Total Spirit'] = detail.totals.Spirit
+  alchmInfo['Alchemy Effects']['Total Essence'] = detail.totals.Essence
+  alchmInfo['Alchemy Effects']['Total Matter'] = detail.totals.Matter
+  alchmInfo['Alchemy Effects']['Total Substance'] = detail.totals.Substance
+  alchmInfo['Alchemy Effects']['Total Day Essence'] = isDiurnal ? detail.totals.Essence : 0
+  alchmInfo['Alchemy Effects']['Total Night Essence'] = isDiurnal ? 0 : detail.totals.Essence
   alchmInfo['Alchemy Effects']['A #'] =
-    alchmInfo['Alchemy Effects']['Total Spirit'] +
-    alchmInfo['Alchemy Effects']['Total Essence'] +
-    alchmInfo['Alchemy Effects']['Total Matter'] +
-    alchmInfo['Alchemy Effects']['Total Substance']
+    detail.totals.Spirit + detail.totals.Essence + detail.totals.Matter + detail.totals.Substance
 
-  // Modality Percentages & Dominance
-  alchmInfo['% Cardinal'] = alchmInfo['# Cardinal'] / 11
-  alchmInfo['% Fixed'] = alchmInfo['# Fixed'] / 11
-  alchmInfo['% Mutable'] = alchmInfo['# Mutable'] / 11
+  alchmInfo['Total Effect Value'] = {
+    Fire: elementals.Fire,
+    Water: elementals.Water,
+    Air: elementals.Air,
+    Earth: elementals.Earth,
+  }
+  alchmInfo['Total Elemental Effect'] = { ...alchmInfo['Total Effect Value'] }
+  alchmInfo['Dominant Element'] = getElementRanking(alchmInfo['Total Effect Value'])[1]
+  alchmInfo['Total Chart Absolute Effect'] = getAbsoluteElementValue(alchmInfo['Total Effect Value'])
+
+  const divisor = modalityCounted > 0 ? modalityCounted : 11
+  alchmInfo['% Cardinal'] = alchmInfo['# Cardinal'] / divisor
+  alchmInfo['% Fixed'] = alchmInfo['# Fixed'] / divisor
+  alchmInfo['% Mutable'] = alchmInfo['# Mutable'] / divisor
   if (
     alchmInfo['% Cardinal'] >= alchmInfo['% Fixed'] &&
     alchmInfo['% Cardinal'] >= alchmInfo['% Mutable']
@@ -863,30 +763,22 @@ export function alchemize(birth_info: any, horoscope_dict: any): AlchmInfo {
     alchmInfo['% Fixed'] >= alchmInfo['% Mutable']
   ) {
     alchmInfo['Dominant Modality'] = 'Fixed'
-  } else if (
-    alchmInfo['% Mutable'] >= alchmInfo['% Cardinal'] &&
-    alchmInfo['% Mutable'] >= alchmInfo['% Fixed']
-  ) {
+  } else {
     alchmInfo['Dominant Modality'] = 'Mutable'
   }
 
-  // Heat, Entropy, Reactivity, Energy
-  const fire = alchmInfo['Total Effect Value']['Fire']
-  const water = alchmInfo['Total Effect Value']['Water']
-  const air = alchmInfo['Total Effect Value']['Air']
-  const earth = alchmInfo['Total Effect Value']['Earth']
-  const spirit = alchmInfo['Alchemy Effects']['Total Spirit']
-  const essence = alchmInfo['Alchemy Effects']['Total Essence']
-  const matter = alchmInfo['Alchemy Effects']['Total Matter']
-  const substance = alchmInfo['Alchemy Effects']['Total Substance']
+  const { Fire: fire, Water: water, Air: air, Earth: earth } = alchmInfo['Total Effect Value']
+  const { Spirit: spirit, Essence: essence, Matter: matter, Substance: substance } = detail.totals
 
   alchmInfo['Heat'] =
-    (spirit ** 2 + fire ** 2) / (substance + essence + matter + water + air + earth) ** 2
+    (spirit ** 2 + fire ** 2) /
+    denominatorOrOne((substance + essence + matter + water + air + earth) ** 2)
   alchmInfo['Entropy'] =
-    (spirit ** 2 + substance ** 2 + fire ** 2 + air ** 2) / (essence + matter + earth + water) ** 2
+    (spirit ** 2 + substance ** 2 + fire ** 2 + air ** 2) /
+    denominatorOrOne((essence + matter + earth + water) ** 2)
   alchmInfo['Reactivity'] =
     (spirit ** 2 + substance ** 2 + essence ** 2 + fire ** 2 + air ** 2 + water ** 2) /
-    (matter + earth) ** 2
+    denominatorOrOne((matter + earth) ** 2)
   alchmInfo['Energy'] = alchmInfo['Heat'] - alchmInfo['Reactivity'] * alchmInfo['Entropy']
 
   return alchmInfo

@@ -1,7 +1,77 @@
 import { logger } from '../utils/logger.js'
-import { PLANETARY_HOUR_SEQUENCE } from './planetary-hours.js'
 import { alchemize as alchemizeCore } from '../lib/alchemizer-core.js'
 import { cacheService } from './cache.js'
+import { swissEphemerisService } from './swiss-ephemeris.js'
+import {
+  calculateAlchemicalFromPlanetsDetailedV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPositions,
+} from '../lib/physicsV2/index.js'
+
+const ZODIAC_SIGNS_LOWER = [
+  'aries',
+  'taurus',
+  'gemini',
+  'cancer',
+  'leo',
+  'virgo',
+  'libra',
+  'scorpio',
+  'sagittarius',
+  'capricorn',
+  'aquarius',
+  'pisces',
+] as const
+
+const EPHEMERIS_KEY_TO_BODY: Record<string, string> = {
+  sun: 'Sun',
+  moon: 'Moon',
+  mercury: 'Mercury',
+  venus: 'Venus',
+  mars: 'Mars',
+  jupiter: 'Jupiter',
+  saturn: 'Saturn',
+  uranus: 'Uranus',
+  neptune: 'Neptune',
+  pluto: 'Pluto',
+}
+
+function resolveUtcDateFromBirthData(birthData: SimpleBirthData | FullBirthInfo): Date {
+  const b = birthData as Record<string, any>
+  if (typeof b.year === 'number' && typeof b.month === 'number') {
+    const dt = new Date(
+      Date.UTC(b.year, b.month - 1, b.day ?? 1, b.hour ?? 12, b.minute ?? 0, 0)
+    )
+    if (!Number.isNaN(dt.getTime())) return dt
+  }
+  if (typeof b.birthDate === 'string' && b.birthDate.trim()) {
+    const time =
+      typeof b.birthTime === 'string' && b.birthTime.trim() ? b.birthTime.trim() : '12:00'
+    const normalizedTime = time.length === 5 ? `${time}:00` : time
+    const dt = new Date(`${b.birthDate.trim()}T${normalizedTime}Z`)
+    if (!Number.isNaN(dt.getTime())) return dt
+  }
+  throw new Error('Unable to resolve UTC date from birthData for esms-v2.0 calculation')
+}
+
+function buildV2PositionsAtDate(date: Date): V2PlanetPositions {
+  const raw = swissEphemerisService.getPlanetaryPositions(date)
+  const positions: V2PlanetPositions = {}
+  for (const [key, body] of Object.entries(EPHEMERIS_KEY_TO_BODY)) {
+    const pos = raw[key]
+    if (!pos || !Number.isFinite(pos.longitude)) continue
+    const normLon = ((pos.longitude % 360) + 360) % 360
+    const signIdx = Math.floor(normLon / 30) % 12
+    positions[body] = {
+      sign: ZODIAC_SIGNS_LOWER[signIdx],
+      degree: normLon % 30,
+      exactLongitude: normLon,
+      longitudeSpeed: pos.speed,
+      distance: pos.distance,
+    }
+  }
+  return positions
+}
 
 export interface AlchemicalElements {
   spirit: number
@@ -38,11 +108,11 @@ export interface PlanetaryPosition {
 export function validateTokenEquilibrium(tokens: ElementalTokens): TokenEquilibrium {
   const { spirit, essence, matter, substance } = tokens
 
-  // Traditional Elemental Derivations:
-  // - Spirit: Divine masculine, active principle (Sun, Mercury, Jupiter, Saturn)
-  // - Essence: Divine feminine, passive principle (Moon, Venus, Mars, Uranus, Neptune, Pluto)
-  // - Matter: Physical manifestation, concrete reality (Moon, Venus, Mars, Saturn, Uranus, Pluto)
-  // - Substance: Material foundation, earthly stability (Mercury, Neptune)
+  // Canonical esms-v2.0 planetary correspondences:
+  // - Spirit: Sun, Mercury, Jupiter, Saturn (diurnal), Night Moon
+  // - Essence: Day Moon, Venus, Mars (nocturnal), Jupiter, Saturn (nocturnal), Neptune, Pluto
+  // - Matter: Moon, Venus, Mars, Uranus, Pluto
+  // - Substance: Mercury, Neptune
 
   // Validate natural elemental flow rather than forced equilibrium
   // Elements should reflect planetary influences, not mathematical balance
@@ -80,12 +150,12 @@ export function calculateStabilizationAdjustment(
 ): Partial<ElementalTokens> {
   const adjustment: Partial<ElementalTokens> = {}
 
-  // Define healthy ranges for each element based on planetary rulerships
+  // Healthy ranges recalibrated for esms-v2.0 canonical magnitudes
   const tokenStabilization = {
-    spirit: { min: 0.2, max: 2.0, equilibrium: 1.0 },
-    essence: { min: 0.5, max: 2.5, equilibrium: 1.2 },
-    matter: { min: 0.5, max: 2.5, equilibrium: 1.1 },
-    substance: { min: 0.1, max: 1.5, equilibrium: 0.9 },
+    spirit: { min: 0.5, max: 5.0, equilibrium: 2.5 },
+    essence: { min: 0.5, max: 4.5, equilibrium: 2.0 },
+    matter: { min: 0.5, max: 4.5, equilibrium: 2.0 },
+    substance: { min: 0.25, max: 2.5, equilibrium: 1.0 },
   }
 
   // Individual element stabilization based on planetary rulership ranges
@@ -112,7 +182,7 @@ export function calculateStabilizationAdjustment(
     const spiritAdjustment = adjustment.spirit - tokens.spirit
     const essenceAdjustment = adjustment.essence - tokens.essence
 
-    if (Math.abs(spiritAdjustment - essenceAdjustment) > 0.5) {
+    if (Math.abs(spiritAdjustment - essenceAdjustment) > 1.0) {
       // Adjustments are too divergent - harmonize them
       const averageAdjustment = (spiritAdjustment + essenceAdjustment) / 2
       adjustment.spirit = tokens.spirit + averageAdjustment
@@ -125,7 +195,7 @@ export function calculateStabilizationAdjustment(
     const matterAdjustment = adjustment.matter - tokens.matter
     const substanceAdjustment = adjustment.substance - tokens.substance
 
-    if (Math.abs(matterAdjustment - substanceAdjustment) > 0.5) {
+    if (Math.abs(matterAdjustment - substanceAdjustment) > 1.0) {
       // Adjustments are too divergent - harmonize them
       const averageAdjustment = (matterAdjustment + substanceAdjustment) / 2
       adjustment.matter = tokens.matter + averageAdjustment
@@ -147,85 +217,57 @@ export function calculateStabilizationAdjustment(
   return adjustment
 }
 
-function calculateCurrentMomentSimple(): AlchemicalElements {
-  const hour = new Date().getHours()
-  const dayOfYear = Math.floor(
-    (Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / (1000 * 60 * 60 * 24)
-  )
-  const currentPlanet = PLANETARY_HOUR_SEQUENCE[hour % 7]
-  const planetaryAlchemy: Record<string, AlchemicalElements> = {
-    Sun: { spirit: 1.0, essence: 0.0, matter: 0.0, substance: 0.0, aNumber: 0 },
-    Moon: { spirit: 0.0, essence: 0.5, matter: 0.5, substance: 0.0, aNumber: 0 },
-    Mercury: { spirit: 0.5, essence: 0.0, matter: 0.0, substance: 0.5, aNumber: 0 },
-    Venus: { spirit: 0.0, essence: 0.7, matter: 0.3, substance: 0.0, aNumber: 0 },
-    Mars: { spirit: 0.0, essence: 0.0, matter: 0.5, substance: 0.5, aNumber: 0 },
-    Jupiter: { spirit: 0.3, essence: 0.4, matter: 0.3, substance: 0.0, aNumber: 0 },
-    Saturn: { spirit: 0.0, essence: 0.0, matter: 0.7, substance: 0.3, aNumber: 0 },
-  }
-  const base =
-    planetaryAlchemy[currentPlanet as keyof typeof planetaryAlchemy] || planetaryAlchemy['Sun']
-  const seasonalModifier = 0.1 * Math.sin((dayOfYear * 2 * Math.PI) / 365)
-  const spirit = Math.max(0, Math.min(1, base.spirit + seasonalModifier))
-  const essence = Math.max(0, Math.min(1, base.essence + seasonalModifier * 0.5))
-  const matter = Math.max(0, Math.min(1, base.matter - seasonalModifier * 0.3))
-  const substance = Math.max(0, Math.min(1, base.substance + seasonalModifier * 0.2))
-  const aNumber = (spirit + essence + matter + substance) / 7
-  return { spirit, essence, matter, substance, aNumber }
-}
-
 export async function generateAlchmForCurrentMoment(): Promise<any> {
-  const cacheKey = 'alchm:current-moment'
+  const cacheKey = 'alchm:current-moment:esms-v2.0'
   const cacheTTL = 300 // 5 minutes
 
   try {
-    // Check cache first
     const cached = await cacheService.get(cacheKey)
     if (cached) {
-      logger.debug('Returning cached current moment alchemical values')
+      logger.debug('Returning cached current moment esms-v2.0 alchemical values')
       return cached
     }
 
-    const simple = calculateCurrentMomentSimple()
+    const now = new Date()
+    const positions = buildV2PositionsAtDate(now)
+    const diurnal = isNewYorkSkyDiurnalLite(now)
+    const detail = calculateAlchemicalFromPlanetsDetailedV2(positions, diurnal)
+
     const result = {
+      physicsVersion: 'esms-v2.0',
+      esmsResidual: detail.residual,
       'Alchemy Effects': {
-        'Total Spirit': simple.spirit,
-        'Total Essence': simple.essence,
-        'Total Matter': simple.matter,
-        'Total Substance': simple.substance,
+        'Total Spirit': detail.totals.Spirit,
+        'Total Essence': detail.totals.Essence,
+        'Total Matter': detail.totals.Matter,
+        'Total Substance': detail.totals.Substance,
+        'A #':
+          detail.totals.Spirit +
+          detail.totals.Essence +
+          detail.totals.Matter +
+          detail.totals.Substance,
       },
     }
 
-    // Cache the result
     await cacheService.set(cacheKey, result, cacheTTL)
-    logger.debug('Cached current moment alchemical values for 5 minutes')
+    logger.debug('Cached current moment esms-v2.0 alchemical values for 5 minutes')
 
     return result
   } catch (error) {
-    logger.error('Error generating alchemical values:', error)
+    logger.error('Error generating esms-v2.0 alchemical values:', error)
 
-    // Return cached fallback if available, otherwise default
     const cached = await cacheService.get(cacheKey)
     if (cached) {
       logger.warn('Returning cached fallback values due to error')
       return cached
     }
 
-    const fallbackResult = {
-      'Alchemy Effects': {
-        'Total Spirit': 0.25,
-        'Total Essence': 0.25,
-        'Total Matter': 0.25,
-        'Total Substance': 0.25,
-      },
-    }
-
-    return fallbackResult
+    throw error
   }
 }
 
 /**
- * Alchemizes values based on birth chart data
- * Simplified implementation for backend
+ * Alchemizes values based on birth chart data using canonical esms-v2.0 physics.
  */
 export interface SimpleBirthData {
   birthDate?: string
@@ -245,58 +287,25 @@ export async function alchemize(
   birthData: SimpleBirthData | FullBirthInfo,
   horoscopeDict?: any
 ): Promise<any> {
-  try {
-    // If full horoscope is provided, use shared core engine and return full object
-    if (horoscopeDict) {
-      return alchemizeCore(birthData, horoscopeDict)
-    }
-    // Extract birth hour for planetary calculation
-    const birthHour =
-      typeof (birthData as any).birthTime === 'string'
-        ? parseInt(((birthData as any).birthTime as string).split(':')[0])
-        : typeof (birthData as any).hour === 'number'
-          ? (birthData as any).hour
-          : 12
-    const birthMonth =
-      typeof (birthData as any).birthDate === 'string'
-        ? new Date((birthData as any).birthDate as string).getMonth()
-        : typeof (birthData as any).month === 'number'
-          ? ((birthData as any).month as number) - 1
-          : 0
+  if (horoscopeDict) {
+    return alchemizeCore(birthData, horoscopeDict)
+  }
 
-    // Calculate based on birth planetary hour
-    const birthPlanet = PLANETARY_HOUR_SEQUENCE[birthHour % 7]
+  const birthDate = resolveUtcDateFromBirthData(birthData)
+  const positions = buildV2PositionsAtDate(birthDate)
+  const diurnal = isNewYorkSkyDiurnalLite(birthDate)
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(positions, diurnal)
+  const { Spirit: spirit, Essence: essence, Matter: matter, Substance: substance } = detail.totals
+  const aNumber = (spirit + essence + matter + substance) / 7
 
-    // Base values by birth planet
-    const planetaryBase: Record<string, AlchemicalElements> = {
-      Sun: { spirit: 0.9, essence: 0.1, matter: 0.0, substance: 0.0, aNumber: 0 },
-      Moon: { spirit: 0.1, essence: 0.6, matter: 0.3, substance: 0.0, aNumber: 0 },
-      Mercury: { spirit: 0.4, essence: 0.2, matter: 0.1, substance: 0.3, aNumber: 0 },
-      Venus: { spirit: 0.0, essence: 0.8, matter: 0.2, substance: 0.0, aNumber: 0 },
-      Mars: { spirit: 0.0, essence: 0.0, matter: 0.6, substance: 0.4, aNumber: 0 },
-      Jupiter: { spirit: 0.4, essence: 0.3, matter: 0.2, substance: 0.1, aNumber: 0 },
-      Saturn: { spirit: 0.0, essence: 0.1, matter: 0.6, substance: 0.3, aNumber: 0 },
-    }
-
-    const base = planetaryBase[birthPlanet] || planetaryBase['Sun']
-
-    // Add zodiac influence based on birth month
-    const zodiacModifier = 0.1 * Math.sin((birthMonth * Math.PI) / 6)
-
-    // Calculate final values
-    const spirit = Math.max(0, Math.min(1, base.spirit + zodiacModifier * 0.5))
-    const essence = Math.max(0, Math.min(1, base.essence + zodiacModifier))
-    const matter = Math.max(0, Math.min(1, base.matter - zodiacModifier * 0.3))
-    const substance = Math.max(0, Math.min(1, base.substance + zodiacModifier * 0.2))
-
-    // Calculate A# (Alchemical Number)
-    const aNumber = (spirit + essence + matter + substance) / 7
-
-    return { spirit, essence, matter, substance, aNumber }
-  } catch (error) {
-    logger.error('Error alchemizing birth data:', error)
-    // Return balanced default values
-    return { spirit: 0.25, essence: 0.25, matter: 0.25, substance: 0.25, aNumber: 0.143 }
+  return {
+    spirit,
+    essence,
+    matter,
+    substance,
+    aNumber,
+    physicsVersion: 'esms-v2.0',
+    esmsResidual: detail.residual,
   }
 }
 
@@ -757,18 +766,5 @@ async function alchemizeFullImplementation(birthInfo: any, horoscopeDict: any): 
 }
 
 async function generateAlchmForCurrentMomentFull(): Promise<any> {
-  const now = new Date()
-  const currentBirthInfo = {
-    year: now.getFullYear(),
-    month: now.getMonth() + 1,
-    day: now.getDate(),
-    hour: now.getHours(),
-    minute: now.getMinutes(),
-    latitude: 0, // Default or from location
-    longitude: 0,
-  }
-  const alchmInfo = calculateCurrentMomentSimple()
-  // After alchemize completes
-  // logging omitted in simplified path
-  return alchmInfo
+  return generateAlchmForCurrentMoment()
 }

@@ -18,10 +18,12 @@ import {
 } from '@/lib/calculate-transits'
 import { AXIS_FLOOR, Y_MIN, Y_MAX } from '@/lib/economy-config'
 import {
-  calculatePlanetaryDignity,
-  calculateAlchemicalQuantities,
-  type PlanetaryPlacement,
-} from '@/lib/astrological-dignities-engine'
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPosition,
+  type V2PlanetPositions,
+} from '@/lib/physicsV2'
 
 // ---------------------------------------------------------------------------
 // Canonical Token Identities & Symbol Tiers (Mandatory ADR-014 Specification)
@@ -89,6 +91,7 @@ export const TOKEN_IDENTITIES: Record<CanonicalToken, TokenSymbolTier> = {
 // ---------------------------------------------------------------------------
 
 export interface NatalChartData {
+  physicsVersion?: 'esms-v2.0'
   dominantElement?: 'Fire' | 'Water' | 'Earth' | 'Air' | string | null
   spiritScore?: number | null
   essenceScore?: number | null
@@ -99,6 +102,7 @@ export interface NatalChartData {
 }
 
 export interface TransitSkyData {
+  physicsVersion?: 'esms-v2.0'
   aNumber?: number
   multiplier?: number
   isDiurnal?: boolean
@@ -125,6 +129,7 @@ export interface DiscriminantYieldBreakdown {
 }
 
 export interface DiscriminantYieldResult {
+  physicsVersion: 'esms-v2.0'
   spirit: number
   essence: number
   matter: number
@@ -382,6 +387,7 @@ export function computeDiscriminantDailyYield(
   const computedTotal = Math.round((spirit + essence + matter + substance) * 10000) / 10000
 
   return {
+    physicsVersion: 'esms-v2.0',
     spirit,
     essence,
     matter,
@@ -473,11 +479,11 @@ export function validateLedgerClamp(distribution: {
 
 /**
  * Converts planetary positions (e.g. from getCurrentPlanetaryPositions)
- * into TransitSkyData with active 4-element weights.
+ * into TransitSkyData using esms-v2.0 mass-, sect-, and decan-weighted elementals.
  */
 export function deriveTransitWeightsFromPositions(
   positions: Record<string, CurrentPlanetPosition>,
-  options?: { requireComplete?: boolean }
+  options?: { requireComplete?: boolean; date?: Date }
 ): TransitSkyData {
   if (options?.requireComplete && Object.keys(positions).length < 10) {
     throw new DegradedEphemerisError(
@@ -485,44 +491,69 @@ export function deriveTransitWeightsFromPositions(
     )
   }
 
-  const counts: Record<'Fire' | 'Water' | 'Earth' | 'Air', number> = {
-    Fire: 0,
-    Water: 0,
-    Earth: 0,
-    Air: 0,
+  const v2Positions: V2PlanetPositions = {}
+  let sampleAsOf: Date | undefined = options?.date
+  for (const [planet, pos] of Object.entries(positions)) {
+    if (!pos?.sign) continue
+    if (!sampleAsOf && pos.asOf) {
+      const parsed = new Date(pos.asOf)
+      if (!Number.isNaN(parsed.getTime())) sampleAsOf = parsed
+    }
+    const entry: V2PlanetPosition = { sign: String(pos.sign).toLowerCase() }
+    if (typeof pos.degree === 'number' && Number.isFinite(pos.degree)) {
+      entry.degree = pos.degree
+    }
+    if (typeof pos.longitude === 'number' && Number.isFinite(pos.longitude)) {
+      entry.exactLongitude = pos.longitude
+    }
+    if (typeof pos.speed === 'number' && Number.isFinite(pos.speed)) {
+      entry.longitudeSpeed = pos.speed
+    }
+    v2Positions[planet] = entry
   }
 
-  for (const pos of Object.values(positions)) {
-    const el = SIGN_TO_ELEMENT[pos.sign]
-    if (el) counts[el]++
-  }
-
-  // If no positions, provide balanced default
-  const total = counts.Fire + counts.Water + counts.Earth + counts.Air
-  if (total === 0) {
+  if (Object.keys(v2Positions).length === 0) {
     return {
+      physicsVersion: 'esms-v2.0',
       elementWeights: { Fire: 2.5, Water: 2.5, Earth: 2.5, Air: 2.5 },
       dominantElement: 'Fire',
+      isDiurnal: isNewYorkSkyDiurnalLite(sampleAsOf),
     }
+  }
+
+  const isDiurnal = isNewYorkSkyDiurnalLite(sampleAsOf)
+  const shares = aggregateZodiacElementalsV2(v2Positions, isDiurnal)
+  const weights: Record<'Fire' | 'Water' | 'Earth' | 'Air', number> = {
+    Fire: Math.round(shares.Fire * 10 * 1e6) / 1e6,
+    Water: Math.round(shares.Water * 10 * 1e6) / 1e6,
+    Earth: Math.round(shares.Earth * 10 * 1e6) / 1e6,
+    Air: Math.round(shares.Air * 10 * 1e6) / 1e6,
   }
 
   let dominant: 'Fire' | 'Water' | 'Earth' | 'Air' = 'Fire'
   let maxWeight = -1
-  for (const [el, w] of Object.entries(counts) as ['Fire' | 'Water' | 'Earth' | 'Air', number][]) {
+  for (const [el, w] of Object.entries(weights) as ['Fire' | 'Water' | 'Earth' | 'Air', number][]) {
     if (w > maxWeight) {
       maxWeight = w
       dominant = el
     }
   }
+  const sum = weights.Fire + weights.Water + weights.Earth + weights.Air
+  const residual = Math.round((10 - sum) * 1e6) / 1e6
+  if (residual !== 0) {
+    weights[dominant] = Math.round((weights[dominant] + residual) * 1e6) / 1e6
+  }
 
   return {
-    elementWeights: counts,
+    physicsVersion: 'esms-v2.0',
+    isDiurnal,
+    elementWeights: weights,
     dominantElement: dominant,
   }
 }
 
 /**
- * Returns current live sky transit weights using the VSOP87 calculator.
+ * Returns current live sky transit weights using the VSOP87 calculator and esms-v2.0 elementals.
  */
 export function getLiveTransitSky(
   date: Date = new Date(),
@@ -530,13 +561,15 @@ export function getLiveTransitSky(
 ): TransitSkyData {
   try {
     const positions = getCurrentPlanetaryPositions(date, options)
-    return deriveTransitWeightsFromPositions(positions, options)
+    return deriveTransitWeightsFromPositions(positions, { ...options, date })
   } catch (error) {
     if (options?.requireComplete) {
       throw error
     }
     console.warn('[DiscriminantFaucet] Ephemeris fallback triggered:', error)
     return {
+      physicsVersion: 'esms-v2.0',
+      isDiurnal: isNewYorkSkyDiurnalLite(date),
       elementWeights: { Fire: 2.5, Water: 2.5, Earth: 2.5, Air: 2.5 },
       dominantElement: 'Fire',
     }
@@ -611,13 +644,43 @@ function extractPlacementsFromProfile(
   return null
 }
 
+function resolveProfileSect(userProfile?: {
+  birthDate?: Date | string | null
+  birthTime?: string | null
+}): boolean {
+  const rawDate = userProfile?.birthDate
+  if (!rawDate) return true
+  const baseDate = rawDate instanceof Date ? rawDate : new Date(rawDate)
+  if (Number.isNaN(baseDate.getTime())) return true
+
+  if (typeof userProfile?.birthTime === 'string' && userProfile.birthTime.includes(':')) {
+    const [hh, mm] = userProfile.birthTime.split(':').map(n => parseInt(n, 10))
+    if (Number.isFinite(hh)) {
+      const utcInstant = new Date(
+        Date.UTC(
+          baseDate.getUTCFullYear(),
+          baseDate.getUTCMonth(),
+          baseDate.getUTCDate(),
+          hh,
+          Number.isFinite(mm) ? mm : 0
+        )
+      )
+      return isNewYorkSkyDiurnalLite(utcInstant)
+    }
+  }
+  return isNewYorkSkyDiurnalLite(baseDate)
+}
+
 /**
  * Resolves an agent's or user's natal elements from the historical roster,
- * authentic natal placements, or profile data.
+ * authentic natal placements, or profile data using uniform vector scaling
+ * and esms-v2.0 calculation.
  */
 export function resolveAgentNatalData(
   agentIdOrEmail: string,
   userProfile?: {
+    birthDate?: Date | string | null
+    birthTime?: string | null
     natalChart?: any
     natalPositions?: any
     planets?: any
@@ -636,6 +699,7 @@ export function resolveAgentNatalData(
   if (historical?.consciousness?.alchemicalElements) {
     const el = historical.consciousness.alchemicalElements
     return {
+      physicsVersion: 'esms-v2.0',
       dominantElement: historical.consciousness.dominantElement ?? null,
       spiritScore: typeof el.spirit === 'number' ? el.spirit * 100 : 50,
       essenceScore: typeof el.essence === 'number' ? el.essence * 100 : 50,
@@ -646,7 +710,8 @@ export function resolveAgentNatalData(
     }
   }
 
-  // 1.5 Check for explicit elemental scores (e.g. from user_natal_charts or pre-calculated profile)
+  // 1.5 Check for explicit elemental/ESMS scores using vector-level normalization
+  // (Prevents multiplying ONLY Substance <= 1 by 100 while leaving Spirit/Essence/Matter ~1-4)
   if (
     typeof userProfile?.spiritScore === 'number' &&
     typeof userProfile?.essenceScore === 'number' &&
@@ -658,19 +723,21 @@ export function resolveAgentNatalData(
     const ma = userProfile.matterScore
     const su = userProfile.substanceScore
     if (sp > 0 || es > 0 || ma > 0 || su > 0) {
+      const scale = Math.max(sp, es, ma, su) <= 1 ? 100 : 1
       return {
+        physicsVersion: 'esms-v2.0',
         dominantElement: userProfile.dominantElement ?? null,
-        spiritScore: sp > 1 ? sp : sp * 100,
-        essenceScore: es > 1 ? es : es * 100,
-        matterScore: ma > 1 ? ma : ma * 100,
-        substanceScore: su > 1 ? su : su * 100,
+        spiritScore: sp * scale,
+        essenceScore: es * scale,
+        matterScore: ma * scale,
+        substanceScore: su * scale,
         monicaConstant: userProfile.monicaConstant ?? null,
         isNeutralFallback: false,
       }
     }
   }
 
-  // 2. Check profile for direct alchemical effects / elements
+  // 2. Check profile for direct alchemical effects / elements using vector-level normalization
   if (userProfile?.natalChart) {
     const chart = userProfile.natalChart
     const alch = chart.alchemicalElements || chart['Alchemy Effects'] || chart
@@ -682,44 +749,53 @@ export function resolveAgentNatalData(
       typeof sp === 'number' &&
       typeof es === 'number' &&
       typeof ma === 'number' &&
-      typeof su === 'number'
+      typeof su === 'number' &&
+      (sp > 0 || es > 0 || ma > 0 || su > 0)
     ) {
+      const scale = Math.max(sp, es, ma, su) <= 1 ? 100 : 1
       return {
+        physicsVersion: 'esms-v2.0',
         dominantElement: userProfile.dominantElement ?? chart.dominantElement ?? null,
-        spiritScore: sp > 1 ? sp : sp * 100,
-        essenceScore: es > 1 ? es : es * 100,
-        matterScore: ma > 1 ? ma : ma * 100,
-        substanceScore: su > 1 ? su : su * 100,
+        spiritScore: sp * scale,
+        essenceScore: es * scale,
+        matterScore: ma * scale,
+        substanceScore: su * scale,
         monicaConstant: userProfile.monicaConstant ?? null,
         isNeutralFallback: false,
       }
     }
   }
 
-  // 3. Derive authentic elemental scores from natal placements
+  // 3. Derive authentic esms-v2.0 scores directly from natal placements
   const placements = extractPlacementsFromProfile(userProfile)
   if (placements && placements.length > 0) {
     try {
-      const dignitiesPlacements: PlanetaryPlacement[] = placements.map((p, idx) => ({
-        planet: p.planet,
-        sign: p.sign,
-        degree: p.degree,
-        house: p.house || idx + 1,
-        dignity: calculatePlanetaryDignity(p.planet, p.sign, p.degree, p.house || idx + 1),
-      }))
-      const quantities = calculateAlchemicalQuantities(dignitiesPlacements)
+      const v2Positions: V2PlanetPositions = {}
+      for (const p of placements) {
+        if (!p.sign) continue
+        const pos: V2PlanetPosition = { sign: String(p.sign).toLowerCase() }
+        if (typeof p.degree === 'number' && Number.isFinite(p.degree)) {
+          pos.degree = p.degree
+        }
+        v2Positions[p.planet] = pos
+      }
+      const isDiurnal = resolveProfileSect(userProfile)
+      const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, isDiurnal, {
+        injectAscendant: true,
+      })
       return {
+        physicsVersion: 'esms-v2.0',
         dominantElement: userProfile?.dominantElement ?? null,
-        spiritScore: Math.round(quantities.spirit * 10000) / 100,
-        essenceScore: Math.round(quantities.essence * 10000) / 100,
-        matterScore: Math.round(quantities.matter * 10000) / 100,
-        substanceScore: Math.round(quantities.substance * 10000) / 100,
+        spiritScore: detail.totals.Spirit,
+        essenceScore: detail.totals.Essence,
+        matterScore: detail.totals.Matter,
+        substanceScore: detail.totals.Substance,
         monicaConstant: userProfile?.monicaConstant ?? null,
         isNeutralFallback: false,
       }
     } catch (e) {
       console.warn(
-        '[DiscriminantFaucet] Failed calculating alchemical quantities from placements:',
+        '[DiscriminantFaucet] Failed calculating esms-v2.0 quantities from placements:',
         e
       )
     }
@@ -727,6 +803,7 @@ export function resolveAgentNatalData(
 
   // 4. Neutral fallback
   return {
+    physicsVersion: 'esms-v2.0',
     dominantElement: userProfile?.dominantElement ?? null,
     spiritScore: 50,
     essenceScore: 50,

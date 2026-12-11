@@ -120,6 +120,8 @@ export class EconomyService {
             .findUnique({
               where: { userId },
               select: {
+                birthDate: true,
+                birthTime: true,
                 dominantElement: true,
                 natalPositions: true,
                 natalChart: true,
@@ -133,6 +135,8 @@ export class EconomyService {
             .findFirst({
               where: { userId, isPrimary: true },
               select: {
+                birthDate: true,
+                birthTime: true,
                 dominantElement: true,
                 spiritScore: true,
                 essenceScore: true,
@@ -140,6 +144,7 @@ export class EconomyService {
                 substanceScore: true,
                 monicaConstant: true,
                 planets: true,
+                preferences: true,
               },
             })
             .then(
@@ -149,6 +154,8 @@ export class EconomyService {
                   ? prisma.user_natal_charts.findFirst({
                       where: { userId },
                       select: {
+                        birthDate: true,
+                        birthTime: true,
                         dominantElement: true,
                         spiritScore: true,
                         essenceScore: true,
@@ -156,6 +163,7 @@ export class EconomyService {
                         substanceScore: true,
                         monicaConstant: true,
                         planets: true,
+                        preferences: true,
                       },
                     })
                   : null)
@@ -176,10 +184,11 @@ export class EconomyService {
 
     let mergedProfile: any = profile ? { ...profile } : null
 
-    // If user_natal_charts has explicit scores, prefer/merge them
     if (natalChart) {
       mergedProfile = {
         ...mergedProfile,
+        birthDate: mergedProfile?.birthDate ?? natalChart.birthDate,
+        birthTime: mergedProfile?.birthTime ?? natalChart.birthTime,
         dominantElement: mergedProfile?.dominantElement || natalChart.dominantElement,
         spiritScore: natalChart.spiritScore,
         essenceScore: natalChart.essenceScore,
@@ -218,6 +227,12 @@ export class EconomyService {
           })
           mergedProfile = {
             ...mergedProfile,
+            birthDate:
+              mergedProfile?.birthDate ??
+              new Date(Date.UTC(b.year, b.month, b.day, b.hour ?? 12, b.minute ?? 0)),
+            birthTime:
+              mergedProfile?.birthTime ??
+              `${String(b.hour ?? 12).padStart(2, '0')}:${String(b.minute ?? 0).padStart(2, '0')}`,
             natalChart: horoscope,
           }
         }

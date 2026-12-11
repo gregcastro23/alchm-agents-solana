@@ -164,11 +164,19 @@ describe('ADR-014: Discriminant Astrological Faucet Engine', () => {
       Mars: { sign: 'Aries', degree: 8, retrograde: false }, // Fire
     }
 
-    const transit = deriveTransitWeightsFromPositions(positions as any)
-    expect(transit.elementWeights.Fire).toBe(2)
-    expect(transit.elementWeights.Water).toBe(1)
-    expect(transit.elementWeights.Earth).toBe(1)
-    expect(transit.elementWeights.Air).toBe(1)
+    const transit = deriveTransitWeightsFromPositions(positions as any, {
+      date: new Date('2026-06-21T16:00:00Z'),
+    })
+    const weightSum =
+      transit.elementWeights.Fire +
+      transit.elementWeights.Water +
+      transit.elementWeights.Earth +
+      transit.elementWeights.Air
+    expect(transit.physicsVersion).toBe('esms-v2.0')
+    expect(weightSum).toBeCloseTo(10, 6)
+    expect(transit.elementWeights.Fire).toBeGreaterThan(transit.elementWeights.Water)
+    expect(transit.elementWeights.Fire).toBeGreaterThan(transit.elementWeights.Earth)
+    expect(transit.elementWeights.Fire).toBeGreaterThan(transit.elementWeights.Air)
     expect(transit.dominantElement).toBe('Fire')
   })
 
@@ -403,9 +411,11 @@ describe('ADR-015: Untethered Resonance Faucet Invariants (Phases 1 & 2)', () =>
       }
       const res = deriveTransitWeightsFromPositions(incompletePositions as any, {
         requireComplete: false,
+        date: new Date('2026-06-21T16:00:00Z'),
       })
       expect(res).toBeDefined()
-      expect(res.elementWeights.Fire).toBe(1)
+      expect(res.physicsVersion).toBe('esms-v2.0')
+      expect(res.elementWeights.Fire).toBeGreaterThan(8.5)
     })
   })
 
@@ -525,6 +535,31 @@ describe('ADR-015: Untethered Resonance Faucet Invariants (Phases 1 & 2)', () =>
       const resolved = resolveAgentNatalData('user-with-chart@example.com', profile as any)
       expect(resolved.isNeutralFallback).toBe(false)
       expect(resolved.spiritScore).toBeGreaterThan(0)
+    })
+
+    it('applies uniform vector scaling to esms-v2.0 scores (no single-axis x100 Substance starvation)', () => {
+      const v2Profile = {
+        spiritScore: 3.870899780587732,
+        essenceScore: 2.134429338715367,
+        matterScore: 1.4124046777210502,
+        substanceScore: 0.7089223126136621,
+      }
+      const resolved = resolveAgentNatalData('user-esms-v2@example.com', v2Profile)
+      expect(resolved.physicsVersion).toBe('esms-v2.0')
+      expect(resolved.spiritScore).toBeCloseTo(3.870899780587732, 12)
+      expect(resolved.substanceScore).toBeCloseTo(0.7089223126136621, 12)
+
+      // Ratios preserved (Spirit > Essence > Matter > Substance, Substance not inflated 100x)
+      const yieldRes = computeDiscriminantDailyYield(
+        resolved,
+        { fire: 2.5, water: 2.5, air: 2.5, earth: 2.5 },
+        { spirit: 100, essence: 100, matter: 100, substance: 100 }
+      )
+      expect(yieldRes.physicsVersion).toBe('esms-v2.0')
+      expect(yieldRes.spirit).toBeGreaterThan(yieldRes.essence)
+      expect(yieldRes.essence).toBeGreaterThan(yieldRes.matter)
+      expect(yieldRes.matter).toBeGreaterThan(yieldRes.substance)
+      expect(yieldRes.total).toBe(12.0)
     })
 
     it('falls back cleanly to 50/50/50/50 with isNeutralFallback: true when profile has no chart data', () => {

@@ -27,6 +27,7 @@
 import { AlchemicalData } from './alchemical-trainer'
 
 export interface PhiAxisIndexAnalysis {
+  physicsVersion: 'esms-v2.0'
   value: number
   interpretation: string
   consciousnessState: ConsciousnessState
@@ -93,6 +94,7 @@ export function analyzePhiAxisIndex(data: AlchemicalData): PhiAxisIndexAnalysis 
   const interpretation = createInterpretation(value, consciousnessState, personalityInfluence)
 
   return {
+    physicsVersion: 'esms-v2.0',
     value,
     interpretation,
     consciousnessState,
@@ -186,13 +188,13 @@ function analyzePersonalityInfluence(value: number, data: AlchemicalData): Perso
     earth: 'with material focus',
   }
 
-  // Communication style based on Mercury-like qualities (matter/air)
+  // Communication style calibrated for esms-v2.0 Matter magnitude bands
   let communicationStyle: string
-  if (data.matter > 6) {
+  if (data.matter > 3.0) {
     communicationStyle = 'Highly articulate and expressive'
-  } else if (data.matter > 4) {
+  } else if (data.matter > 2.0) {
     communicationStyle = 'Clear and balanced communication'
-  } else if (data.matter > 2) {
+  } else if (data.matter > 1.0) {
     communicationStyle = 'Thoughtful and measured speech'
   } else {
     communicationStyle = 'Intuitive and non-verbal emphasis'
@@ -213,13 +215,13 @@ function analyzePersonalityInfluence(value: number, data: AlchemicalData): Perso
     decisionMaking = 'Practical and cautious evaluation'
   }
 
-  // Emotional pattern based on essence and entropy
+  // Emotional pattern calibrated for esms-v2.0 Essence magnitude band
   let emotionalPattern: string
-  if (data.essence > 6 && data.Entropy < 40) {
+  if (data.essence > 2.5 && data.Entropy < 40) {
     emotionalPattern = 'Deep and stable emotional nature'
-  } else if (data.essence > 6 && data.Entropy >= 40) {
+  } else if (data.essence > 2.5 && data.Entropy >= 40) {
     emotionalPattern = 'Intense and transformative emotions'
-  } else if (data.essence <= 6 && data.Entropy < 40) {
+  } else if (data.essence <= 2.5 && data.Entropy < 40) {
     emotionalPattern = 'Calm and controlled emotional expression'
   } else {
     emotionalPattern = 'Variable and adaptive emotional responses'
@@ -263,17 +265,17 @@ function generateRecommendations(
     recommendations.push('Create structured routines for stability')
   }
 
-  // Elemental balance recommendations
-  if (data.spirit < 3) {
+  // Elemental balance recommendations calibrated for esms-v2.0 axis ranges
+  if (data.spirit < 1.0) {
     recommendations.push('Increase Fire element through physical activity and passion projects')
   }
-  if (data.essence < 3) {
+  if (data.essence < 1.0) {
     recommendations.push('Enhance Water element through emotional expression and intuition work')
   }
-  if (data.matter < 3) {
+  if (data.matter < 1.0) {
     recommendations.push('Strengthen Air element through learning and communication')
   }
-  if (data.substance < 3) {
+  if (data.substance < 0.5) {
     recommendations.push('Build Earth element through practical tasks and nature connection')
   }
 
