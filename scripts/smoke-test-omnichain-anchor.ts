@@ -22,6 +22,7 @@ import {
   chainFor,
   decodeRegisteredEventFromLogs,
   extractAgentIdFromLogs,
+  isAlchemyBsoSupportedNetwork,
   prepareRegisterAgentTx,
   registerAgent,
   rpcFor,
@@ -369,14 +370,20 @@ async function runEvmSmoke(vessel: CraftedAgent, network: Erc8004Network) {
     )
   }
 
-  if (
-    process.env.SMOKE_BROADCAST_EVM === 'true' &&
-    (network === 'baseSepolia' || network === 'arcTestnet')
-  ) {
+  if (process.env.SMOKE_BROADCAST_EVM === 'true') {
+    const canBroadcastNetwork =
+      network === 'testnet' ||
+      network === 'baseSepolia' ||
+      (network === 'arcTestnet' &&
+        (isAlchemyBsoSupportedNetwork('arcTestnet') || process.env.SMOKE_BROADCAST_ARC === 'true'))
     const evmPk = (process.env.ERC8004_DEPLOYER_PRIVATE_KEY ?? process.env.MINTER_PRIVATE_KEY) as
       | Hex
       | undefined
-    if (!evmPk) {
+    if (!canBroadcastNetwork) {
+      console.log(
+        `  SKIP live broadcast on ${network} (read-only estimateGas + simulateContract verified)`
+      )
+    } else if (!evmPk) {
       console.log(
         `  SKIP live broadcast on ${network}: set ERC8004_DEPLOYER_PRIVATE_KEY or MINTER_PRIVATE_KEY`
       )
@@ -388,28 +395,51 @@ async function runEvmSmoke(vessel: CraftedAgent, network: Erc8004Network) {
         personaCommitmentHex: prep.commitments.targetPersonaHashHex,
         solanaPersonaPda: buildSolanaAgentMetadata(vessel.id).persona_pda,
       })
-      const minted = await registerAgent({ network, file })
-      const confirmEvm = await executeOmnichainAnchor({
-        agent: vessel,
-        isRestrictedVessel: true,
-        mode: 'confirm_wallet',
-        evmNetwork: network,
-        targets: ['evm'],
-        originUrl: 'https://agents.alchm.kitchen',
-        walletAddress: signerAddress,
-        evmTxHash: minted.txHash,
-      })
-      if (
-        confirmEvm.evm?.status !== 'submitted' ||
-        confirmEvm.evm.agentId !== minted.agentId.toString()
-      ) {
-        throw new Error(
-          `EVM confirm_wallet mismatch on ${network}: ${JSON.stringify(confirmEvm.evm)}`
+      try {
+        const minted = await registerAgent({ network, file })
+        const confirmEvm = await executeOmnichainAnchor({
+          agent: vessel,
+          isRestrictedVessel: true,
+          mode: 'confirm_wallet',
+          evmNetwork: network,
+          targets: ['evm'],
+          originUrl: 'https://agents.alchm.kitchen',
+          walletAddress: minted.owner ?? signerAddress,
+          evmTxHash: minted.txHash,
+        })
+        if (
+          confirmEvm.evm?.status !== 'submitted' ||
+          confirmEvm.evm.agentId !== minted.agentId.toString()
+        ) {
+          throw new Error(
+            `EVM confirm_wallet mismatch on ${network}: ${JSON.stringify(confirmEvm.evm)}`
+          )
+        }
+        const spoofEvm = await executeOmnichainAnchor({
+          agent: vessel,
+          isRestrictedVessel: true,
+          mode: 'confirm_wallet',
+          evmNetwork: network,
+          targets: ['evm'],
+          originUrl: 'https://agents.alchm.kitchen',
+          walletAddress: '0x000000000000000000000000000000000000dEaD',
+          evmTxHash: minted.txHash,
+        })
+        if (spoofEvm.evm?.status !== 'failed') {
+          throw new Error(`Expected spoofed walletAddress rejection on ${network}`)
+        }
+        console.log(
+          `  PASS: live ${network} broadcast + confirm_wallet + anti-spoof (tx=${minted.txHash} agentId=${confirmEvm.evm.agentId} owner=${minted.owner ?? signerAddress} sponsored=${Boolean(minted.sponsored)})`
+        )
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        const dormantOnApp =
+          network !== 'testnet' && /not enabled for this app|Policy ID\(s\) not found/i.test(msg)
+        if (!dormantOnApp) throw err
+        console.log(
+          `  SKIP live broadcast on ${network}: enable network at https://dashboard.alchemy.com/apps/adsumiduas079tum/networks (estimateGas + simulateContract already passed)`
         )
       }
-      console.log(
-        `  PASS: live ${network} broadcast + confirm_wallet (tx=${minted.txHash} agentId=${confirmEvm.evm.agentId})`
-      )
     }
   }
 
@@ -428,6 +458,7 @@ async function main() {
   const vessel = makeSmokeVessel(`smoke-stone-${Date.now()}`)
   await runSolanaSmoke(vessel)
   await runWalrusSmoke(vessel)
+  await runEvmSmoke(vessel, 'testnet')
   await runEvmSmoke(vessel, 'baseSepolia')
   await runEvmSmoke(vessel, 'arcTestnet')
 

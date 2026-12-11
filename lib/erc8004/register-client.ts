@@ -16,12 +16,14 @@
  * confirmed during research (RPC https://rpc.testnet.arc.io/).
  */
 
+import { alchemyWalletTransport, createSmartWalletClient } from '@alchemy/wallet-apis'
 import {
   createPublicClient,
   createWalletClient,
   defineChain,
   decodeEventLog,
   encodeFunctionData,
+  fallback,
   getAddress,
   http,
   type Address,
@@ -83,7 +85,33 @@ export function registryFor(network: Erc8004Network): Address {
   return ERC8004_ADDRESSES[network].identity
 }
 
-export function rpcFor(chain: Chain, network?: Erc8004Network): string | undefined {
+const ALCHEMY_CHAIN_BASE_URLS: Partial<Record<number, string>> = {
+  1: 'https://eth-mainnet.g.alchemy.com/v2',
+  8453: 'https://base-mainnet.g.alchemy.com/v2',
+  84532: 'https://base-sepolia.g.alchemy.com/v2',
+  11155111: 'https://eth-sepolia.g.alchemy.com/v2',
+  5042002: 'https://arc-testnet.g.alchemy.com/v2',
+}
+
+export function resolveAlchemyGasPolicyId(network: Erc8004Network): string | undefined {
+  if (network === 'mainnet' || network === 'base') {
+    return process.env.ALCHEMY_GAS_POLICY_ID_MAINNET?.trim() || undefined
+  }
+  return (
+    process.env.ALCHEMY_GAS_POLICY_ID_TESTNET?.trim() ||
+    process.env.ALCHEMY_GAS_POLICY_ID?.trim() ||
+    undefined
+  )
+}
+
+export function isAlchemyBsoSupportedNetwork(network: Erc8004Network): boolean {
+  if (network === 'arcTestnet') {
+    return process.env.ALCHEMY_ARC_BSO_ENABLED === 'true'
+  }
+  return true
+}
+
+function explicitRpcOverride(network?: Erc8004Network): string | undefined {
   if (process.env.ERC8004_RPC_URL) return process.env.ERC8004_RPC_URL
   if (network === 'base' && process.env.BASE_RPC_URL) return process.env.BASE_RPC_URL
   if (network === 'baseSepolia' && process.env.BASE_SEPOLIA_RPC_URL) {
@@ -92,7 +120,23 @@ export function rpcFor(chain: Chain, network?: Erc8004Network): string | undefin
   if (network === 'arcTestnet' && process.env.ARC_TESTNET_RPC_URL) {
     return process.env.ARC_TESTNET_RPC_URL
   }
-  return chain.rpcUrls.default.http[0]
+  return undefined
+}
+
+function serverTransportFor(chain: Chain, network?: Erc8004Network) {
+  const override = explicitRpcOverride(network)
+  if (override) return http(override)
+  const publicUrl = rpcFor(chain, network) ?? chain.rpcUrls.default.http[0]
+  const apiKey = process.env.ALCHEMY_API_KEY?.trim()
+  const alchemyBase = ALCHEMY_CHAIN_BASE_URLS[chain.id]
+  if (apiKey && alchemyBase) {
+    return fallback([http(`${alchemyBase}/${apiKey}`), http(publicUrl)])
+  }
+  return http(publicUrl)
+}
+
+export function rpcFor(chain: Chain, network?: Erc8004Network): string | undefined {
+  return explicitRpcOverride(network) ?? chain.rpcUrls.default.http[0]
 }
 
 export interface RegisterAgentOptions {
@@ -113,23 +157,31 @@ export interface RegisterAgentResult {
   agentURI: string
   registry: Address
   chainId: number
+  owner?: Address
+  sponsored?: boolean
+}
+
+function resolveDeployerPrivateKey(explicit?: Hex): Hex | undefined {
+  return (
+    explicit ??
+    ((process.env.ERC8004_DEPLOYER_PRIVATE_KEY as Hex | undefined) ||
+      (process.env.MINTER_PRIVATE_KEY as Hex | undefined))
+  )
 }
 
 /** Send the register() tx via Privy server wallet (preferred) or a viem key. */
 async function sendRegisterTx(args: {
   chain: Chain
+  network: Erc8004Network
   to: Address
   data: Hex
   privateKey?: Hex
 }): Promise<Hex> {
-  const { chain, to, data } = args
+  const { chain, network, to, data } = args
 
   // Preferred: Privy server wallet (no raw key, gas-sponsorable).
   const walletId = process.env.ERC8004_AGENT_WALLET_ID ?? process.env.PRIVY_MINTER_WALLET_ID
-  const pk =
-    args.privateKey ??
-    (process.env.ERC8004_DEPLOYER_PRIVATE_KEY as Hex | undefined) ??
-    (process.env.MINTER_PRIVATE_KEY as Hex | undefined)
+  const pk = resolveDeployerPrivateKey(args.privateKey)
 
   if (walletId && !args.privateKey) {
     const privy = getPrivyClient()
@@ -149,12 +201,7 @@ async function sendRegisterTx(args: {
     const client = createWalletClient({
       account,
       chain,
-      transport: http(
-        process.env.ERC8004_RPC_URL ??
-          (chain.id === base.id ? process.env.BASE_RPC_URL : undefined) ??
-          (chain.id === baseSepolia.id ? process.env.BASE_SEPOLIA_RPC_URL : undefined) ??
-          chain.rpcUrls.default.http[0]
-      ),
+      transport: serverTransportFor(chain, network),
     })
     return client.sendTransaction({ to, data, account, chain })
   }
@@ -250,24 +297,95 @@ export function prepareRegisterAgentTx(opts: {
 export async function registerAgent(opts: RegisterAgentOptions = {}): Promise<RegisterAgentResult> {
   const prepared = prepareRegisterAgentTx(opts)
   const chain = chainFor(prepared.network)
+  const publicClient = createPublicClient({
+    chain,
+    transport: serverTransportFor(chain, prepared.network),
+  })
 
-  const publicClient = createPublicClient({ chain, transport: http(prepared.rpcUrl) })
+  const walletId = process.env.ERC8004_AGENT_WALLET_ID ?? process.env.PRIVY_MINTER_WALLET_ID
+  const pk = resolveDeployerPrivateKey(opts.privateKey)
+  const apiKey = process.env.ALCHEMY_API_KEY?.trim()
+  const policyId = resolveAlchemyGasPolicyId(prepared.network)
+
+  if (
+    (!walletId || opts.privateKey) &&
+    pk &&
+    apiKey &&
+    policyId &&
+    isAlchemyBsoSupportedNetwork(prepared.network)
+  ) {
+    const signer = privateKeyToAccount(pk)
+    const smartClient = createSmartWalletClient({
+      signer,
+      transport: alchemyWalletTransport({ apiKey }),
+      chain,
+      paymaster: { policyId },
+    })
+    const sendRes = (await smartClient.sendCalls({
+      calls: [{ to: prepared.registry, data: prepared.data, value: 0n }],
+      capabilities: { paymaster: { policyId } },
+    })) as { id?: Hex; preparedCallIds?: Hex[] }
+    const callId = sendRes.id ?? sendRes.preparedCallIds?.[0]
+    if (!callId) {
+      throw new Error('Alchemy sendCalls returned no call ID')
+    }
+    const callStatus = await smartClient.waitForCallsStatus({
+      id: callId,
+      timeout: 90_000,
+    })
+    if (callStatus.status && callStatus.status !== 'success') {
+      throw new Error(`Alchemy sponsored call bundle failed (status=${callStatus.status})`)
+    }
+    const receiptEntry = callStatus.receipts?.[0]
+    const txHash = receiptEntry?.transactionHash as Hex | undefined
+    if (!txHash) {
+      throw new Error('Alchemy waitForCallsStatus returned no transactionHash receipt')
+    }
+
+    const receiptLogs = receiptEntry?.logs as
+      | readonly { address: string; topics: readonly string[]; data: string }[]
+      | undefined
+    const hasRegisteredLog = receiptLogs?.some(
+      l =>
+        l.address.toLowerCase() === prepared.registry.toLowerCase() &&
+        l.topics[0]?.toLowerCase() === TOPIC0.Registered.toLowerCase()
+    )
+    const logs = hasRegisteredLog
+      ? receiptLogs!
+      : (await publicClient.waitForTransactionReceipt({ hash: txHash })).logs
+    const decoded = decodeRegisteredEventFromLogs(logs, prepared.registry)
+
+    return {
+      agentId: decoded.agentId,
+      globalId: globalAgentId(decoded.agentId, prepared.registry, chain.id),
+      txHash,
+      agentURI: prepared.agentURI,
+      registry: prepared.registry,
+      chainId: chain.id,
+      owner: decoded.owner,
+      sponsored: true,
+    }
+  }
+
   const txHash = await sendRegisterTx({
     chain,
+    network: prepared.network,
     to: prepared.registry,
     data: prepared.data,
     privateKey: opts.privateKey,
   })
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash })
-  const agentId = extractAgentIdFromLogs(receipt.logs, prepared.registry)
+  const decoded = decodeRegisteredEventFromLogs(receipt.logs, prepared.registry)
 
   return {
-    agentId,
-    globalId: globalAgentId(agentId, prepared.registry, chain.id),
+    agentId: decoded.agentId,
+    globalId: globalAgentId(decoded.agentId, prepared.registry, chain.id),
     txHash,
     agentURI: prepared.agentURI,
     registry: prepared.registry,
     chainId: chain.id,
+    owner: decoded.owner,
+    sponsored: false,
   }
 }
 

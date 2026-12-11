@@ -31,6 +31,13 @@ export type AnchorExecutionMode = 'relay' | 'prepare_wallet' | 'confirm_wallet'
 
 export const MAINNET_EVM_NETWORKS = new Set<Erc8004Network>(['mainnet', 'base'])
 
+const KNOWN_ERC4337_ENTRYPOINTS = new Set([
+  '0x0000000071727de22e5e9d8baf0edac6f37da032', // EntryPoint v0.7
+  '0x4337084d9e255ff0702461cf8895ce9e3b5ff108', // EntryPoint v0.8
+  '0x43370900c883f7e728b1ea8816c835674a77d976', // EntryPoint v0.9
+  '0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789', // EntryPoint v0.6
+])
+
 const PERSONA_COMMITMENT_MIN_BYTES = 154
 const PERSONA_COMMITMENT_DISCRIMINATOR = createHash('sha256')
   .update('account:PersonaCommitment')
@@ -480,7 +487,10 @@ export async function executeOmnichainAnchor(
         if (txReceipt.status !== 'success') {
           throw new Error(`EVM transaction did not succeed (status=${String(txReceipt.status)})`)
         }
-        if (txReceipt.to?.toLowerCase() !== preparedEvmTx.registry.toLowerCase()) {
+        const txTo = txReceipt.to?.toLowerCase()
+        const isDirectRegistryCall = txTo === preparedEvmTx.registry.toLowerCase()
+        const isEntryPointCall = Boolean(txTo && KNOWN_ERC4337_ENTRYPOINTS.has(txTo))
+        if (!isDirectRegistryCall && !isEntryPointCall) {
           throw new Error(
             `EVM tx target (${txReceipt.to ?? 'none'}) does not match ERC-8004 IdentityRegistry (${preparedEvmTx.registry})`
           )
@@ -488,7 +498,7 @@ export async function executeOmnichainAnchor(
         const decoded = decodeRegisteredEventFromLogs(txReceipt.logs, preparedEvmTx.registry)
         if (args.walletAddress) {
           const expectedWallet = args.walletAddress.toLowerCase()
-          if (txReceipt.from?.toLowerCase() !== expectedWallet) {
+          if (isDirectRegistryCall && txReceipt.from?.toLowerCase() !== expectedWallet) {
             throw new Error(
               `EVM tx sender (${txReceipt.from ?? 'unknown'}) does not match walletAddress (${args.walletAddress})`
             )

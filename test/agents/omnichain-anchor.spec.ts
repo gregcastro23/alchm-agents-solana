@@ -25,6 +25,7 @@ afterEach(() => {
   vi.doUnmock('@/lib/jepa/onchain-sync')
   vi.doUnmock('@/lib/namestone')
   vi.doUnmock('@/lib/walrus/persona-snapshot')
+  vi.doUnmock('@alchemy/wallet-apis')
   vi.doUnmock('viem')
   vi.doUnmock('@solana/web3.js')
   vi.resetModules()
@@ -709,5 +710,287 @@ describe('Omnichain anchor security: confirm_wallet anti-spoofing, idempotency, 
       snapshotCraftedAgentToWalrus(crafted, { isRestrictedVessel: true })
     ).rejects.toThrow(/encrypted upload required/i)
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('Alchemy Gas Manager EIP-7702 BSO integration & strict network policy separation', () => {
+  function encodeRegisteredLogLocal(args: {
+    registry: Address
+    agentId: bigint
+    agentURI: string
+    owner: Address
+  }) {
+    const registeredAbi = IDENTITY_REGISTRY_ABI.find(
+      item => item.type === 'event' && item.name === 'Registered'
+    )!
+    const topics = encodeEventTopics({
+      abi: [registeredAbi],
+      eventName: 'Registered',
+      args: {
+        agentId: args.agentId,
+        owner: args.owner,
+      },
+    }) as [Hex, ...Hex[]]
+    const data = encodeAbiParameters([{ name: 'agentURI', type: 'string' }], [args.agentURI])
+    return { address: args.registry, topics, data }
+  }
+
+  it('uses ALCHEMY_GAS_POLICY_ID_TESTNET on baseSepolia with createSmartWalletClient (EIP-7702) and decodes Registered', async () => {
+    const testPk = ('0x' + '1'.repeat(64)) as Hex
+    const { privateKeyToAccount } = await import('viem/accounts')
+    const expectedOwner = privateKeyToAccount(testPk).address
+    const fakeTxHash = ('0x' + 'ab'.repeat(32)) as Hex
+    const registry = ERC8004_ADDRESSES.baseSepolia.identity
+
+    vi.stubEnv('ALCHEMY_API_KEY', 'test-alchemy-key-never-leaked')
+    vi.stubEnv('ALCHEMY_GAS_POLICY_ID_TESTNET', 'policy-testnet-123')
+    vi.stubEnv('ALCHEMY_GAS_POLICY_ID_MAINNET', 'policy-mainnet-999')
+    vi.stubEnv('ERC8004_DEPLOYER_PRIVATE_KEY', testPk)
+    delete process.env.ERC8004_AGENT_WALLET_ID
+    delete process.env.PRIVY_MINTER_WALLET_ID
+
+    const prepared = prepareRegisterAgentTx({
+      network: 'baseSepolia',
+      agent: {
+        name: 'Sponsored Wren',
+        description: 'Sponsored Wren — Alchemy EIP-7702 test',
+        a2aCardUrl: 'https://alchm.example/a2a/wren/.well-known/agent-card.json',
+        webUrl: 'https://alchm.example/agent/wren',
+        x402Support: true,
+      },
+    })
+    expect(prepared.rpcUrl).not.toContain('test-alchemy-key-never-leaked')
+
+    const validLog = encodeRegisteredLogLocal({
+      registry,
+      agentId: 4242n,
+      agentURI: prepared.agentURI,
+      owner: expectedOwner,
+    })
+
+    const sendCallsMock = vi.fn(async () => ({ id: ('0x' + '99'.repeat(32)) as Hex }))
+    const waitForCallsStatusMock = vi.fn(async () => ({
+      status: 'success',
+      receipts: [
+        {
+          transactionHash: fakeTxHash,
+          logs: [validLog],
+        },
+      ],
+    }))
+    const createSmartWalletClientMock = vi.fn(() => ({
+      sendCalls: sendCallsMock,
+      waitForCallsStatus: waitForCallsStatusMock,
+    }))
+    const alchemyWalletTransportMock = vi.fn((cfg: { apiKey: string }) => ({
+      type: 'alchemy-wallet-transport',
+      ...cfg,
+    }))
+
+    vi.resetModules()
+    vi.doMock('@alchemy/wallet-apis', () => ({
+      createSmartWalletClient: createSmartWalletClientMock,
+      alchemyWalletTransport: alchemyWalletTransportMock,
+    }))
+
+    const { registerAgent } = await import('@/lib/erc8004/register-client')
+    const result = await registerAgent({
+      network: 'baseSepolia',
+      file: {
+        type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1',
+        name: 'Sponsored Wren',
+        description: 'Sponsored Wren — Alchemy EIP-7702 test',
+        active: true,
+      },
+    })
+
+    expect(alchemyWalletTransportMock).toHaveBeenCalledWith({
+      apiKey: 'test-alchemy-key-never-leaked',
+    })
+    expect(createSmartWalletClientMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymaster: { policyId: 'policy-testnet-123' },
+      })
+    )
+    expect(sendCallsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calls: [
+          expect.objectContaining({
+            to: registry,
+            value: 0n,
+          }),
+        ],
+        capabilities: {
+          paymaster: { policyId: 'policy-testnet-123' },
+        },
+      })
+    )
+    expect(waitForCallsStatusMock).toHaveBeenCalledTimes(1)
+    expect(result.agentId).toBe(4242n)
+    expect(result.owner).toBe(expectedOwner)
+    expect(result.txHash).toBe(fakeTxHash)
+    expect(result.sponsored).toBe(true)
+  })
+
+  it('keeps mainnet Gas Manager policy IDs strictly isolated from testnet IDs and blocks unflagged mainnet relay', async () => {
+    vi.stubEnv('ALCHEMY_GAS_POLICY_ID_TESTNET', 'policy-testnet-only')
+    vi.stubEnv('ALCHEMY_GAS_POLICY_ID', 'policy-generic-only')
+    delete process.env.ALCHEMY_GAS_POLICY_ID_MAINNET
+
+    vi.resetModules()
+    const { resolveAlchemyGasPolicyId } = await import('@/lib/erc8004/register-client')
+
+    expect(resolveAlchemyGasPolicyId('baseSepolia')).toBe('policy-testnet-only')
+    expect(resolveAlchemyGasPolicyId('testnet')).toBe('policy-testnet-only')
+    expect(resolveAlchemyGasPolicyId('base')).toBeUndefined()
+    expect(resolveAlchemyGasPolicyId('mainnet')).toBeUndefined()
+
+    vi.stubEnv('ALCHEMY_GAS_POLICY_ID_MAINNET', 'policy-mainnet-only')
+    expect(resolveAlchemyGasPolicyId('base')).toBe('policy-mainnet-only')
+    expect(resolveAlchemyGasPolicyId('mainnet')).toBe('policy-mainnet-only')
+
+    const vessel = await forgeVessel({ creatorId: 'creator-mainnet-block-1' })
+    const crafted = dbAgentToCraftedAgent(vessel.row as any)
+    vi.resetModules()
+    const { executeOmnichainAnchor } = await import('@/lib/philosophers-stone/omnichain-anchor')
+    await expect(
+      executeOmnichainAnchor({
+        agent: crafted,
+        isRestrictedVessel: true,
+        mode: 'relay',
+        evmNetwork: 'base',
+        targets: ['evm'],
+        originUrl: 'https://alchm.example',
+      })
+    ).rejects.toThrow(/Mainnet|Wallet Sign/i)
+  })
+
+  it('falls back cleanly to raw EOA when Alchemy BSO env vars are unset and accepts ERC-4337 EntryPoint confirm_wallet receipts', async () => {
+    const testPk = ('0x' + '2'.repeat(64)) as Hex
+    const { privateKeyToAccount } = await import('viem/accounts')
+    const expectedOwner = privateKeyToAccount(testPk).address
+    const fakeTxHash = ('0x' + 'cd'.repeat(32)) as Hex
+    const registry = ERC8004_ADDRESSES.baseSepolia.identity
+
+    delete process.env.ALCHEMY_API_KEY
+    delete process.env.ALCHEMY_GAS_POLICY_ID_TESTNET
+    delete process.env.ALCHEMY_GAS_POLICY_ID
+    delete process.env.ERC8004_AGENT_WALLET_ID
+    delete process.env.PRIVY_MINTER_WALLET_ID
+    vi.stubEnv('ERC8004_DEPLOYER_PRIVATE_KEY', testPk)
+
+    const prepared = prepareRegisterAgentTx({
+      network: 'baseSepolia',
+      agent: {
+        name: 'Fallback Finch',
+        description: 'Fallback Finch — Raw EOA',
+        a2aCardUrl: 'https://alchm.example/a2a/finch/.well-known/agent-card.json',
+        webUrl: 'https://alchm.example/agent/finch',
+        x402Support: true,
+      },
+    })
+    const validLog = encodeRegisteredLogLocal({
+      registry,
+      agentId: 888n,
+      agentURI: prepared.agentURI,
+      owner: expectedOwner,
+    })
+
+    const sendTxMock = vi.fn(async () => fakeTxHash)
+    const createSmartWalletClientMock = vi.fn()
+
+    vi.resetModules()
+    vi.doMock('@alchemy/wallet-apis', () => ({
+      createSmartWalletClient: createSmartWalletClientMock,
+      alchemyWalletTransport: vi.fn(),
+    }))
+    vi.doMock('viem', async importOriginal => {
+      const actual = await importOriginal<typeof import('viem')>()
+      return {
+        ...actual,
+        createWalletClient: vi.fn(() => ({
+          sendTransaction: sendTxMock,
+        })),
+        createPublicClient: vi.fn(() => ({
+          waitForTransactionReceipt: vi.fn(async () => ({
+            status: 'success',
+            to: registry,
+            from: expectedOwner,
+            logs: [validLog],
+          })),
+        })),
+      }
+    })
+
+    const { registerAgent } = await import('@/lib/erc8004/register-client')
+    const result = await registerAgent({
+      network: 'baseSepolia',
+      file: {
+        type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1',
+        name: 'Fallback Finch',
+        description: 'Fallback Finch — Raw EOA',
+        active: true,
+      },
+    })
+
+    expect(createSmartWalletClientMock).not.toHaveBeenCalled()
+    expect(sendTxMock).toHaveBeenCalledTimes(1)
+    expect(result.agentId).toBe(888n)
+    expect(result.sponsored).toBe(false)
+
+    // Verify confirm_wallet accepts EntryPoint v0.7 bundles when Registered.owner matches walletAddress
+    const vessel = await forgeVessel({ creatorId: 'creator-ep-1' })
+    const crafted = dbAgentToCraftedAgent(vessel.row as any)
+    const epPrepared = await (
+      await import('@/lib/philosophers-stone/omnichain-anchor')
+    ).executeOmnichainAnchor({
+      agent: crafted,
+      isRestrictedVessel: true,
+      mode: 'prepare_wallet',
+      evmNetwork: 'baseSepolia',
+      originUrl: 'https://alchm.example',
+    })
+    const epLog = encodeRegisteredLogLocal({
+      registry,
+      agentId: 909n,
+      agentURI: epPrepared.prepared!.evm!.agentURI,
+      owner: expectedOwner,
+    })
+
+    vi.resetModules()
+    vi.doMock('@/lib/db', () => ({
+      prisma: {
+        historical_agents: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
+        created_agents: { findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
+      },
+    }))
+    vi.doMock('viem', async importOriginal => {
+      const actual = await importOriginal<typeof import('viem')>()
+      return {
+        ...actual,
+        createPublicClient: vi.fn(() => ({
+          waitForTransactionReceipt: vi.fn(async () => ({
+            status: 'success',
+            to: '0x0000000071727de22e5e9d8baf0edac6f37da032',
+            from: '0x9999999999999999999999999999999999999999', // Bundler EOA
+            logs: [epLog],
+          })),
+        })),
+      }
+    })
+
+    const { executeOmnichainAnchor } = await import('@/lib/philosophers-stone/omnichain-anchor')
+    const confirmed = await executeOmnichainAnchor({
+      agent: crafted,
+      isRestrictedVessel: true,
+      mode: 'confirm_wallet',
+      evmNetwork: 'baseSepolia',
+      targets: ['evm'],
+      originUrl: 'https://alchm.example',
+      walletAddress: expectedOwner,
+      evmTxHash: fakeTxHash,
+    })
+    expect(confirmed.evm?.status).toBe('submitted')
+    expect(confirmed.evm?.agentId).toBe('909')
   })
 })

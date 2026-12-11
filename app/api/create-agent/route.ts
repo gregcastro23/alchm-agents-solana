@@ -549,7 +549,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // birth chart, again) and is served publicly by GET /api/agents, so it is not stored.
       // The chart has its own column, `natalChart`, which the readers treat as private.
       aura: toPersistedAura(generatedAgent.synthesis),
-      natalChart: birthChart,
+      // Omit top-level `.planets` from persisted `historical_agents.natalChart` (`tropical` holds
+      // all placements) so forged vessels never match `/api/feed`'s public `.planets` whitelist.
+      natalChart: (() => {
+        if (!birthChart || typeof birthChart !== 'object' || Array.isArray(birthChart)) {
+          return birthChart
+        }
+        const tropicalOnlyChart = { ...(birthChart as Record<string, unknown>) }
+        delete tropicalOnlyChart.planets
+        return tropicalOnlyChart
+      })(),
       monicaCreationStory: `Created through the Philosopher's Stone with purpose: ${body.purpose || 'consciousness exploration'}`,
       spiritScore: synthesis.consciousness.spirit,
       essenceScore: synthesis.consciousness.essence,
