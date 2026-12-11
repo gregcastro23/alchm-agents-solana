@@ -184,13 +184,19 @@ for (const moment of CELESTIAL_MOMENTS) {
 
   for (const agent of agents) {
     const el = agent.consciousness?.alchemicalElements
+    const sp = el?.spirit ?? 0.5
+    const es = el?.essence ?? 0.5
+    const ma = el?.matter ?? 0.5
+    const su = el?.substance ?? 0.5
+    const vecScale = Math.max(sp, es, ma, su) <= 1 ? 100 : 1
     const natalData: NatalChartData = {
       dominantElement: agent.consciousness?.dominantElement,
-      spiritScore: el?.spirit !== undefined ? el.spirit * 100 : 50,
-      essenceScore: el?.essence !== undefined ? el.essence * 100 : 50,
-      matterScore: el?.matter !== undefined ? el.matter * 100 : 50,
-      substanceScore: el?.substance !== undefined ? el.substance * 100 : 50,
+      spiritScore: el?.spirit !== undefined ? sp * vecScale : 50,
+      essenceScore: el?.essence !== undefined ? es * vecScale : 50,
+      matterScore: el?.matter !== undefined ? ma * vecScale : 50,
+      substanceScore: el?.substance !== undefined ? su * vecScale : 50,
       monicaConstant: agent.consciousness?.monicaConstant,
+      physicsVersion: 'esms-v2.0',
     }
 
     const y = computeDiscriminantDailyYield(natalData, moment.transit, LIVE_NETWORK_SUPPLY)

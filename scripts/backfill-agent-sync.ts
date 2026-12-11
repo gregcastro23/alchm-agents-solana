@@ -17,6 +17,7 @@ import { PrismaClient } from '@prisma/client'
 import { syncAgentToWten } from '@/lib/wtenClient'
 
 const CONCURRENCY = 10
+const DRY_RUN = process.argv.includes('--dry-run')
 
 const prisma = new PrismaClient()
 
@@ -46,15 +47,26 @@ async function syncOne(agent: BackfillRow): Promise<'synced' | 'failed'> {
   const t0 = Date.now()
   try {
     const profile = agent.user_profiles
+    if (DRY_RUN) {
+      console.log(
+        `DRY-RUN email=${agent.email} hasChart=${Boolean(profile?.natalChart)} physicsVersion=esms-v2.0`
+      )
+      return 'synced'
+    }
+    const rawChart =
+      profile?.natalChart && typeof profile.natalChart === 'object' && !Array.isArray(profile.natalChart)
+        ? { ...(profile.natalChart as Record<string, unknown>), physicsVersion: 'esms-v2.0' }
+        : profile?.natalChart
     const { wtenUserId, created } = await syncAgentToWten(agent.email, agent.name, {
       bio: profile?.bio ?? undefined,
       birthDate: profile?.birthDate?.toISOString(),
       birthTime: profile?.birthTime ?? undefined,
       birthLocation: profile?.birthLocation,
-      natalChart: profile?.natalChart,
+      natalChart: rawChart,
       natalPositions: profile?.natalPositions,
       monicaConstant: profile?.monicaConstant,
       dominantElement: profile?.dominantElement,
+      physicsVersion: 'esms-v2.0',
     })
     await prisma.users.update({
       where: { id: agent.id },

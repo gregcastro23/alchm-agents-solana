@@ -6,6 +6,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import database
 import models
+from physics_v2 import calculate_alchemical_from_planets_v2
 
 PHASE_PERSONALITIES = {
     "New Moon": {
@@ -119,13 +120,33 @@ def improve_moon_agents():
                 phase_name = "Dark Moon"
                 
             p_data = PHASE_PERSONALITIES[phase_name]
-            
-            # Enrich agent properties
+            esms = calculate_alchemical_from_planets_v2(
+                {
+                    "Moon": {
+                        "sign": sign_name.lower(),
+                        "degree": float(degree),
+                        "exactLongitude": float(abs_degree),
+                    }
+                },
+                True,
+            )
+
+            # Enrich agent properties + stamp canonical esms-v2.0 Moon coordinates
             agent.name = f"{phase_name} Moon in {sign_name} {degree} Degree"
             agent.specialty = f"Moon ({phase_name} Phase) intelligence in {sign_name} at {degree}°"
             agent.color = p_data["color"]
             agent.symbol = p_data["symbol"]
-            agent.personalityCore = p_data
+            agent.spiritScore = esms["Spirit"]
+            agent.essenceScore = esms["Essence"]
+            agent.matterScore = esms["Matter"]
+            agent.substanceScore = esms["Substance"]
+            agent.personalityCore = {**p_data, "physicsVersion": "esms-v2.0", "lunarPhase": phase_name}
+            agent.natalChart = {
+                **(agent.natalChart if isinstance(agent.natalChart, dict) else {}),
+                "physicsVersion": "esms-v2.0",
+                "absDegree": abs_degree,
+                "lunarPhase": phase_name,
+            }
             agent.traits = p_data["traits"]
             agent.wisdomDomains = ["Lunar Dynamics", "Emotional Integration"]
             
