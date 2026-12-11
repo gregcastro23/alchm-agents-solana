@@ -9,6 +9,7 @@ import database
 import crud
 import schemas
 import utils
+from physics_v2 import calculate_alchemical_from_planets_v2
 
 PLANETS = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"]
 SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
@@ -53,6 +54,7 @@ def seed_planetary():
             modality = SIGN_MODALITIES.get(sign, "Cardinal")
             color = PLANET_COLORS.get(planet, "#8b5cf6")
             
+            esms = calculate_alchemical_from_planets_v2({planet: {"sign": sign.lower()}}, True)
             try:
                 agent_create = schemas.AgentCreate(
                     agentId=agent_id,
@@ -62,14 +64,15 @@ def seed_planetary():
                     birthTime="12:00",
                     birthLocation=schemas.BirthLocation(lat=0.0, lon=0.0, name="Unknown"),
                     consciousnessLevel="Active",
-                    monicaConstant=0.5,
+                    monicaConstant=None,
                     dominantElement=element,
                     dominantModality=modality,
                     specialty=f"{planet} intelligence in {sign}",
                     wisdomDomains=["Cosmology", "Planetary Influence"],
                     avatar="",
                     color=color,
-                    symbol=planet
+                    symbol=planet,
+                    personalityCore={"physicsVersion": "esms-v2.0", "esms": esms},
                 )
                 crud.create_agent(db=db, agent=agent_create)
                 seeded_count += 1

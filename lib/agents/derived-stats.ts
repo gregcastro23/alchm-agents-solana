@@ -9,6 +9,11 @@ import { alchemize } from '../alchemizer'
 import { generateAccurateHoroscope } from '../monica/horoscope-generator'
 import { AlchemicalKineticsClient } from '../kinetics-client'
 import { calculateThermodynamics as calculateCanonicalThermodynamics } from '../thermodynamics/kalchm'
+import {
+  aggregateZodiacElementalsV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPositions,
+} from '../physicsV2'
 import { clampStat, computeOvr } from './rating-contract'
 
 export interface LiveStats {
@@ -169,26 +174,61 @@ function calculateThermodynamics(
   }
 }
 
-// Extract elemental values from agent's natal chart
+// Extract elemental values from agent's natal chart using canonical esms-v2.0
 function extractElementalValues(agent: CraftedAgent): {
   fire: number
   water: number
   air: number
   earth: number
 } {
-  const elementalValues = { fire: 0, water: 0, air: 0, earth: 0 }
-
-  // Count planetary positions by element
-  if (agent.consciousness.natalChart?.planets) {
-    Object.values(agent.consciousness.natalChart.planets).forEach(planet => {
-      const element = getSignElement(planet.sign)
-      if (element) {
-        elementalValues[element.toLowerCase() as keyof typeof elementalValues] += 1
-      }
-    })
+  const planets = agent.consciousness.natalChart?.planets
+  if (!planets) {
+    return { fire: 0.25, water: 0.25, air: 0.25, earth: 0.25 }
   }
 
-  return elementalValues
+  const v2Positions: V2PlanetPositions = {}
+  for (const [body, placement] of Object.entries(planets)) {
+    if (!placement?.sign) continue
+    const rawAny = placement as unknown as Record<string, any>
+    v2Positions[body] = {
+      sign: placement.sign.toLowerCase(),
+      ...(typeof rawAny.degree === 'number' && Number.isFinite(rawAny.degree)
+        ? { degree: rawAny.degree }
+        : {}),
+      ...(typeof rawAny.exactLongitude === 'number' && Number.isFinite(rawAny.exactLongitude)
+        ? { exactLongitude: rawAny.exactLongitude }
+        : {}),
+      ...(typeof rawAny.longitudeSpeed === 'number' && Number.isFinite(rawAny.longitudeSpeed)
+        ? { longitudeSpeed: rawAny.longitudeSpeed }
+        : {}),
+    }
+  }
+
+  let birthDate = agent.birthData?.date
+  if (birthDate instanceof Date && typeof agent.birthData?.time === 'string') {
+    const [hh, mm] = agent.birthData.time.split(':').map(n => Number.parseInt(n, 10))
+    if (Number.isFinite(hh)) {
+      birthDate = new Date(
+        Date.UTC(
+          birthDate.getUTCFullYear(),
+          birthDate.getUTCMonth(),
+          birthDate.getUTCDate(),
+          hh,
+          Number.isFinite(mm) ? mm : 0,
+          0
+        )
+      )
+    }
+  }
+  const diurnal = birthDate instanceof Date ? isNewYorkSkyDiurnalLite(birthDate) : true
+  const elementals = aggregateZodiacElementalsV2(v2Positions, diurnal)
+
+  return {
+    fire: elementals.Fire,
+    water: elementals.Water,
+    air: elementals.Air,
+    earth: elementals.Earth,
+  }
 }
 
 // Get element for a zodiac sign

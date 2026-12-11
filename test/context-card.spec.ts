@@ -11,6 +11,9 @@ import {
   type SkySource,
 } from '@/lib/context-card/transit-engine'
 import { buildOutput, buildMultiChartOutput, fmtDegree } from '@/lib/context-card/serializers'
+import { buildContextCardDataFromChart } from '@/lib/context-card/from-natal-chart'
+import { calculateAllPlanets } from '@/lib/enhanced-astronomical-calculator'
+import { calculateAlchemicalFromPlanetsDetailedV2, isNewYorkSkyDiurnalLite, type V2PlanetPositions } from '@/lib/physicsV2'
 import {
   assignHouse,
   computeAngleAndNodeAspects,
@@ -1035,5 +1038,52 @@ describe('Context Card v2 — Bug Fixes & High-Signal Layers', () => {
       '**Annual Profection:** Age 35 → **12th House (Leo)** · **Time Lord: Sun**'
     )
     expect(md).toContain('2026-12-03T21:33:00-05:00')
+  })
+
+  it('derives ESMS via canonical esms-v2.0 when stored chart lacks precomputed ESMS scores', async () => {
+    const chartDate = new Date(Date.UTC(1991, 5, 23, 16, 0, 0))
+    const card = await buildContextCardDataFromChart({
+      id: 'test-v2-chart',
+      chartName: 'V2 Conformance Check',
+      birthDate: chartDate.toISOString(),
+      birthTime: '12:00',
+      birthLocation: { name: 'New York, NY', lat: 40.7128, lon: -74.006 },
+    } as any)
+
+    const { planets, ascendant } = calculateAllPlanets({
+      year: 1991,
+      month: 6,
+      day: 23,
+      hour: 16,
+      minute: 0,
+      latitude: 40.7128,
+      longitude: -74.006,
+    })
+    const v2Pos: V2PlanetPositions = {}
+    for (const [name, p] of Object.entries(planets)) {
+      v2Pos[name] = {
+        sign: String(p.sign).toLowerCase(),
+        degree: p.signDegree,
+        exactLongitude: p.longitude,
+        longitudeSpeed: p.speed,
+      }
+    }
+    if (ascendant) {
+      v2Pos.Ascendant = {
+        sign: String(ascendant.sign).toLowerCase(),
+        degree: ascendant.longitude % 30,
+        exactLongitude: ascendant.longitude,
+      }
+    }
+    const detail = calculateAlchemicalFromPlanetsDetailedV2(
+      v2Pos,
+      isNewYorkSkyDiurnalLite(chartDate)
+    )
+    const r2 = (n: number) => Math.round(n * 100) / 100
+
+    expect(card.alchm.esms.spirit).toBeCloseTo(r2(detail.totals.Spirit), 2)
+    expect(card.alchm.esms.essence).toBeCloseTo(r2(detail.totals.Essence), 2)
+    expect(card.alchm.esms.matter).toBeCloseTo(r2(detail.totals.Matter), 2)
+    expect(card.alchm.esms.substance).toBeCloseTo(r2(detail.totals.Substance), 2)
   })
 })

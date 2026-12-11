@@ -20,6 +20,13 @@ import swisseph as swe
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from physics_v2 import (
+    PLANETARY_SECTARIAN_ESMS_V2,
+    calculate_alchemical_from_planets_v2,
+    get_gravitational_inertia_v2,
+    is_new_york_sky_diurnal_lite,
+)
+
 router = APIRouter()
 
 # Planet constants mapped to pyswisseph IDs
@@ -38,18 +45,32 @@ PLANETS: Dict[str, int] = {
     "chiron": swe.CHIRON,
 }
 
-# Planetary alchemy correspondences
-PLANETARY_ALCHEMY: Dict[str, Dict[str, Any]] = {
-    "sun": {"spirit": 1.0, "essence": 0.0, "matter": 0.0, "substance": 0.0, "element": "fire"},
-    "moon": {"spirit": 0.0, "essence": 1.0, "matter": 1.0, "substance": 0.0, "element": "water"},
-    "mercury": {"spirit": 1.0, "essence": 0.0, "matter": 0.0, "substance": 1.0, "element": "air"},
-    "venus": {"spirit": 0.0, "essence": 1.0, "matter": 1.0, "substance": 0.0, "element": "water"},
-    "mars": {"spirit": 0.0, "essence": 0.0, "matter": 1.0, "substance": 1.0, "element": "fire"},
-    "jupiter": {"spirit": 0.0, "essence": 1.0, "matter": 0.0, "substance": 0.0, "element": "air"},
-    "saturn": {"spirit": 0.0, "essence": 0.0, "matter": 0.0, "substance": 1.0, "element": "earth"},
-    "uranus": {"spirit": 1.0, "essence": 0.0, "matter": 0.0, "substance": 0.0, "element": "air"},
-    "neptune": {"spirit": 0.0, "essence": 1.0, "matter": 0.0, "substance": 0.0, "element": "water"},
-    "pluto": {"spirit": 0.0, "essence": 0.0, "matter": 1.0, "substance": 0.0, "element": "earth"},
+ZODIAC_SIGNS_LOWER = (
+    "aries",
+    "taurus",
+    "gemini",
+    "cancer",
+    "leo",
+    "virgo",
+    "libra",
+    "scorpio",
+    "sagittarius",
+    "capricorn",
+    "aquarius",
+    "pisces",
+)
+ELEMENT_CYCLE = ("fire", "earth", "air", "water")
+KEY_TO_V2_BODY = {
+    "sun": "Sun",
+    "moon": "Moon",
+    "mercury": "Mercury",
+    "venus": "Venus",
+    "mars": "Mars",
+    "jupiter": "Jupiter",
+    "saturn": "Saturn",
+    "uranus": "Uranus",
+    "neptune": "Neptune",
+    "pluto": "Pluto",
 }
 
 
@@ -245,32 +266,39 @@ async def post_consciousness_calculate(payload: ConsciousnessRequest):
     )
 
     positions = compute_positions_dict(transit_jd)
-
-    total_spirit = 0.0
-    total_essence = 0.0
-    total_matter = 0.0
-    total_substance = 0.0
-    influences = {}
+    diurnal = is_new_york_sky_diurnal_lite(transit_dt)
+    v2_positions: Dict[str, Dict[str, Any]] = {}
+    influences: Dict[str, Dict[str, Any]] = {}
 
     for planet_name, pos in positions.items():
-        alchemy = PLANETARY_ALCHEMY.get(planet_name)
-        if not alchemy:
+        canonical = KEY_TO_V2_BODY.get(planet_name)
+        if not canonical:
             continue
+        norm_lon = float(pos["longitude"]) % 360.0
+        sign_idx = int(norm_lon // 30) % 12
+        v2_positions[canonical] = {
+            "sign": ZODIAC_SIGNS_LOWER[sign_idx],
+            "degree": norm_lon % 30.0,
+            "exactLongitude": norm_lon,
+            "longitudeSpeed": float(pos["speed"]),
+            "distance": float(pos["distance"]),
+        }
+        influences[planet_name] = {
+            "element": ELEMENT_CYCLE[sign_idx % 4],
+            "strength": get_gravitational_inertia_v2(canonical, float(pos["distance"])),
+        }
 
-        speed_factor = 1.5 if pos["speed"] < 0 else 1.0
-        strength = (1.0 / (abs(pos["speed"]) + 0.1)) * speed_factor
-        total_spirit += alchemy["spirit"] * strength
-        total_essence += alchemy["essence"] * strength
-        total_matter += alchemy["matter"] * strength
-        total_substance += alchemy["substance"] * strength
-        influences[planet_name] = {"element": alchemy["element"], "strength": strength}
-
-    total_sum = total_spirit + total_essence + total_matter + total_substance or 1.0
+    esms = calculate_alchemical_from_planets_v2(v2_positions, diurnal)
+    spirit = float(esms["Spirit"])
+    essence = float(esms["Essence"])
+    matter = float(esms["Matter"])
+    substance = float(esms["Substance"])
+    total_sum = spirit + essence + matter + substance or 1.0
     phi = 1.618033988749895
-    norm_spirit = total_spirit / total_sum
-    norm_essence = total_essence / total_sum
-    norm_matter = total_matter / total_sum
-    norm_substance = total_substance / total_sum
+    norm_spirit = spirit / total_sum
+    norm_essence = essence / total_sum
+    norm_matter = matter / total_sum
+    norm_substance = substance / total_sum
 
     monica = (norm_spirit * phi + norm_essence) / (norm_matter + norm_substance + 1.0)
     elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
@@ -278,15 +306,17 @@ async def post_consciousness_calculate(payload: ConsciousnessRequest):
     return {
         "success": True,
         "data": {
-            "spirit": norm_spirit,
-            "essence": norm_essence,
-            "matter": norm_matter,
-            "substance": norm_substance,
+            "physicsVersion": "esms-v2.0",
+            "spirit": spirit,
+            "essence": essence,
+            "matter": matter,
+            "substance": substance,
             "monicaConstant": monica,
             "planetaryInfluences": influences,
         },
         "metadata": {
             "computeTime": elapsed_ms,
+            "physicsVersion": "esms-v2.0",
             "birthDate": birth_dt.isoformat(),
             "transitDate": transit_dt.isoformat(),
             "coordinates": (
@@ -300,25 +330,35 @@ async def post_consciousness_calculate(payload: ConsciousnessRequest):
 
 @router.get("/available")
 async def get_available_planets():
+    def _v2_axes(body: str) -> Dict[str, Any]:
+        diurnal = PLANETARY_SECTARIAN_ESMS_V2[body]["diurnal"]
+        return {
+            "spirit": diurnal["Spirit"],
+            "essence": diurnal["Essence"],
+            "matter": diurnal["Matter"],
+            "substance": diurnal["Substance"],
+        }
+
     available = [
-        {"id": "sun", "name": "Sun", "element": "fire", "alchemy": {"spirit": 1, "essence": 0, "matter": 0, "substance": 0}},
-        {"id": "moon", "name": "Moon", "element": "water", "alchemy": {"spirit": 0, "essence": 1, "matter": 1, "substance": 0}},
-        {"id": "mercury", "name": "Mercury", "element": "air", "alchemy": {"spirit": 1, "essence": 0, "matter": 0, "substance": 1}},
-        {"id": "venus", "name": "Venus", "element": "water", "alchemy": {"spirit": 0, "essence": 1, "matter": 1, "substance": 0}},
-        {"id": "mars", "name": "Mars", "element": "fire", "alchemy": {"spirit": 0, "essence": 0, "matter": 1, "substance": 1}},
-        {"id": "jupiter", "name": "Jupiter", "element": "air", "alchemy": {"spirit": 0, "essence": 1, "matter": 0, "substance": 0}},
-        {"id": "saturn", "name": "Saturn", "element": "earth", "alchemy": {"spirit": 0, "essence": 0, "matter": 0, "substance": 1}},
-        {"id": "uranus", "name": "Uranus", "element": "air", "alchemy": {"spirit": 1, "essence": 0, "matter": 0, "substance": 0}},
-        {"id": "neptune", "name": "Neptune", "element": "water", "alchemy": {"spirit": 0, "essence": 1, "matter": 0, "substance": 0}},
-        {"id": "pluto", "name": "Pluto", "element": "earth", "alchemy": {"spirit": 0, "essence": 0, "matter": 1, "substance": 0}},
-        {"id": "north-node", "name": "North Node", "element": "spirit", "alchemy": {"spirit": 1, "essence": 0, "matter": 0, "substance": 0}},
-        {"id": "chiron", "name": "Chiron", "element": "hybrid", "alchemy": {"spirit": 0, "essence": 1, "matter": 1, "substance": 0}},
+        {"id": "sun", "name": "Sun", "element": "fire", "alchemy": _v2_axes("Sun")},
+        {"id": "moon", "name": "Moon", "element": "water", "alchemy": _v2_axes("Moon")},
+        {"id": "mercury", "name": "Mercury", "element": "air", "alchemy": _v2_axes("Mercury")},
+        {"id": "venus", "name": "Venus", "element": "water", "alchemy": _v2_axes("Venus")},
+        {"id": "mars", "name": "Mars", "element": "fire", "alchemy": _v2_axes("Mars")},
+        {"id": "jupiter", "name": "Jupiter", "element": "air", "alchemy": _v2_axes("Jupiter")},
+        {"id": "saturn", "name": "Saturn", "element": "earth", "alchemy": _v2_axes("Saturn")},
+        {"id": "uranus", "name": "Uranus", "element": "earth", "alchemy": _v2_axes("Uranus")},
+        {"id": "neptune", "name": "Neptune", "element": "water", "alchemy": _v2_axes("Neptune")},
+        {"id": "pluto", "name": "Pluto", "element": "earth", "alchemy": _v2_axes("Pluto")},
+        {"id": "north-node", "name": "North Node", "element": "spirit", "alchemy": {"spirit": 0, "essence": 0, "matter": 0, "substance": 0}},
+        {"id": "chiron", "name": "Chiron", "element": "hybrid", "alchemy": {"spirit": 0, "essence": 0, "matter": 0, "substance": 0}},
     ]
     return {
         "success": True,
         "data": available,
         "metadata": {
             "total": len(available),
-            "alchemicalPrinciple": "Each planet carries specific alchemical energies (Spirit, Essence, Matter, Substance)",
+            "physicsVersion": "esms-v2.0",
+            "alchemicalPrinciple": "Canonical esms-v2.0 sectarian planetary ESMS vectors",
         },
     }

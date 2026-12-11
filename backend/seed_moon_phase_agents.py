@@ -9,6 +9,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import database
 import models
 import utils
+from physics_v2 import calculate_alchemical_from_planets_v2
 
 PHASES = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent", "Dark Moon"]
 ZODIAC_SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
@@ -118,7 +119,11 @@ def seed_moon_phases():
             
             name_str = f"{phase} Moon in {sign_opt} {degree % 30} Degree"
             specialty = p_data["specialty"]
-            
+            esms = calculate_alchemical_from_planets_v2(
+                {"Moon": {"sign": sign_opt.lower(), "degree": float(degree % 30), "exactLongitude": float(degree)}},
+                True,
+            )
+
             agent_data = {
                 "id": str(uuid.uuid4()),
                 "agentId": agent_id,
@@ -133,13 +138,17 @@ def seed_moon_phases():
                 "kalchmConstant": p_data["spirit"],
                 "dominantElement": element,
                 "dominantModality": modality,
+                "spiritScore": esms["Spirit"],
+                "essenceScore": esms["Essence"],
+                "matterScore": esms["Matter"],
+                "substanceScore": esms["Substance"],
                 "specialty": specialty,
                 "wisdomDomains": ["Lunar Dynamics", "Emotional Integration"],
                 "avatar": "",
                 "color": p_data["color"],
                 "symbol": p_data["symbol"],
                 "signature": f"{agent_id}-synced-agent",
-                "personalityCore": {},
+                "personalityCore": {"physicsVersion": "esms-v2.0", "lunarPhase": phase},
                 "personalityShadows": [],
                 "personalityGifts": [],
                 "personalityChallenges": [],
@@ -149,7 +158,7 @@ def seed_moon_phases():
                 "teachingStyle": "Reflective dialogue",
                 "resonanceType": "general",
                 "uniquePower": "Contextual wisdom",
-                "natalChart": {},
+                "natalChart": {"physicsVersion": "esms-v2.0", "moonDegree": degree, "lunarPhase": phase},
                 "traits": [],
                 "historicalEra": "modern_pre1950",
                 "culture": "Modern International",

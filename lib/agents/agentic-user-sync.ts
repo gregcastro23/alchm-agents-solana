@@ -49,12 +49,25 @@ function natalLongitude(sign: unknown, degree: number | null, stored: unknown): 
   return signDegreeToLongitude(sign, degree)
 }
 
+function stampNatalChartV2(natalChart: unknown): unknown {
+  if (!natalChart || typeof natalChart !== 'object' || Array.isArray(natalChart)) {
+    return natalChart
+  }
+  const obj = natalChart as Record<string, unknown>
+  return {
+    physicsVersion: 'esms-v2.0',
+    ...obj,
+  }
+}
+
 function extractNatalPositions(natalChart: any): any[] {
   if (!natalChart) return []
   if (natalChart.planets && typeof natalChart.planets === 'object') {
     return Object.entries(natalChart.planets).map(([planet, data]: [string, any]) => {
       const sign = data?.sign ?? ''
       const degree = firstFiniteNumber(data?.signDegree, data?.degree)
+      const longitudeSpeed = firstFiniteNumber(data?.longitudeSpeed, data?.speed)
+      const distance = firstFiniteNumber(data?.distance, data?.distanceAu)
       return {
         planet,
         sign,
@@ -64,6 +77,8 @@ function extractNatalPositions(natalChart: any): any[] {
         // report; absence is carried by `longitude` below.
         degree: degree ?? 0,
         longitude: natalLongitude(sign, degree, data?.longitude),
+        ...(longitudeSpeed !== null ? { longitudeSpeed } : {}),
+        ...(distance !== null && distance > 0 ? { distance } : {}),
       }
     })
   }
@@ -71,11 +86,15 @@ function extractNatalPositions(natalChart: any): any[] {
     return natalChart.map((p: any) => {
       const sign = p?.sign ?? ''
       const degree = firstFiniteNumber(p?.signDegree, p?.degree)
+      const longitudeSpeed = firstFiniteNumber(p?.longitudeSpeed, p?.speed)
+      const distance = firstFiniteNumber(p?.distance, p?.distanceAu)
       return {
         planet: p?.planet ?? p?.label ?? '',
         sign,
         degree: degree ?? 0,
         longitude: natalLongitude(sign, degree, p?.longitude),
+        ...(longitudeSpeed !== null ? { longitudeSpeed } : {}),
+        ...(distance !== null && distance > 0 ? { distance } : {}),
       }
     })
   }
@@ -93,6 +112,7 @@ export async function provisionAgenticUser(
 ): Promise<string> {
   const email = agenticEmailFor(input.agentId)
   const natalPositions = extractNatalPositions(input.natalChart)
+  const stampedChart = stampNatalChartV2(input.natalChart)
 
   const user = await tx.users.upsert({
     where: { email },
@@ -120,7 +140,7 @@ export async function provisionAgenticUser(
       birthDate: input.birthDate,
       birthTime: input.birthTime,
       birthLocation: input.birthLocation as any,
-      natalChart: input.natalChart as any,
+      natalChart: stampedChart as any,
       natalPositions: natalPositions as any,
       monicaConstant: input.monicaConstant,
       dominantElement: input.dominantElement,
@@ -130,7 +150,7 @@ export async function provisionAgenticUser(
       birthDate: input.birthDate,
       birthTime: input.birthTime,
       birthLocation: input.birthLocation as any,
-      natalChart: input.natalChart as any,
+      natalChart: stampedChart as any,
       natalPositions: natalPositions as any,
       monicaConstant: input.monicaConstant,
       dominantElement: input.dominantElement,
@@ -158,13 +178,15 @@ export async function provisionAgenticUser(
 export async function syncAgenticUserToWten(input: EnsureAgenticUserInput): Promise<void> {
   const email = agenticEmailFor(input.agentId)
   const natalPositions = extractNatalPositions(input.natalChart)
+  const stampedChart = stampNatalChartV2(input.natalChart)
 
   const profile: SyncAgentProfilePayload = {
+    physicsVersion: 'esms-v2.0',
     bio: input.bio ?? undefined,
     birthDate: input.birthDate.toISOString(),
     birthTime: input.birthTime ?? undefined,
     birthLocation: input.birthLocation,
-    natalChart: input.natalChart,
+    natalChart: stampedChart,
     natalPositions,
     monicaConstant: input.monicaConstant,
     dominantElement: input.dominantElement,

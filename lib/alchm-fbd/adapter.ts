@@ -7,6 +7,7 @@
  */
 
 import { buildFreeBodyDiagrams, type FBDPositionInput, type FBDResult } from './planetaryFBD'
+import { isNewYorkSkyDiurnalLite } from '@/lib/astrology/observerSolarSect'
 
 /** The ten bodies that get a card. The Ascendant grounds ESMS but has no card. */
 const TEN_PLANETS = [
@@ -168,6 +169,5 @@ export function isDiurnal(date: Date, ascendantLongitude?: number, sunLongitude?
     const rel = (((sunLongitude - ascendantLongitude) % 360) + 360) % 360
     return rel > 180
   }
-  const hour = date.getUTCHours()
-  return hour >= 6 && hour < 18
+  return isNewYorkSkyDiurnalLite(date)
 }

@@ -1,0 +1,2672 @@
+{
+  "version": "esms-v2.0",
+  "description": "Unified Alchm Physics Model v2 (esms-v2.0) cross-runtime golden conformance fixture (Track B). Covers all 20 base golden charts plus 7 targeted kinematics (8/7, 6/7, 1.0), inverted Uranus / Substance-Matter Gram null, archetypal overrides, 1e-6 floor-clamp Decision 16 R_fp residual reconciliation, and 0.50+0.10 decan elemental modulation cases.",
+  "invariants": {
+    "channel_floor": 0.000001,
+    "op2_eta": 0.04,
+    "substance_matter_gram_coupling": 0,
+    "motion_multipliers": {
+      "applying": 1.1428571428571428,
+      "stationary": 1,
+      "separating": 0.8571428571428571,
+      "static": 1
+    }
+  },
+  "epoch": {
+    "startUtc": "2026-01-01T00:00:00Z",
+    "samples": 1460,
+    "stepHours": 6,
+    "source": "astronomy-engine GeoVector, re-derived by esmsConformanceV2.test.ts"
+  },
+  "epoch_mean_geocentric_au": {
+    "Sun": 1.0001517506922113,
+    "Moon": 0.002571016680904456,
+    "Mercury": 1.0527771261580632,
+    "Venus": 1.0162138470401183,
+    "Mars": 1.9442585501420186,
+    "Jupiter": 5.429789190115696,
+    "Saturn": 9.484384119258557,
+    "Uranus": 19.49876988921305,
+    "Neptune": 29.88354939796314,
+    "Pluto": 35.52718536398905
+  },
+  "mass_weights": {
+    "Sun": 333054.2532,
+    "Jupiter": 317.8165,
+    "Saturn": 95.1608,
+    "Neptune": 17.1467,
+    "Uranus": 14.5362,
+    "Earth": 1,
+    "Venus": 0.815,
+    "Mars": 0.107,
+    "Mercury": 0.055,
+    "Moon": 0.0123,
+    "Pluto": 0.0022
+  },
+  "charts": [
+    {
+      "id": "chart_01_diurnal_standard",
+      "name": "Standard Diurnal Day Chart",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "leo",
+          "degree": 15,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "taurus",
+          "degree": 10,
+          "distance": 0.002571016680904456
+        },
+        "Mercury": {
+          "sign": "virgo",
+          "degree": 5,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "libra",
+          "degree": 20,
+          "distance": 1.0162138470401183
+        },
+        "Mars": {
+          "sign": "aries",
+          "degree": 12,
+          "distance": 1.9442585501420186
+        },
+        "Jupiter": {
+          "sign": "sagittarius",
+          "degree": 8,
+          "distance": 5.429789190115696
+        },
+        "Saturn": {
+          "sign": "aquarius",
+          "degree": 2,
+          "distance": 9.484384119258557
+        },
+        "Uranus": {
+          "sign": "gemini",
+          "degree": 18,
+          "distance": 19.49876988921305
+        },
+        "Neptune": {
+          "sign": "pisces",
+          "degree": 25,
+          "distance": 29.88354939796314
+        },
+        "Pluto": {
+          "sign": "scorpio",
+          "degree": 1,
+          "distance": 35.52718536398905
+        },
+        "Ascendant": {
+          "sign": "leo",
+          "degree": 0
+        }
+      },
+      "expected": {
+        "spirit": 3.870899780587732,
+        "essence": 2.134429338715367,
+        "matter": 1.4124046777210502,
+        "substance": 0.7089223126136621
+      },
+      "expected_raw_totals": {
+        "spirit": 3.870899780587732,
+        "essence": 2.134429338715367,
+        "matter": 1.4124046777210502,
+        "substance": 0.7089223126136621
+      },
+      "expected_residual": {
+        "spirit": -0.05462707819722423,
+        "essence": -0.024781158061073505,
+        "matter": -0.03619701387870733,
+        "substance": -0.03597316310352894
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.08487815064678443,
+        "essence": -0.030524503960035865,
+        "matter": 0.07796120375460154,
+        "substance": -0.041077687386337935
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1702848189846373,
+          "Essence": 0.0006079582224373607,
+          "Matter": 0.017167214816118787,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.18239051357618769,
+          "Matter": 0.28202536549894514,
+          "Substance": 0.000001
+        },
+        "Mercury": {
+          "Spirit": 0.29848257785948584,
+          "Essence": 0.0062348268483072965,
+          "Matter": 0.005242611538796437,
+          "Substance": 0.000001
+        },
+        "Venus": {
+          "Spirit": 0.0025622623923083343,
+          "Essence": 0.44088549263166094,
+          "Matter": 0.010701340281907086,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.030423427908614756,
+          "Essence": 0.3523872065838471,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.7684991830526475,
+          "Essence": 0.004648456193395687,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Saturn": {
+          "Spirit": 0.665599977878441,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Uranus": {
+          "Spirit": 0.006319477274771063,
+          "Essence": 0.007202946686890089,
+          "Matter": 0.538574683746799,
+          "Substance": 0.000001
+        },
+        "Neptune": {
+          "Spirit": 0.005270274128733507,
+          "Essence": 0.596693004872027,
+          "Matter": 0.005270274128733507,
+          "Substance": 0.005270274128733507
+        },
+        "Pluto": {
+          "Spirit": 0.000001,
+          "Essence": 0.07739334570163113,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.9780828593053164,
+          "Essence": 0.49076574546005614,
+          "Matter": 0.5896162015884575,
+          "Substance": 0.7396162015884575
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.46414808680268016,
+        "Water": 0.19279689253555327,
+        "Earth": 0.05826913819916161,
+        "Air": 0.2847858824626048
+      },
+      "expected_micro": {
+        "spirit": 3870899,
+        "essence": 2134429,
+        "matter": 1412404,
+        "substance": 708922
+      }
+    },
+    {
+      "id": "chart_02_nocturnal_standard",
+      "name": "Standard Nocturnal Night Chart",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "scorpio",
+          "degree": 10,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "cancer",
+          "degree": 22,
+          "distance": 0.002571016680904456
+        },
+        "Mercury": {
+          "sign": "scorpio",
+          "degree": 1,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "pisces",
+          "degree": 14,
+          "distance": 1.0162138470401183
+        },
+        "Mars": {
+          "sign": "scorpio",
+          "degree": 29,
+          "distance": 1.9442585501420186
+        },
+        "Jupiter": {
+          "sign": "pisces",
+          "degree": 19,
+          "distance": 5.429789190115696
+        },
+        "Saturn": {
+          "sign": "capricorn",
+          "degree": 11,
+          "distance": 9.484384119258557
+        },
+        "Uranus": {
+          "sign": "taurus",
+          "degree": 4,
+          "distance": 19.49876988921305
+        },
+        "Neptune": {
+          "sign": "pisces",
+          "degree": 12,
+          "distance": 29.88354939796314
+        },
+        "Pluto": {
+          "sign": "capricorn",
+          "degree": 26,
+          "distance": 35.52718536398905
+        },
+        "Ascendant": {
+          "sign": "cancer",
+          "degree": 15
+        }
+      },
+      "expected": {
+        "spirit": 1.6482200546571129,
+        "essence": 2.651979310556256,
+        "matter": 2.68464976131229,
+        "substance": 1.4678011647478328
+      },
+      "expected_raw_totals": {
+        "spirit": 1.6482200546571129,
+        "essence": 2.651979310556256,
+        "matter": 2.68464976131229,
+        "substance": 1.4678011647478328
+      },
+      "expected_residual": {
+        "spirit": -0.0099860124547968,
+        "essence": -0.03877977201066862,
+        "matter": -0.0009012941052790602,
+        "substance": -0.015963729712529906
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.1282200546571129,
+        "essence": 0.09280232314404023,
+        "matter": 0.16639120025107357,
+        "substance": 0.12043782599246866
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.0530885761825761,
+          "Essence": 0.0031358826691824443,
+          "Matter": 0.019370261326378774,
+          "Substance": 0.01852611620182699
+        },
+        "Moon": {
+          "Spirit": 0.004978786130337796,
+          "Essence": 0.2673563012506106,
+          "Matter": 0.24377858781017026,
+          "Substance": 0.004978786130337796
+        },
+        "Mercury": {
+          "Spirit": 0.0004213896768949524,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.2459475931546729
+        },
+        "Venus": {
+          "Spirit": 0.02981030395160788,
+          "Essence": 0.02426463369629914,
+          "Matter": 0.4967982841610821,
+          "Substance": 0.029992055867253672
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 0.001554332221040055,
+          "Matter": 0.3458817535504161,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.010160864974181682,
+          "Essence": 0.7876602929840895,
+          "Matter": 0.020081900820650898,
+          "Substance": 0.010777077833548941
+        },
+        "Saturn": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.6722606867517168,
+          "Substance": 0.000001
+        },
+        "Uranus": {
+          "Spirit": 0.000001,
+          "Essence": 0.46821863850079637,
+          "Matter": 0.00044171399685823115,
+          "Substance": 0.000001
+        },
+        "Neptune": {
+          "Spirit": 0.03299436237615916,
+          "Essence": 0.012855625851303046,
+          "Matter": 0.028663090794845515,
+          "Substance": 0.6488610238128276
+        },
+        "Pluto": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.08980771575417705,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5267477838201525,
+          "Essence": 1.125710375393604,
+          "Matter": 0.7684660604512732,
+          "Substance": 0.5246782414598948
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.15310263129326387,
+        "Water": 0.5591304532768296,
+        "Earth": 0.22442968947514327,
+        "Air": 0.06333722595476307
+      },
+      "expected_micro": {
+        "spirit": 1648220,
+        "essence": 2651979,
+        "matter": 2684649,
+        "substance": 1467801
+      }
+    },
+    {
+      "id": "chart_03_mars_opposition",
+      "name": "Mars Close Opposition (r = 0.38 AU)",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aquarius",
+          "degree": 5,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "leo",
+          "degree": 5,
+          "distance": 0.002571016680904456
+        },
+        "Mars": {
+          "sign": "leo",
+          "degree": 5,
+          "distance": 0.9158908626340273
+        },
+        "Jupiter": {
+          "sign": "gemini",
+          "degree": 12,
+          "distance": 5.429789190115696
+        },
+        "Saturn": {
+          "sign": "pisces",
+          "degree": 3,
+          "distance": 9.484384119258557
+        },
+        "Ascendant": {
+          "sign": "scorpio",
+          "degree": 25
+        }
+      },
+      "expected": {
+        "spirit": 1.7477193721365876,
+        "essence": 2.1549662611646596,
+        "matter": 2.902879602354986,
+        "substance": 0.5
+      },
+      "expected_raw_totals": {
+        "spirit": 1.7477193721365876,
+        "essence": 2.1549662611646596,
+        "matter": 2.902879602354986,
+        "substance": 0.5
+      },
+      "expected_residual": {
+        "spirit": -0.019521581037740043,
+        "essence": -0.000001000000000139778,
+        "matter": -0.02317216737453265,
+        "substance": -0.000005000000000032756
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.2477193721365875,
+        "essence": 0.32045983280482043,
+        "matter": 0.01733410771570678,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 0.9206974725983322,
+          "Essence": 0.04386863997286524,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.24297798118770386,
+          "Essence": 0.459589111718962,
+          "Matter": 0.24280800479656733,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 0.003783590064620148,
+          "Matter": 1.3070175850497432,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.0035634993882914987,
+          "Essence": 0.6477249194082122,
+          "Matter": 0.000005320457909214437,
+          "Substance": 0.000001
+        },
+        "Saturn": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.6262198594252988,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.6,
+          "Essence": 1,
+          "Matter": 0.75,
+          "Substance": 0.5
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.2466156408787614,
+        "Water": 0.4000257393506499,
+        "Earth": 0.12100736900193536,
+        "Air": 0.23235125076865334
+      },
+      "expected_micro": {
+        "spirit": 1747719,
+        "essence": 2154966,
+        "matter": 2902879,
+        "substance": 500000
+      }
+    },
+    {
+      "id": "chart_04_new_moon_conjunction",
+      "name": "New Moon Solar Conjunction",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 0,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "aries",
+          "degree": 0.5,
+          "distance": 0.002384073736896684
+        },
+        "Mercury": {
+          "sign": "aries",
+          "degree": 2,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "taurus",
+          "degree": 10,
+          "distance": 1.0162138470401183
+        },
+        "Ascendant": {
+          "sign": "aries",
+          "degree": 0
+        }
+      },
+      "expected": {
+        "spirit": 2.215046440818959,
+        "essence": 0.8232952386775965,
+        "matter": 1.0026371762474977,
+        "substance": 0.8696357706859553
+      },
+      "expected_raw_totals": {
+        "spirit": 2.215046440818959,
+        "essence": 0.8232952386775965,
+        "matter": 1.0026371762474977,
+        "substance": 0.8696357706859553
+      },
+      "expected_residual": {
+        "spirit": -0.38146182300941334,
+        "essence": -0.21309023054180587,
+        "matter": -9.999999999177334e-7,
+        "substance": -0.0000010000000000287557
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.1861644413218449,
+        "essence": -0.3490303645932196,
+        "matter": 0.18125829329544235,
+        "substance": 0.11963577068595535
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1141810835914638,
+          "Essence": 0.000001,
+          "Matter": 0.028438946746064713,
+          "Substance": 0.028438946746064713
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.28876148060079143,
+          "Substance": 0.02541496541089678
+        },
+        "Mercury": {
+          "Spirit": 0.41222156698458523,
+          "Essence": 0.04194543729508578,
+          "Matter": 0.04194543729508578,
+          "Substance": 0.02791688357636747
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.45094672031876065,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 1.0701036132523234,
+          "Essence": 0.5434913116055559,
+          "Matter": 0.6434913116055558,
+          "Substance": 0.7878649749526264
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.8050131231831492,
+        "Water": 0.08976683060477994,
+        "Earth": 0.06843384449567397,
+        "Air": 0.03678620171639679
+      },
+      "expected_micro": {
+        "spirit": 2215046,
+        "essence": 823295,
+        "matter": 1002637,
+        "substance": 869635
+      }
+    },
+    {
+      "id": "chart_05_scorpio_stellium",
+      "name": "Scorpio Stellium",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "scorpio",
+          "degree": 12,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "scorpio",
+          "degree": 14,
+          "distance": 0.002571016680904456
+        },
+        "Mercury": {
+          "sign": "scorpio",
+          "degree": 18,
+          "distance": 1.0527771261580632
+        },
+        "Mars": {
+          "sign": "scorpio",
+          "degree": 22,
+          "distance": 1.9442585501420186
+        },
+        "Pluto": {
+          "sign": "scorpio",
+          "degree": 25,
+          "distance": 35.52718536398905
+        },
+        "Ascendant": {
+          "sign": "scorpio",
+          "degree": 10
+        }
+      },
+      "expected": {
+        "spirit": 1.199267277508799,
+        "essence": 0.9453164813675583,
+        "matter": 1.571085614902501,
+        "substance": 0.8937179662667608
+      },
+      "expected_raw_totals": {
+        "spirit": 1.199267277508799,
+        "essence": 0.9453164813675583,
+        "matter": 1.571085614902501,
+        "substance": 0.8937179662667608
+      },
+      "expected_residual": {
+        "spirit": -0.35782364437854053,
+        "essence": -0.19337425903956706,
+        "matter": 0,
+        "substance": -1.1102230246251565e-16
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.320732722491201,
+        "essence": -0.3412320549030641,
+        "matter": 0.1751871360547797,
+        "substance": 0.12205864884032451
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 0.9951704786866442,
+          "Essence": 0.000001,
+          "Matter": 0.022864134325283968,
+          "Substance": 0.02642996716032325
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.2332239445721302,
+          "Substance": 0.027949658042282464
+        },
+        "Mercury": {
+          "Spirit": 0.013918834836148126,
+          "Essence": 0.009005984809544988,
+          "Matter": 0.018324840393343082,
+          "Substance": 0.3039029926559275
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 0.0009319927663799627,
+          "Matter": 0.36349959955692235,
+          "Substance": 0.008903662246692291
+        },
+        "Pluto": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.1544233332236212,
+          "Substance": 0.0009488957629527517
+        },
+        "Ascendant": {
+          "Spirit": 0.5479986083645472,
+          "Essence": 1.1287497628312004,
+          "Matter": 0.7787497628312003,
+          "Substance": 0.5255827903985826
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.1917480300785038,
+        "Water": 0.7288165384747329,
+        "Earth": 0.04506597683929764,
+        "Air": 0.03436945460746547
+      },
+      "expected_micro": {
+        "spirit": 1199267,
+        "essence": 945316,
+        "matter": 1571085,
+        "substance": 893717
+      }
+    },
+    {
+      "id": "chart_06_mercury_retrograde",
+      "name": "Mercury Retrograde in Gemini",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "taurus",
+          "degree": 28,
+          "distance": 1.0001517506922113
+        },
+        "Mercury": {
+          "sign": "gemini",
+          "degree": 16,
+          "distance": 0.568669762768903
+        },
+        "Venus": {
+          "sign": "aries",
+          "degree": 10,
+          "distance": 1.0162138470401183
+        },
+        "Ascendant": {
+          "sign": "gemini",
+          "degree": 5
+        }
+      },
+      "expected": {
+        "spirit": 2.752483201628972,
+        "essence": 0.8752917510153525,
+        "matter": 0.6091928816552896,
+        "substance": 1.0091928816552895
+      },
+      "expected_raw_totals": {
+        "spirit": 2.752483201628972,
+        "essence": 0.8752917510153525,
+        "matter": 0.6091928816552896,
+        "substance": 1.0091928816552895
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -0.0000010000000000287557,
+        "matter": -9.999999999177334e-7,
+        "substance": -0.000001000000000139778
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.017709236277787872,
+        "essence": 0.009869408688080908,
+        "matter": 0.009192881655289593,
+        "substance": 0.009192881655289593
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.0085163546224982,
+          "Essence": 0.0042581773112491395,
+          "Matter": 0.0042581773112491395,
+          "Substance": 0.0042581773112491395
+        },
+        "Mercury": {
+          "Spirit": 0.984773965351184,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Venus": {
+          "Spirit": 0.00047859775275162724,
+          "Essence": 0.3663795378327748,
+          "Matter": 0.00047859775275162724,
+          "Substance": 0.00047859775275162724
+        },
+        "Ascendant": {
+          "Spirit": 0.7587142839025379,
+          "Essence": 0.5046540358713285,
+          "Matter": 0.6044561065912888,
+          "Substance": 1.004456106591289
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.23901173397057204,
+        "Water": 0.06262261550088984,
+        "Earth": 0.20964478509200812,
+        "Air": 0.48872086543653015
+      },
+      "expected_micro": {
+        "spirit": 2752483,
+        "essence": 875291,
+        "matter": 609192,
+        "substance": 1009192
+      }
+    },
+    {
+      "id": "chart_07_ascendant_aries_decan1",
+      "name": "Ascendant Aries 1st Decan",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 1,
+          "distance": 1.0001517506922113
+        },
+        "Ascendant": {
+          "sign": "aries",
+          "degree": 5
+        }
+      },
+      "expected": {
+        "spirit": 2.207202547248535,
+        "essence": 0.5336012736242673,
+        "matter": 0.6336012736242673,
+        "substance": 0.7836012736242673
+      },
+      "expected_raw_totals": {
+        "spirit": 2.207202547248535,
+        "essence": 0.5336012736242673,
+        "matter": 0.6336012736242673,
+        "substance": 0.7836012736242673
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 0,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.06720254724853474,
+        "essence": 0.03360127362426737,
+        "matter": 0.03360127362426737,
+        "substance": 0.03360127362426737
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1757994877866027,
+          "Essence": 0.01789974389330131,
+          "Matter": 0.01789974389330131,
+          "Substance": 0.01789974389330131
+        },
+        "Ascendant": {
+          "Spirit": 1.0314030594619321,
+          "Essence": 0.5157015297309661,
+          "Matter": 0.615701529730966,
+          "Substance": 0.7657015297309661
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 1,
+        "Water": 0,
+        "Earth": 0,
+        "Air": 0
+      },
+      "expected_micro": {
+        "spirit": 2207202,
+        "essence": 533601,
+        "matter": 633601,
+        "substance": 783601
+      }
+    },
+    {
+      "id": "chart_08_ascendant_taurus_decan2",
+      "name": "Ascendant Taurus 2nd Decan",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Moon": {
+          "sign": "taurus",
+          "degree": 12,
+          "distance": 0.002571016680904456
+        },
+        "Ascendant": {
+          "sign": "taurus",
+          "degree": 15
+        }
+      },
+      "expected": {
+        "spirit": 0.526178131480885,
+        "essence": 0.8731688160984247,
+        "matter": 1.273168816098425,
+        "substance": 0.776178131480885
+      },
+      "expected_raw_totals": {
+        "spirit": 0.526178131480885,
+        "essence": 0.8731688160984247,
+        "matter": 1.273168816098425,
+        "substance": 0.776178131480885
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -1.1102230246251565e-16,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.026178131480884943,
+        "essence": 0.05235626296176989,
+        "matter": 0.05235626296176989,
+        "substance": 0.026178131480884943
+      },
+      "expected_per_planet_esms": {
+        "Moon": {
+          "Spirit": 0.022487877571040954,
+          "Essence": 0.2657883082787368,
+          "Matter": 0.2657883082787368,
+          "Substance": 0.022487877571040954
+        },
+        "Ascendant": {
+          "Spirit": 0.503690253909844,
+          "Essence": 0.607380507819688,
+          "Matter": 1.007380507819688,
+          "Substance": 0.753690253909844
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.039999999999999994,
+        "Water": 0.12396597500075064,
+        "Earth": 0.8360340249992494,
+        "Air": 0
+      },
+      "expected_micro": {
+        "spirit": 526178,
+        "essence": 873168,
+        "matter": 1273168,
+        "substance": 776178
+      }
+    },
+    {
+      "id": "chart_09_ascendant_pisces_decan3",
+      "name": "Ascendant Pisces 3rd Decan",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Neptune": {
+          "sign": "pisces",
+          "degree": 28,
+          "distance": 29.88354939796314
+        },
+        "Ascendant": {
+          "sign": "pisces",
+          "degree": 25
+        }
+      },
+      "expected": {
+        "spirit": 0.6262843424527504,
+        "essence": 1.0262843424527504,
+        "matter": 0.7762843424527505,
+        "substance": 1.138721141520061
+      },
+      "expected_raw_totals": {
+        "spirit": 0.6262843424527504,
+        "essence": 1.0262843424527504,
+        "matter": 0.7762843424527505,
+        "substance": 1.138721141520061
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -2.220446049250313e-16,
+        "matter": 1.1102230246251565e-16,
+        "substance": 2.220446049250313e-16
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.02628434245275042,
+        "essence": 0.02628434245275042,
+        "matter": 0.02628434245275042,
+        "substance": 0.05256868490550084
+      },
+      "expected_per_planet_esms": {
+        "Neptune": {
+          "Spirit": 0.017706767736060225,
+          "Essence": 0.017706767736060225,
+          "Matter": 0.017706767736060225,
+          "Substance": 0.6215659920866805
+        },
+        "Ascendant": {
+          "Spirit": 0.6085775747166902,
+          "Essence": 1.0085775747166903,
+          "Matter": 0.7585775747166902,
+          "Substance": 0.5171551494333804
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0,
+        "Water": 1,
+        "Earth": 0,
+        "Air": 0
+      },
+      "expected_micro": {
+        "spirit": 626284,
+        "essence": 1026284,
+        "matter": 776284,
+        "substance": 1138721
+      }
+    },
+    {
+      "id": "chart_10_saturn_capricorn_domicile",
+      "name": "Saturn Domicile in Capricorn",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Saturn": {
+          "sign": "capricorn",
+          "degree": 15,
+          "distance": 9.484384119258557
+        },
+        "Sun": {
+          "sign": "capricorn",
+          "degree": 10,
+          "distance": 1.0001517506922113
+        },
+        "Ascendant": {
+          "sign": "capricorn",
+          "degree": 12
+        }
+      },
+      "expected": {
+        "spirit": 2.1705394743072075,
+        "essence": 0.6711181759600313,
+        "matter": 1.2671608694671437,
+        "substance": 0.9191395227135875
+      },
+      "expected_raw_totals": {
+        "spirit": 2.1705394743072075,
+        "essence": 0.6711181759600313,
+        "matter": 1.2671608694671437,
+        "substance": 0.9191395227135875
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 1.1102230246251565e-16,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.004795668210271643,
+        "essence": 0.0711181759600313,
+        "matter": 0.2671608694671436,
+        "substance": 0.16913952271358745
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 0.9921663326316739,
+          "Essence": 0.022416916753640437,
+          "Matter": 0.09264025125444987,
+          "Substance": 0.057528584004045154
+        },
+        "Saturn": {
+          "Spirit": 0.6147089795375521,
+          "Essence": 0.016869178137400125,
+          "Matter": 0.14268853714370305,
+          "Substance": 0.07977885764055159
+        },
+        "Ascendant": {
+          "Spirit": 0.5636641621379814,
+          "Essence": 0.6318320810689907,
+          "Matter": 1.0318320810689907,
+          "Substance": 0.7818320810689907
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.2530256398615019,
+        "Water": 0,
+        "Earth": 0.6530256398615019,
+        "Air": 0.0939487202769962
+      },
+      "expected_micro": {
+        "spirit": 2170539,
+        "essence": 671118,
+        "matter": 1267160,
+        "substance": 919139
+      }
+    },
+    {
+      "id": "chart_11_venus_pisces_exaltation",
+      "name": "Venus Exaltation in Pisces",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Venus": {
+          "sign": "pisces",
+          "degree": 27,
+          "distance": 1.0162138470401183
+        },
+        "Moon": {
+          "sign": "pisces",
+          "degree": 20,
+          "distance": 0.002571016680904456
+        },
+        "Ascendant": {
+          "sign": "pisces",
+          "degree": 10
+        }
+      },
+      "expected": {
+        "spirit": 0.5,
+        "essence": 1.3072442490972132,
+        "matter": 1.3825584564870188,
+        "substance": 0.5
+      },
+      "expected_raw_totals": {
+        "spirit": 0.5,
+        "essence": 1.3072442490972132,
+        "matter": 1.3825584564870188,
+        "substance": 0.5
+      },
+      "expected_residual": {
+        "spirit": -0.000001999999999946489,
+        "essence": 0,
+        "matter": 0,
+        "substance": -0.000001999999999946489
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0,
+        "essence": 0.005467260886131929,
+        "matter": 0.010934521772263858,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.2054244955036621,
+          "Matter": 0.20907200279624302,
+          "Substance": 0.000001
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.0018197535935510043,
+          "Matter": 0.42348645369077575,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5,
+          "Essence": 1.1,
+          "Matter": 0.75,
+          "Substance": 0.5
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.03799625912017748,
+        "Water": 0.8381999794282914,
+        "Earth": 0.0984729220380795,
+        "Air": 0.025330839413451652
+      },
+      "expected_micro": {
+        "spirit": 500000,
+        "essence": 1307244,
+        "matter": 1382558,
+        "substance": 500000
+      }
+    },
+    {
+      "id": "chart_12_jupiter_gemini_detriment",
+      "name": "Jupiter Detriment in Gemini",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Jupiter": {
+          "sign": "gemini",
+          "degree": 14,
+          "distance": 5.429789190115696
+        },
+        "Sun": {
+          "sign": "gemini",
+          "degree": 18,
+          "distance": 1.0001517506922113
+        },
+        "Ascendant": {
+          "sign": "gemini",
+          "degree": 2
+        }
+      },
+      "expected": {
+        "spirit": 2.4619869945620745,
+        "essence": 0.5,
+        "matter": 0.6,
+        "substance": 1
+      },
+      "expected_raw_totals": {
+        "spirit": 2.4619869945620745,
+        "essence": 0.5,
+        "matter": 0.6,
+        "substance": 1
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -0.000001999999999946489,
+        "matter": -0.000001999999999946489,
+        "substance": -0.0000020000000000575113
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.06783621545797226,
+        "essence": 0,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.027907858403704,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.6840791361583705,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.75,
+          "Essence": 0.5,
+          "Matter": 0.6,
+          "Substance": 1
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.18729360639004314,
+        "Water": 0.025024281601171393,
+        "Earth": 0,
+        "Air": 0.7876821120087855
+      },
+      "expected_micro": {
+        "spirit": 2461986,
+        "essence": 500000,
+        "matter": 600000,
+        "substance": 1000000
+      }
+    },
+    {
+      "id": "chart_13_moon_scorpio_fall",
+      "name": "Moon Fall in Scorpio",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Moon": {
+          "sign": "scorpio",
+          "degree": 3,
+          "distance": 0.002571016680904456
+        },
+        "Mars": {
+          "sign": "scorpio",
+          "degree": 8,
+          "distance": 1.9442585501420186
+        },
+        "Ascendant": {
+          "sign": "scorpio",
+          "degree": 15
+        }
+      },
+      "expected": {
+        "spirit": 0.5012919998894022,
+        "essence": 1.3029159631977836,
+        "matter": 1.3146627163401938,
+        "substance": 0.5012919998894022
+      },
+      "expected_raw_totals": {
+        "spirit": 0.5012919998894022,
+        "essence": 1.3029159631977836,
+        "matter": 1.3146627163401938,
+        "substance": 0.5012919998894022
+      },
+      "expected_residual": {
+        "spirit": -0.0000010000000000287557,
+        "essence": 2.220446049250313e-16,
+        "matter": 2.220446049250313e-16,
+        "substance": -0.0000010000000000287557
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.0012919998894022416,
+        "essence": 0.016367426927161147,
+        "matter": 0.032734853854322295,
+        "substance": 0.0012919998894022416
+      },
+      "expected_per_planet_esms": {
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.19500323720997448,
+          "Matter": 0.20345793814932675,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.00103521811939248,
+          "Essence": 0.00765594421779911,
+          "Matter": 0.3606912146508474,
+          "Substance": 0.00103521811939248
+        },
+        "Ascendant": {
+          "Spirit": 0.5002567817700098,
+          "Essence": 1.1002567817700097,
+          "Matter": 0.7505135635400195,
+          "Substance": 0.5002567817700098
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.04045716615267923,
+        "Water": 0.9195428338473209,
+        "Earth": 0.013028555898213846,
+        "Air": 0.026971444101786157
+      },
+      "expected_micro": {
+        "spirit": 501291,
+        "essence": 1302915,
+        "matter": 1314662,
+        "substance": 501291
+      }
+    },
+    {
+      "id": "chart_14_uranus_taurus",
+      "name": "Uranus in Taurus",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Uranus": {
+          "sign": "taurus",
+          "degree": 10,
+          "distance": 18.44389593435794
+        },
+        "Sun": {
+          "sign": "taurus",
+          "degree": 12,
+          "distance": 1.0001517506922113
+        },
+        "Ascendant": {
+          "sign": "taurus",
+          "degree": 0
+        }
+      },
+      "expected": {
+        "spirit": 1.5387027921681309,
+        "essence": 0.5,
+        "matter": 1.6785855543618018,
+        "substance": 0.75
+      },
+      "expected_raw_totals": {
+        "spirit": 1.5387027921681309,
+        "essence": 0.5,
+        "matter": 1.6785855543618018,
+        "substance": 0.75
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -0.000001999999999946489,
+        "matter": 0,
+        "substance": -0.000001999999999946489
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.03870279216813091,
+        "essence": 0,
+        "matter": 0.03870279216813091,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.0150726611555594,
+          "Essence": 0.000001,
+          "Matter": 0.015072661155559367,
+          "Substance": 0.000001
+        },
+        "Uranus": {
+          "Spirit": 0.023630131012571543,
+          "Essence": 0.000001,
+          "Matter": 0.5635128932062424,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5,
+          "Essence": 0.5,
+          "Matter": 1.1,
+          "Substance": 0.75
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.1825713066353063,
+        "Water": 0.13525424599735786,
+        "Earth": 0.6584125629281181,
+        "Air": 0.023761884439217715
+      },
+      "expected_micro": {
+        "spirit": 1538702,
+        "essence": 500000,
+        "matter": 1678585,
+        "substance": 750000
+      }
+    },
+    {
+      "id": "chart_15_neptune_pisces",
+      "name": "Neptune in Pisces",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Neptune": {
+          "sign": "pisces",
+          "degree": 5,
+          "distance": 29.88354939796314
+        },
+        "Moon": {
+          "sign": "cancer",
+          "degree": 14,
+          "distance": 0.002571016680904456
+        },
+        "Ascendant": {
+          "sign": "pisces",
+          "degree": 8
+        }
+      },
+      "expected": {
+        "spirit": 0.533210074650435,
+        "essence": 1.2611473223006717,
+        "matter": 1.1111473223006716,
+        "substance": 1.1458458360336428
+      },
+      "expected_raw_totals": {
+        "spirit": 0.533210074650435,
+        "essence": 1.2611473223006717,
+        "matter": 1.1111473223006716,
+        "substance": 1.1458458360336428
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 0,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.03321007465043497,
+        "essence": 0.0403347691640168,
+        "matter": 0.0403347691640168,
+        "substance": 0.05969337941908266
+      },
+      "expected_per_planet_esms": {
+        "Moon": {
+          "Spirit": 0.005949432176435906,
+          "Essence": 0.2328600351838296,
+          "Matter": 0.2328600351838296,
+          "Substance": 0.006098049870738862
+        },
+        "Neptune": {
+          "Spirit": 0.017706767736060225,
+          "Essence": 0.017757112357654543,
+          "Matter": 0.017757112357654543,
+          "Substance": 0.6216163367082749
+        },
+        "Ascendant": {
+          "Spirit": 0.5095538747379389,
+          "Essence": 1.0105301747591875,
+          "Matter": 0.8605301747591875,
+          "Substance": 0.5181314494546291
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0,
+        "Water": 0.8999999999999999,
+        "Earth": 0.09558140036745458,
+        "Air": 0.004418599632545418
+      },
+      "expected_micro": {
+        "spirit": 533210,
+        "essence": 1261147,
+        "matter": 1111147,
+        "substance": 1145845
+      }
+    },
+    {
+      "id": "chart_16_pluto_aquarius",
+      "name": "Pluto in Aquarius",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Pluto": {
+          "sign": "aquarius",
+          "degree": 2,
+          "distance": 35.52718536398905
+        },
+        "Sun": {
+          "sign": "aquarius",
+          "degree": 5,
+          "distance": 1.0001517506922113
+        },
+        "Ascendant": {
+          "sign": "aquarius",
+          "degree": 12
+        }
+      },
+      "expected": {
+        "spirit": 1.699362875509009,
+        "essence": 0.7502149187064193,
+        "matter": 0.5080793233906394,
+        "substance": 1.0080793233906393
+      },
+      "expected_raw_totals": {
+        "spirit": 1.699362875509009,
+        "essence": 0.7502149187064193,
+        "matter": 0.5080793233906394,
+        "substance": 1.0080793233906393
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 0,
+        "matter": -0.0000010000000000287557,
+        "substance": -9.999999999177334e-7
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.049362875509009266,
+        "essence": 0.04128355211836986,
+        "matter": 0.008079323390639406,
+        "substance": 0.008079323390639406
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 0.9106187319756425,
+          "Essence": 0.006791684053760608,
+          "Matter": 0.003827047921881824,
+          "Substance": 0.003827047921881824
+        },
+        "Pluto": {
+          "Spirit": 0.03023959259585167,
+          "Essence": 0.1391709591839011,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.7585045509375151,
+          "Essence": 0.6042522754687576,
+          "Matter": 0.5042522754687576,
+          "Substance": 1.0042522754687575
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.18966951999350412,
+        "Water": 0.050516524000324796,
+        "Earth": 0.020660960012991766,
+        "Air": 0.7391529959931794
+      },
+      "expected_micro": {
+        "spirit": 1699362,
+        "essence": 750214,
+        "matter": 508079,
+        "substance": 1008079
+      }
+    },
+    {
+      "id": "chart_17_balanced_elements",
+      "name": "Balanced 4-Element Distribution",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 10,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "cancer",
+          "degree": 10,
+          "distance": 0.002571016680904456
+        },
+        "Mercury": {
+          "sign": "libra",
+          "degree": 10,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "capricorn",
+          "degree": 10,
+          "distance": 1.0162138470401183
+        },
+        "Ascendant": {
+          "sign": "aries",
+          "degree": 0
+        }
+      },
+      "expected": {
+        "spirit": 2.1349796867581405,
+        "essence": 0.8904923933114062,
+        "matter": 1.0016979647920752,
+        "substance": 0.75
+      },
+      "expected_raw_totals": {
+        "spirit": 2.1349796867581405,
+        "essence": 0.8904923933114062,
+        "matter": 1.0016979647920752,
+        "substance": 0.75
+      },
+      "expected_residual": {
+        "spirit": -0.13268564710460584,
+        "essence": -0.043178117647524994,
+        "matter": -0.017338746265448624,
+        "substance": -0.000004000000000004
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.29667963066829545,
+        "essence": -0.2423921628751506,
+        "matter": 0.18088541165542033,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1067445561588631,
+          "Essence": 0.000001,
+          "Matter": 0.03710026550043537,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.0666022507622906,
+          "Matter": 0.38193444555708855,
+          "Substance": 0.000001
+        },
+        "Mercury": {
+          "Spirit": 0.16091877770388338,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.3670662601966406,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 1,
+          "Essence": 0.5,
+          "Matter": 0.6,
+          "Substance": 0.75
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.70375138999398,
+        "Water": 0.11874300652288858,
+        "Earth": 0.08251679594658919,
+        "Air": 0.09498880753654226
+      },
+      "expected_micro": {
+        "spirit": 2134979,
+        "essence": 890492,
+        "matter": 1001697,
+        "substance": 750000
+      }
+    },
+    {
+      "id": "chart_18_fire_dominant",
+      "name": "Fire Dominant Chart",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "leo",
+          "degree": 20,
+          "distance": 1.0001517506922113
+        },
+        "Mars": {
+          "sign": "aries",
+          "degree": 15,
+          "distance": 1.9442585501420186
+        },
+        "Jupiter": {
+          "sign": "sagittarius",
+          "degree": 25,
+          "distance": 5.429789190115696
+        },
+        "Ascendant": {
+          "sign": "leo",
+          "degree": 5
+        }
+      },
+      "expected": {
+        "spirit": 2.952635082101586,
+        "essence": 0.8377996118817876,
+        "matter": 0.6,
+        "substance": 0.75
+      },
+      "expected_raw_totals": {
+        "spirit": 2.952635082101586,
+        "essence": 0.8377996118817876,
+        "matter": 0.6,
+        "substance": 0.75
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": -0.0000010000000000287557,
+        "matter": -0.0000029999999999752447,
+        "substance": -0.0000029999999999752447
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.05454564771146845,
+        "essence": 0.015835833206555357,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1797755735642788,
+          "Essence": 0.0037350282806518117,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.012100804925903545,
+          "Essence": 0.3340645836011359,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.7607587036114034,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 1,
+          "Essence": 0.5,
+          "Matter": 0.6,
+          "Substance": 0.75
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.8491057549703233,
+        "Water": 0,
+        "Earth": 0.003950411329298488,
+        "Air": 0.14694383370037828
+      },
+      "expected_micro": {
+        "spirit": 2952635,
+        "essence": 837799,
+        "matter": 600000,
+        "substance": 750000
+      }
+    },
+    {
+      "id": "chart_19_water_dominant",
+      "name": "Water Dominant Chart",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Moon": {
+          "sign": "cancer",
+          "degree": 18,
+          "distance": 0.002571016680904456
+        },
+        "Venus": {
+          "sign": "pisces",
+          "degree": 10,
+          "distance": 1.0162138470401183
+        },
+        "Neptune": {
+          "sign": "scorpio",
+          "degree": 22,
+          "distance": 29.88354939796314
+        },
+        "Ascendant": {
+          "sign": "cancer",
+          "degree": 12
+        }
+      },
+      "expected": {
+        "spirit": 0.5292076816484084,
+        "essence": 1.374363979787642,
+        "matter": 1.4801069718863578,
+        "substance": 1.0745016226684425
+      },
+      "expected_raw_totals": {
+        "spirit": 0.5292076816484084,
+        "essence": 1.374363979787642,
+        "matter": 1.4801069718863578,
+        "substance": 1.0745016226684425
+      },
+      "expected_residual": {
+        "spirit": -9.999999999177334e-7,
+        "essence": 2.220446049250313e-16,
+        "matter": -2.220446049250313e-16,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.029207681648408337,
+        "essence": 0.05355142665098678,
+        "matter": 0.07389758533848584,
+        "substance": 0.041635753018842384
+      },
+      "expected_per_planet_esms": {
+        "Moon": {
+          "Spirit": 0.008924148264653861,
+          "Essence": 0.2491996129975804,
+          "Matter": 0.25023647929189957,
+          "Substance": 0.0184260453019525
+        },
+        "Venus": {
+          "Spirit": 0.013970116223348024,
+          "Essence": 0.014460325264646388,
+          "Matter": 0.46431748394051,
+          "Substance": 0.013970116223348024
+        },
+        "Neptune": {
+          "Spirit": 0.000001,
+          "Essence": 0.002926174333135412,
+          "Matter": 0.002926174333135412,
+          "Substance": 0.5357920439827355
+        },
+        "Ascendant": {
+          "Spirit": 0.5063134171604065,
+          "Essence": 1.1077778671922796,
+          "Matter": 0.7626268343208129,
+          "Substance": 0.5063134171604065
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.011044117488177217,
+        "Water": 0.8364648563098819,
+        "Earth": 0.12258333243300423,
+        "Air": 0.029907693768936684
+      },
+      "expected_micro": {
+        "spirit": 529207,
+        "essence": 1374363,
+        "matter": 1480106,
+        "substance": 1074501
+      }
+    },
+    {
+      "id": "chart_20_full_10_body_natal",
+      "name": "Full 10-Body Natal Chart",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "gemini",
+          "degree": 24,
+          "distance": 0.9833014229361747
+        },
+        "Moon": {
+          "sign": "taurus",
+          "degree": 18,
+          "distance": 0.002384073736896684
+        },
+        "Mercury": {
+          "sign": "gemini",
+          "degree": 12,
+          "distance": 0.568669762768903
+        },
+        "Venus": {
+          "sign": "cancer",
+          "degree": 5,
+          "distance": 0.27280624709386586
+        },
+        "Mars": {
+          "sign": "virgo",
+          "degree": 29,
+          "distance": 0.9158908626340273
+        },
+        "Jupiter": {
+          "sign": "aquarius",
+          "degree": 9,
+          "distance": 4.231792124492447
+        },
+        "Saturn": {
+          "sign": "aries",
+          "degree": 1,
+          "distance": 8.434234652969252
+        },
+        "Uranus": {
+          "sign": "aquarius",
+          "degree": 22,
+          "distance": 18.44389593435794
+        },
+        "Neptune": {
+          "sign": "capricorn",
+          "degree": 6,
+          "distance": 28.876222127317195
+        },
+        "Pluto": {
+          "sign": "sagittarius",
+          "degree": 11,
+          "distance": 34.55169170159587
+        },
+        "Ascendant": {
+          "sign": "libra",
+          "degree": 14
+        }
+      },
+      "expected": {
+        "spirit": 4.798329564792543,
+        "essence": 8.666188604316243,
+        "matter": 1.455248082232009,
+        "substance": 1.0395645479461577
+      },
+      "expected_raw_totals": {
+        "spirit": 4.798329564792543,
+        "essence": 8.666188604316243,
+        "matter": 1.455248082232009,
+        "substance": 1.0395645479461577
+      },
+      "expected_residual": {
+        "spirit": -0.03380278284900751,
+        "essence": -0.03288962275210139,
+        "matter": -0.0000020000000000575113,
+        "substance": -0.000007000000000090267
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.07652864594786299,
+        "essence": -0.09627066556991294,
+        "matter": 0.06621931270970663,
+        "substance": 0.03956454794615779
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.0590657166161275,
+          "Essence": 0.000001,
+          "Matter": 0.009821285228242481,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.23707890629695907,
+          "Matter": 0.23064104134665714,
+          "Substance": 0.000001
+        },
+        "Mercury": {
+          "Spirit": 1.0359158002903917,
+          "Essence": 0.00962480950648526,
+          "Matter": 0.013572357752826681,
+          "Substance": 0.013572357752826681
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 5.818107238035304,
+          "Matter": 0.0031698926231737336,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 1.3783178039366162,
+          "Matter": 0.012723909919880773,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 1.2031063303152025,
+          "Essence": 0.005661581374394602,
+          "Matter": 0.004668375341672893,
+          "Substance": 0.004668375341672893
+        },
+        "Saturn": {
+          "Spirit": 0.7330228891812135,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Uranus": {
+          "Spirit": 0.018672723536427863,
+          "Essence": 0.000001,
+          "Matter": 0.6593274051678971,
+          "Substance": 0.000001
+        },
+        "Neptune": {
+          "Spirit": 0.000001,
+          "Essence": 0.519587207497886,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Pluto": {
+          "Spirit": 0.000001,
+          "Essence": 0.11374337325034278,
+          "Matter": 0.004891083227476798,
+          "Substance": 0.004891083227476798
+        },
+        "Ascendant": {
+          "Spirit": 0.7823438877021869,
+          "Essence": 0.6169543071703574,
+          "Matter": 0.5164327316241815,
+          "Substance": 1.0164327316241815
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.19413392659308493,
+        "Water": 0.1851439063589206,
+        "Earth": 0.10441672834203448,
+        "Air": 0.5163054387059598
+      },
+      "expected_micro": {
+        "spirit": 4798329,
+        "essence": 8666188,
+        "matter": 1455248,
+        "substance": 1039564
+      }
+    },
+    {
+      "id": "v2_chart_21_kinematics_applying",
+      "name": "Decision 11 Applying Trine (Motion Multiplier 8/7)",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 0,
+          "exactLongitude": 0,
+          "longitudeSpeed": 1,
+          "distance": 1.0001517506922113
+        },
+        "Mars": {
+          "sign": "leo",
+          "degree": 2,
+          "exactLongitude": 122,
+          "longitudeSpeed": 0.4,
+          "distance": 1.9442585501420186
+        },
+        "Ascendant": {
+          "sign": "leo",
+          "degree": 0,
+          "exactLongitude": 120
+        }
+      },
+      "expected": {
+        "spirit": 2.270678820475388,
+        "essence": 0.9144564473415345,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_raw_totals": {
+        "spirit": 2.270678820475388,
+        "essence": 0.9144564473415345,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_residual": {
+        "spirit": -4.440892098500626e-16,
+        "essence": 1.1102230246251565e-16,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.13067882047538784,
+        "essence": 0.12176210309132326,
+        "matter": 0.06226380429614417,
+        "substance": 0.06226380429614417
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1861310277647847,
+          "Essence": 0.027171729934074716,
+          "Matter": 0.018959297830709806,
+          "Substance": 0.018959297830709806
+        },
+        "Mars": {
+          "Spirit": 0.04524639158664273,
+          "Essence": 0.35857480418772225,
+          "Matter": 0.020634068350868357,
+          "Substance": 0.020634068350868357
+        },
+        "Ascendant": {
+          "Spirit": 1.0393014011239605,
+          "Essence": 0.5287099132197375,
+          "Matter": 0.622670438114566,
+          "Substance": 0.772670438114566
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.9661700824405451,
+        "Water": 0,
+        "Earth": 0,
+        "Air": 0.03382991755945468
+      },
+      "expected_micro": {
+        "spirit": 2270678,
+        "essence": 914456,
+        "matter": 662263,
+        "substance": 812263
+      }
+    },
+    {
+      "id": "v2_chart_22_kinematics_separating",
+      "name": "Decision 11 Separating Trine (Motion Multiplier 6/7)",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 0,
+          "exactLongitude": 0,
+          "longitudeSpeed": 0.4,
+          "distance": 1.0001517506922113
+        },
+        "Mars": {
+          "sign": "leo",
+          "degree": 2,
+          "exactLongitude": 122,
+          "longitudeSpeed": 1,
+          "distance": 1.9442585501420186
+        },
+        "Ascendant": {
+          "sign": "leo",
+          "degree": 0,
+          "exactLongitude": 120
+        }
+      },
+      "expected": {
+        "spirit": 2.262472631640603,
+        "essence": 0.9062502585067497,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_raw_totals": {
+        "spirit": 2.262472631640603,
+        "essence": 0.9062502585067497,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 0,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.12247263164060301,
+        "essence": 0.11355591425653844,
+        "matter": 0.06226380429614417,
+        "substance": 0.06226380429614417
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1840779197389435,
+          "Essence": 0.02511862190823349,
+          "Matter": 0.018959297830709806,
+          "Substance": 0.018959297830709806
+        },
+        "Mars": {
+          "Spirit": 0.03909331077769913,
+          "Essence": 0.3524217233787787,
+          "Matter": 0.020634068350868357,
+          "Substance": 0.020634068350868357
+        },
+        "Ascendant": {
+          "Spirit": 1.0393014011239605,
+          "Essence": 0.5287099132197375,
+          "Matter": 0.622670438114566,
+          "Substance": 0.772670438114566
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.9661700824405451,
+        "Water": 0,
+        "Earth": 0,
+        "Air": 0.03382991755945468
+      },
+      "expected_micro": {
+        "spirit": 2262472,
+        "essence": 906250,
+        "matter": 662263,
+        "substance": 812263
+      }
+    },
+    {
+      "id": "v2_chart_23_kinematics_stationary",
+      "name": "Decision 11 Stationary Trine (|orbVelocity| < 1e-4 -> Multiplier 1.0)",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 0,
+          "exactLongitude": 0,
+          "longitudeSpeed": 0.50002,
+          "distance": 1.0001517506922113
+        },
+        "Mars": {
+          "sign": "leo",
+          "degree": 2,
+          "exactLongitude": 122,
+          "longitudeSpeed": 0.5,
+          "distance": 1.9442585501420186
+        },
+        "Ascendant": {
+          "sign": "leo",
+          "degree": 0,
+          "exactLongitude": 120
+        }
+      },
+      "expected": {
+        "spirit": 2.2665757260579955,
+        "essence": 0.9103533529241421,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_raw_totals": {
+        "spirit": 2.2665757260579955,
+        "essence": 0.9103533529241421,
+        "matter": 0.6622638042961442,
+        "substance": 0.8122638042961442
+      },
+      "expected_residual": {
+        "spirit": 0,
+        "essence": 0,
+        "matter": 0,
+        "substance": 0
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.1265757260579954,
+        "essence": 0.11765900867393086,
+        "matter": 0.06226380429614417,
+        "substance": 0.06226380429614417
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1851044737518641,
+          "Essence": 0.026145175921154104,
+          "Matter": 0.018959297830709806,
+          "Substance": 0.018959297830709806
+        },
+        "Mars": {
+          "Spirit": 0.04216985118217094,
+          "Essence": 0.35549826378325045,
+          "Matter": 0.020634068350868357,
+          "Substance": 0.020634068350868357
+        },
+        "Ascendant": {
+          "Spirit": 1.0393014011239605,
+          "Essence": 0.5287099132197375,
+          "Matter": 0.622670438114566,
+          "Substance": 0.772670438114566
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.9661700824405451,
+        "Water": 0,
+        "Earth": 0,
+        "Air": 0.03382991755945468
+      },
+      "expected_micro": {
+        "spirit": 2266575,
+        "essence": 910353,
+        "matter": 662263,
+        "substance": 812263
+      }
+    },
+    {
+      "id": "v2_chart_24_nocturnal_uranus_and_substance_matter",
+      "name": "Track B.1 Nocturnal Inverted Uranus + Substance/Matter Aspect Field",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Mercury": {
+          "sign": "gemini",
+          "degree": 10,
+          "exactLongitude": 70,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "libra",
+          "degree": 10,
+          "exactLongitude": 190,
+          "distance": 1.0162138470401183
+        },
+        "Saturn": {
+          "sign": "aquarius",
+          "degree": 10,
+          "exactLongitude": 310,
+          "distance": 9.484384119258557
+        },
+        "Uranus": {
+          "sign": "taurus",
+          "degree": 12,
+          "exactLongitude": 42,
+          "distance": 19.49876988921305
+        },
+        "Neptune": {
+          "sign": "pisces",
+          "degree": 12,
+          "exactLongitude": 342,
+          "distance": 29.88354939796314
+        },
+        "Ascendant": {
+          "sign": "taurus",
+          "degree": 15,
+          "exactLongitude": 45
+        }
+      },
+      "expected": {
+        "spirit": 0.5234801279349192,
+        "essence": 1.122181434756603,
+        "matter": 2.2126160594290583,
+        "substance": 1.6896473310343987
+      },
+      "expected_raw_totals": {
+        "spirit": 0.5234801279349192,
+        "essence": 1.122181434756603,
+        "matter": 2.2126160594290583,
+        "substance": 1.6896473310343987
+      },
+      "expected_residual": {
+        "spirit": -0.002299772151282964,
+        "essence": -0.009524662627534708,
+        "matter": 0,
+        "substance": -2.220446049250313e-16
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.023480127934919173,
+        "essence": 0.0391333557542763,
+        "matter": 0.10965902695413392,
+        "substance": 0.050490251136505855
+      },
+      "expected_per_planet_esms": {
+        "Mercury": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.035071096300961155,
+          "Substance": 0.3099070859727838
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.4685783888865843,
+          "Substance": 0.00952535250925137
+        },
+        "Saturn": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.6915371918286152,
+          "Substance": 0.0058215250252248475
+        },
+        "Uranus": {
+          "Spirit": 0.01319292132657438,
+          "Essence": 0.5066019957217716,
+          "Matter": 0.006127296998821175,
+          "Substance": 0.017426619720623523
+        },
+        "Neptune": {
+          "Spirit": 0.004268696488193413,
+          "Essence": 0.009256500743447752,
+          "Matter": 0.004268696488193413,
+          "Substance": 0.5865836085655796
+        },
+        "Ascendant": {
+          "Spirit": 0.5083152822714343,
+          "Essence": 0.6158446009189185,
+          "Matter": 1.0070333889258831,
+          "Substance": 0.7603831392409356
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.027988909783770447,
+        "Water": 0.19185614143451774,
+        "Earth": 0.520271569441851,
+        "Air": 0.2598833793398609
+      },
+      "expected_micro": {
+        "spirit": 523480,
+        "essence": 1122181,
+        "matter": 2212616,
+        "substance": 1689647
+      }
+    },
+    {
+      "id": "v2_chart_25_archetypal_overrides",
+      "name": "OP2 Archetypal Overrides (New Moon Depletion + Mars-Venus Conjunction)",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 10,
+          "exactLongitude": 10,
+          "longitudeSpeed": 0.98,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "aries",
+          "degree": 10.5,
+          "exactLongitude": 10.5,
+          "longitudeSpeed": 13.1,
+          "distance": 0.002571016680904456
+        },
+        "Venus": {
+          "sign": "cancer",
+          "degree": 11,
+          "exactLongitude": 101,
+          "longitudeSpeed": 1.2,
+          "distance": 1.0162138470401183
+        },
+        "Mars": {
+          "sign": "cancer",
+          "degree": 10,
+          "exactLongitude": 100,
+          "longitudeSpeed": 0.65,
+          "distance": 1.9442585501420186
+        },
+        "Ascendant": {
+          "sign": "capricorn",
+          "degree": 0,
+          "exactLongitude": 270
+        }
+      },
+      "expected": {
+        "spirit": 1.1605416767205088,
+        "essence": 1.1594838820746638,
+        "matter": 1.4261985839711262,
+        "substance": 0.75
+      },
+      "expected_raw_totals": {
+        "spirit": 1.1605416767205088,
+        "essence": 1.1594838820746638,
+        "matter": 1.4261985839711262,
+        "substance": 0.75
+      },
+      "expected_residual": {
+        "spirit": -0.4050444734715275,
+        "essence": -0.3180990875505303,
+        "matter": -9.999999999177334e-7,
+        "substance": -0.000004000000000004
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.4994583232794911,
+        "essence": -0.2277724538487128,
+        "matter": 0.1358429347153891,
+        "substance": 0
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.0655831501920365,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.17112367307548834,
+          "Substance": 0.000001
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.5574065671043108,
+          "Matter": 0.0723508259470462,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 0.42017440252088334,
+          "Matter": 0.08272408494859151,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5,
+          "Essence": 0.5,
+          "Matter": 1.1,
+          "Substance": 0.75
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.4121728773943344,
+        "Water": 0.21323298680546415,
+        "Earth": 0.3299725471997483,
+        "Air": 0.04462158860045318
+      },
+      "expected_micro": {
+        "spirit": 1160541,
+        "essence": 1159483,
+        "matter": 1426198,
+        "substance": 750000
+      }
+    },
+    {
+      "id": "v2_chart_26_hard_aspect_floor_reconciliation",
+      "name": "1e-6 Channel Floor Clamp & Decision 16 Residual R_fp Reconciliation",
+      "is_diurnal": false,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aquarius",
+          "degree": 15,
+          "exactLongitude": 315,
+          "longitudeSpeed": 1,
+          "distance": 2
+        },
+        "Moon": {
+          "sign": "aquarius",
+          "degree": 14.9,
+          "exactLongitude": 314.9,
+          "longitudeSpeed": 13.2,
+          "distance": 0.0027
+        },
+        "Saturn": {
+          "sign": "aquarius",
+          "degree": 15.1,
+          "exactLongitude": 315.1,
+          "longitudeSpeed": 0.03,
+          "distance": 10.5
+        },
+        "Pluto": {
+          "sign": "taurus",
+          "degree": 15,
+          "exactLongitude": 45,
+          "longitudeSpeed": -0.02,
+          "distance": 45
+        },
+        "Ascendant": {
+          "sign": "taurus",
+          "degree": 0,
+          "exactLongitude": 30
+        }
+      },
+      "expected": {
+        "spirit": 0.000001,
+        "essence": 0.15629324657018095,
+        "matter": 2.3435573134160848,
+        "substance": 0.9773648166261204
+      },
+      "expected_raw_totals": {
+        "spirit": -0.17529569171269221,
+        "essence": 0.15629324657018095,
+        "matter": 2.3435573134160848,
+        "substance": 0.9773648166261204
+      },
+      "expected_residual": {
+        "spirit": -0.500003,
+        "essence": -0.3552281387673766,
+        "matter": -0.0007648875631973695,
+        "substance": -0.0000020000000000575113
+      },
+      "expected_aspect_modifications": {
+        "spirit": -0.9003639847055487,
+        "essence": -0.5163096304710016,
+        "matter": 0.4588378684504674,
+        "substance": 0.22736481662612046
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.2787034869367015,
+          "Substance": 0.14120488212007248
+        },
+        "Moon": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.22349178976529413,
+          "Substance": 0.000001
+        },
+        "Saturn": {
+          "Spirit": 0.000001,
+          "Essence": 0.011518385337557564,
+          "Matter": 0.7421259242772867,
+          "Substance": 0.08615993450604799
+        },
+        "Pluto": {
+          "Spirit": 0.000001,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5,
+          "Essence": 0.5,
+          "Matter": 1.1,
+          "Substance": 0.75
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.13880041215430072,
+        "Water": 0.08184136339108608,
+        "Earth": 0.46968513086975205,
+        "Air": 0.3096730935848612
+      },
+      "expected_micro": {
+        "spirit": 1,
+        "essence": 156293,
+        "matter": 2343557,
+        "substance": 977364
+      }
+    },
+    {
+      "id": "v2_chart_27_decan_elemental_differentiation",
+      "name": "Decisions 8 & 15 Multi-Decan Elemental Modulation (5 deg / 15 deg / 25 deg)",
+      "is_diurnal": true,
+      "planetary_positions": {
+        "Sun": {
+          "sign": "aries",
+          "degree": 25,
+          "distance": 1.0001517506922113
+        },
+        "Moon": {
+          "sign": "taurus",
+          "degree": 15,
+          "distance": 0.002571016680904456
+        },
+        "Mercury": {
+          "sign": "gemini",
+          "degree": 5,
+          "distance": 1.0527771261580632
+        },
+        "Venus": {
+          "sign": "cancer",
+          "degree": 25,
+          "distance": 1.0162138470401183
+        },
+        "Mars": {
+          "sign": "leo",
+          "degree": 15,
+          "distance": 1.9442585501420186
+        },
+        "Jupiter": {
+          "sign": "sagittarius",
+          "degree": 5,
+          "distance": 5.429789190115696
+        },
+        "Saturn": {
+          "sign": "capricorn",
+          "degree": 25,
+          "distance": 9.484384119258557
+        },
+        "Ascendant": {
+          "sign": "virgo",
+          "degree": 15
+        }
+      },
+      "expected": {
+        "spirit": 3.418244256242244,
+        "essence": 1.4631854967252338,
+        "matter": 1.2373594501325147,
+        "substance": 0.9998501843368782
+      },
+      "expected_raw_totals": {
+        "spirit": 3.418244256242244,
+        "essence": 1.4631854967252338,
+        "matter": 1.2373594501325147,
+        "substance": 0.9998501843368782
+      },
+      "expected_residual": {
+        "spirit": -0.040331599590225586,
+        "essence": -0.022882568394615888,
+        "matter": -0.005851377269164182,
+        "substance": -0.000004000000000004
+      },
+      "expected_aspect_modifications": {
+        "spirit": 0.0156420163520362,
+        "essence": -0.050972064756190205,
+        "matter": 0.027968235951204037,
+        "substance": 0.2498501843368782
+      },
+      "expected_per_planet_esms": {
+        "Sun": {
+          "Spirit": 1.1110251964259705,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Moon": {
+          "Spirit": 0.018626804776209732,
+          "Essence": 0.22687131282695383,
+          "Matter": 0.236758068280342,
+          "Substance": 0.018626804776209732
+        },
+        "Mercury": {
+          "Spirit": 0.3798366170001748,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.1641124227193162
+        },
+        "Venus": {
+          "Spirit": 0.000001,
+          "Essence": 0.37174240345967613,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Mars": {
+          "Spirit": 0.000001,
+          "Essence": 0.2810035897118829,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Jupiter": {
+          "Spirit": 0.7968728388264634,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.06388757728068385
+        },
+        "Saturn": {
+          "Spirit": 0.6489890192429828,
+          "Essence": 0.000001,
+          "Matter": 0.000001,
+          "Substance": 0.000001
+        },
+        "Ascendant": {
+          "Spirit": 0.5032233795606684,
+          "Essence": 0.6064467591213368,
+          "Matter": 1.0064467591213369,
+          "Substance": 0.7532233795606684
+        }
+      },
+      "expected_elemental_balance": {
+        "Fire": 0.3644709073001156,
+        "Water": 0.13497486187643154,
+        "Earth": 0.3029497721182491,
+        "Air": 0.1976044587052038
+      },
+      "expected_micro": {
+        "spirit": 3418244,
+        "essence": 1463185,
+        "matter": 1237359,
+        "substance": 999850
+      }
+    }
+  ]
+}

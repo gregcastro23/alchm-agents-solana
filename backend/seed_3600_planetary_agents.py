@@ -9,6 +9,8 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import database
 import models
 import utils
+from physics_v2 import calculate_alchemical_from_planets_v2
+from physics_v2.dignity_manifest import score_dignity, to_legacy_dignity_type
 
 PLANETS = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"]
 SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
@@ -59,17 +61,14 @@ def seed_3600():
                 modality = SIGN_MODALITIES.get(sign, "Cardinal")
                 color = PLANET_COLORS.get(planet, "#8b5cf6")
                 
-                dignity_val = utils.get_planetary_dignity(planet, sign)
-                if dignity_val in (1, 3):
-                    ruler_dignity = "domicile"
-                elif dignity_val == 2:
-                    ruler_dignity = "exaltation"
-                elif dignity_val in (-1, -3):
-                    ruler_dignity = "detriment"
-                elif dignity_val == -2:
-                    ruler_dignity = "fall"
-                else:
-                    ruler_dignity = "peregrine"
+                degree_lon = SIGNS.index(sign) * 30 + degree
+                folds = score_dignity(planet, float(degree_lon), "diurnal")
+                legacy_type = to_legacy_dignity_type(folds)
+                ruler_dignity = legacy_type.lower() if legacy_type != "Neutral" else "peregrine"
+                esms = calculate_alchemical_from_planets_v2(
+                    {planet: {"sign": sign.lower(), "degree": float(degree), "exactLongitude": float(degree_lon)}},
+                    True,
+                )
                     
                 is_anaretic = (degree == 29)
                 is_cardinal_degree = (degree == 0 and modality == "Cardinal")
@@ -156,13 +155,17 @@ def seed_3600():
                     "kalchmConstant": power_level,
                     "dominantElement": element,
                     "dominantModality": modality,
+                    "spiritScore": esms["Spirit"],
+                    "essenceScore": esms["Essence"],
+                    "matterScore": esms["Matter"],
+                    "substanceScore": esms["Substance"],
                     "specialty": specialty,
                     "wisdomDomains": ["Cosmology", "Planetary Influence"],
                     "avatar": "",
                     "color": color,
                     "symbol": planet,
                     "signature": f"{agent_id}-synced-agent",
-                    "personalityCore": {},
+                    "personalityCore": {"physicsVersion": "esms-v2.0", "dignityFolds": folds},
                     "personalityShadows": [],
                     "personalityGifts": [],
                     "personalityChallenges": [],
@@ -172,7 +175,7 @@ def seed_3600():
                     "teachingStyle": "Reflective dialogue",
                     "resonanceType": "general",
                     "uniquePower": "Contextual wisdom",
-                    "natalChart": {},
+                    "natalChart": {"physicsVersion": "esms-v2.0", "planet": planet, "sign": sign, "degree": degree},
                     "traits": [],
                     "historicalEra": "modern_pre1950",
                     "culture": "Modern International",

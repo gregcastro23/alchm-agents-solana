@@ -6,9 +6,9 @@
  *
  *   - one vector per ASPECT from another body (true-bearing, strength-weighted,
  *     with applying/separating kinematics when daily motions are available)
- *   - a SIGN pull along the occupied sign's element axis (the engine's 0.6
- *     sign-element weight)
- *   - a SECT pull along the planet's sectarian element axis (the 0.4 weight)
+ *   - a SIGN pull along the occupied sign's element axis (the engine's 0.50
+ *     sign-element weight, complemented by 0.10 decan modulation)
+ *   - a SECT pull along the planet's sectarian element axis (the 0.40 weight)
  *   - a DIGNITY boost/drag along (or against) the sign's element axis
  *   - a MOMENTUM vector along the planet's direction of motion
  *
@@ -44,6 +44,12 @@ import {
   getPlanetarySectElement,
   type EnhancedPlanetContribution,
 } from './planetaryAlchemyMapping'
+import {
+  computeDecanElementalWeights,
+  signIndexFromName,
+  type V2AspectContribution,
+  type V2PlanetPositions,
+} from '@/lib/physicsV2'
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -78,6 +84,7 @@ export interface BuildFBDInput {
 
 /** What a card's numbers reconcile against — see {@link FBDSkyTotals}. */
 export interface FBDSkyTotals {
+  physicsVersion: 'esms-v2.0'
   /** The engine's ESMS totals for this moment. */
   esms: { Spirit: number; Essence: number; Matter: number; Substance: number }
   /** Layer-3 aspect total, already included in `esms`. */
@@ -87,17 +94,21 @@ export interface FBDSkyTotals {
     Matter: number
     Substance: number
   }
+  /** Floor-clamp residual (totals - Σ perPlanet[].esms). */
+  residual: {
+    Spirit: number
+    Essence: number
+    Matter: number
+    Substance: number
+  }
   /**
    * ESMS inside `esms` that no card carries, so the parts always add up:
    *
    *   Σ cards[].esms + unattributed === esms   (exactly)
+   *   Σ cards[].esms + groundingVessel.esms + residual === esms   (within 1e-12)
    *
-   * Two things land here. The Ascendant's Physical-Vessel grounding term (it
-   * is not a planet and gets no card), and the far half of any aspect whose
-   * partner has no card — pair effects are split evenly between the two
-   * bodies, so an Ascendant–Mars square puts Mars's half on Mars's card and
-   * the Ascendant's half here. Surfaces must disclose this rather than
-   * implying the ten cards are the whole sky.
+   * Covers the grounding Ascendant vessel, the share of any aspect whose
+   * partner has no card, and the floor-clamp residual.
    */
   unattributed: {
     Spirit: number
@@ -275,8 +286,8 @@ export const ESMS_ANGLES: Record<string, number> = {
   Substance: 180,
 }
 
-/** Mirrors RealAlchemizeService's elemental blending weights. */
-const SIGN_WEIGHT = 0.6
+/** Mirrors esms-v2.0 elemental blending weights (0.50 sign + 0.10 decan + 0.40 sect = 1.00). */
+const SIGN_WEIGHT = 0.5
 const SECT_WEIGHT = 0.4
 
 /** Ideal angles per aspect type (matches aspectCalculator's definitions). */
@@ -472,23 +483,20 @@ export function buildFreeBodyDiagrams(input: BuildFBDInput): FBDResult {
   )
 
   // The ESMS numbers on every card come from the engine's OWN three-layer
-  // decomposition, so a card's Spirit/Essence/Matter/Substance is literally
-  // that planet's term in the totals — not a lookalike recomputation.
-  const signMap: Record<string, string> = {}
+  // esms-v2.0 decomposition, passing full ecliptic coordinates & speeds.
+  const v2Positions: V2PlanetPositions = {}
   for (const [name, pos] of Object.entries(positions)) {
     if (EXCLUDED_ASPECT_BODIES.has(name)) continue
-    signMap[name] = String(pos.sign).toLowerCase()
+    v2Positions[name] = {
+      sign: String(pos.sign).toLowerCase(),
+      degree: pos.degree,
+      ...(longitudes[name] !== undefined ? { exactLongitude: longitudes[name] } : {}),
+      ...(typeof pos.longitudeSpeed === 'number' && Number.isFinite(pos.longitudeSpeed)
+        ? { longitudeSpeed: pos.longitudeSpeed }
+        : {}),
+    }
   }
-  const engine = calculateEnhancedAlchemicalFromPlanetsDetailed(
-    signMap,
-    diurnal,
-    aspects.map(a => ({
-      planet1: a.planet1,
-      planet2: a.planet2,
-      type: a.type,
-      strength: a.strength,
-    }))
-  )
+  const engine = calculateEnhancedAlchemicalFromPlanetsDetailed(v2Positions, diurnal)
 
   const cardPlanets = input.planets ?? TEN_PLANETS.filter(planet => positions[planet] !== undefined)
 
@@ -498,7 +506,17 @@ export function buildFreeBodyDiagrams(input: BuildFBDInput): FBDResult {
       const contribution = engine.perPlanet[planet]
       const lon = longitudes[planet]
       if (!pos || !contribution || lon === undefined) return null
-      return buildCard(planet, pos, lon, contribution, diurnal, aspects, longitudes, positions)
+      return buildCard(
+        planet,
+        pos,
+        lon,
+        contribution,
+        diurnal,
+        aspects,
+        engine.aspects,
+        longitudes,
+        positions
+      )
     })
     .filter((card): card is PlanetFBD => card !== null)
 
@@ -528,12 +546,29 @@ export function buildFreeBodyDiagrams(input: BuildFBDInput): FBDResult {
   return {
     cards,
     totals: {
+      physicsVersion: 'esms-v2.0',
       esms: engine.totals,
       aspectModifications: engine.aspectModifications,
+      residual: engine.residual,
       unattributed,
       groundingVessel: vessel ? { esms: vessel.esms, injected: engine.ascendantInjected } : null,
     },
   }
+}
+
+function findMatchingV2Aspect(
+  engineAspects: readonly V2AspectContribution[],
+  planetA: string,
+  planetB: string,
+  aspectType: AspectType
+): V2AspectContribution | undefined {
+  const targetType = String(aspectType).toLowerCase()
+  return engineAspects.find(
+    a =>
+      String(a.type).toLowerCase() === targetType &&
+      ((a.planet1 === planetA && a.planet2 === planetB) ||
+        (a.planet1 === planetB && a.planet2 === planetA))
+  )
 }
 
 function buildCard(
@@ -543,6 +578,7 @@ function buildCard(
   contribution: EnhancedPlanetContribution,
   diurnal: boolean,
   allAspects: AspectData[],
+  engineAspects: readonly V2AspectContribution[],
   longitudes: Record<string, number>,
   positions: Record<string, FBDPositionInput>
 ): PlanetFBD {
@@ -552,11 +588,21 @@ function buildCard(
   const degree = Math.floor(degreeInSign)
   const minute = Math.floor((degreeInSign - degree) * 60)
 
-  // Elemental blend mirrors the engine's own 60/40 sign-vs-sect weighting.
+  // Elemental blend mirrors esms-v2.0: 0.50 sign + 0.10 decan + 0.40 sect.
   const sectElement = getPlanetarySectElement(planet, diurnal)
+  const signIdx = signIndexFromName(sign)
   const elements = { Fire: 0, Water: 0, Earth: 0, Air: 0 }
   if (signElement in elements) {
     elements[signElement] += SIGN_WEIGHT
+  }
+  if (signIdx >= 0) {
+    const decanWeights = computeDecanElementalWeights(signIdx, degreeInSign, diurnal)
+    elements.Fire += decanWeights.Fire
+    elements.Water += decanWeights.Water
+    elements.Earth += decanWeights.Earth
+    elements.Air += decanWeights.Air
+  } else if (signElement in elements) {
+    elements[signElement] += 0.1
   }
   if (sectElement in elements) {
     elements[sectElement] += SECT_WEIGHT
@@ -564,11 +610,6 @@ function buildCard(
 
   const dignityEsmsScale = contribution.dignityEsmsScale
   const multiplier = contribution.dignityMultiplier
-  // A speed of exactly 0 is astronomy-engine's "no motion computed" sentinel
-  // (serverPlanetaryCalculations initializes longitudeSpeed = 0 and only
-  // overwrites it on success), not a real standstill — treat it as unknown so
-  // the card degrades honestly instead of drawing a zero-length momentum arrow
-  // and claiming kinematics it does not have.
   const speed =
     typeof pos.longitudeSpeed === 'number' &&
     Number.isFinite(pos.longitudeSpeed) &&
@@ -577,10 +618,7 @@ function buildCard(
       : null
 
   const vectors: FBDVector[] = []
-  const aspectEsmsShare = { Spirit: 0, Essence: 0, Matter: 0, Substance: 0 }
   let netHarmony = 0
-  // Card-level flag: does THIS planet carry a daily motion? Individual aspects
-  // additionally need the partner's motion and carry their own kinematics|null.
   const kinematicsAvailable = speed !== null
 
   // --- Aspect force vectors ------------------------------------------------
@@ -600,11 +638,6 @@ function buildCard(
     if (polarity === 'challenging') netHarmony -= aspect.strength
 
     const otherSpeed = positions[other]?.longitudeSpeed
-    // The `!== 0` test mirrors the planet's own speed guard above: exactly 0 is
-    // the "no motion computed" sentinel, not a real standstill. Both sides of a
-    // pair must apply it, or a partner whose speed failed to compute would be
-    // read as stationary and yield a confident, wrong applying/separating
-    // verdict instead of an honest "motion unavailable".
     const kinematics =
       speed !== null &&
       typeof otherSpeed === 'number' &&
@@ -614,20 +647,21 @@ function buildCard(
         : null
 
     const rawEffect = getAspectESMSEffect(aspect.planet1, aspect.planet2, aspect.type)
-    const esmsDelta = {
-      Spirit: rawEffect.Spirit * aspect.strength,
-      Essence: rawEffect.Essence * aspect.strength,
-      Matter: rawEffect.Matter * aspect.strength,
-      Substance: rawEffect.Substance * aspect.strength,
-    }
-    // Half of the pair effect belongs to this card (see FBDResultant.esms).
-    aspectEsmsShare.Spirit += esmsDelta.Spirit / 2
-    aspectEsmsShare.Essence += esmsDelta.Essence / 2
-    aspectEsmsShare.Matter += esmsDelta.Matter / 2
-    aspectEsmsShare.Substance += esmsDelta.Substance / 2
+    const v2Aspect = findMatchingV2Aspect(
+      engineAspects,
+      aspect.planet1,
+      aspect.planet2,
+      aspect.type
+    )
+    const esmsDelta = v2Aspect
+      ? {
+          Spirit: v2Aspect.delta.Spirit,
+          Essence: v2Aspect.delta.Essence,
+          Matter: v2Aspect.delta.Matter,
+          Substance: v2Aspect.delta.Substance,
+        }
+      : { Spirit: 0, Essence: 0, Matter: 0, Substance: 0 }
 
-    // Round to whole arc-minutes FIRST, then split — rounding the minutes
-    // independently of a floored degree renders 2.999° as "2°60′".
     const orbTotalMin = Math.round(aspect.orb * 60)
     const orbDeg = Math.floor(orbTotalMin / 60)
     const orbMin = orbTotalMin % 60
@@ -747,12 +781,12 @@ function buildCard(
     vector.normalized = Math.min(1, Math.max(MIN_VISUAL_NORM, vector.magnitude / scale))
   }
 
-  // --- Resultant: ESMS tendency ---------------------------------------------
+  // --- Resultant: ESMS tendency (contribution.esms ALREADY includes OP1 aspect share & floor clamp)
   const esms = {
-    Spirit: contribution.esms.Spirit + aspectEsmsShare.Spirit,
-    Essence: contribution.esms.Essence + aspectEsmsShare.Essence,
-    Matter: contribution.esms.Matter + aspectEsmsShare.Matter,
-    Substance: contribution.esms.Substance + aspectEsmsShare.Substance,
+    Spirit: contribution.esms.Spirit,
+    Essence: contribution.esms.Essence,
+    Matter: contribution.esms.Matter,
+    Substance: contribution.esms.Substance,
   }
   const rx = esms.Essence - esms.Substance
   const ry = esms.Spirit - esms.Matter
@@ -802,6 +836,6 @@ function buildCard(
     elements,
     kinematicsAvailable,
     normalizationScale: scale,
-    aspectShare: aspectEsmsShare,
+    aspectShare: { ...contribution.aspectShareEsms },
   }
 }

@@ -11,6 +11,11 @@ import {
   calculateProfessionalHouses,
   utcDateFromParts,
 } from '@/lib/enhanced-astronomical-calculator'
+import {
+  calculateAlchemicalFromPlanetsDetailedV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPositions,
+} from '@/lib/physicsV2'
 import { computeExtendedPoints, lonToSignDeg } from './extended-points'
 import {
   assignHouse,
@@ -232,56 +237,47 @@ function closestMajor(sep: number) {
   return best
 }
 
-const PLANETARY_ALCHEMY: Record<
-  string,
-  { Spirit: number; Essence: number; Matter: number; Substance: number }
-> = {
-  Sun: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 },
-  Moon: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-  Mercury: { Spirit: 1, Essence: 0, Matter: 0, Substance: 1 },
-  Venus: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-  Mars: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-  Jupiter: { Spirit: 1, Essence: 1, Matter: 0, Substance: 0 },
-  Saturn: { Spirit: 1, Essence: 0, Matter: 1, Substance: 0 },
-  Uranus: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-  Neptune: { Spirit: 0, Essence: 1, Matter: 0, Substance: 1 },
-  Pluto: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
-}
-
-const DIGNITY_MULTIPLIER: Record<string, number> = {
-  domicile: 1.1,
-  exaltation: 1.2,
-  detriment: 1.1,
-  fall: 1.2,
-  peregrine: 1.0,
-}
-
-function deriveEsmsFromPlacements(placements: ContextCardPlacement[]): {
+function deriveEsmsFromPlacements(
+  placements: ContextCardPlacement[],
+  date: Date,
+  calcPlanets: Record<string, { sign: string; signDegree: number; longitude: number; speed?: number }>,
+  ascendant?: { sign: string; deg: number; longitude: number }
+): {
   spirit: number
   essence: number
   matter: number
   substance: number
 } {
-  let spirit = 0
-  let essence = 0
-  let matter = 0
-  let substance = 0
-
+  const v2Positions: V2PlanetPositions = {}
   for (const p of placements) {
-    const weights = PLANETARY_ALCHEMY[p.body]
-    if (!weights) continue
-    const mult = DIGNITY_MULTIPLIER[(p.dignity || 'peregrine').toLowerCase()] ?? 1.0
-    spirit += weights.Spirit * mult
-    essence += weights.Essence * mult
-    matter += weights.Matter * mult
-    substance += weights.Substance * mult
+    const measured = calcPlanets[p.body]
+    v2Positions[p.body] = {
+      sign: p.sign.toLowerCase(),
+      degree: measured?.signDegree ?? p.deg,
+      ...(typeof measured?.longitude === 'number' && Number.isFinite(measured.longitude)
+        ? { exactLongitude: measured.longitude }
+        : {}),
+      ...(typeof measured?.speed === 'number' && Number.isFinite(measured.speed)
+        ? { longitudeSpeed: measured.speed }
+        : {}),
+    }
+  }
+  if (ascendant) {
+    v2Positions.Ascendant = {
+      sign: ascendant.sign.toLowerCase(),
+      degree: ascendant.deg,
+      ...(Number.isFinite(ascendant.longitude) ? { exactLongitude: ascendant.longitude } : {}),
+    }
   }
 
+  const diurnal = isNewYorkSkyDiurnalLite(date)
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, diurnal)
+
   return {
-    spirit: round2(spirit),
-    essence: round2(essence),
-    matter: round2(matter),
-    substance: round2(substance),
+    spirit: round2(detail.totals.Spirit),
+    essence: round2(detail.totals.Essence),
+    matter: round2(detail.totals.Matter),
+    substance: round2(detail.totals.Substance),
   }
 }
 
@@ -506,7 +502,11 @@ export async function buildContextCardDataFromChart(chart: StoredChart): Promise
         matter: round2(chart.matterScore!),
         substance: round2(chart.substanceScore!),
       }
-    : deriveEsmsFromPlacements(placements)
+    : deriveEsmsFromPlacements(placements, date, calcPlanets, {
+        sign: risingSign,
+        deg: ascendantLon % 30,
+        longitude: ascendantLon,
+      })
 
   const kalchm = round2(computeKalchm(esms.spirit, esms.essence, esms.matter, esms.substance))
   const thermo = calculateThermodynamics({

@@ -23,6 +23,7 @@ export interface SyncAgentToWtenResult {
 }
 
 export interface SyncAgentProfilePayload {
+  physicsVersion?: 'esms-v2.0'
   avatar?: string
   bio?: string
   birthDate?: string
@@ -80,7 +81,20 @@ export async function syncAgentToWten(
       'ALCHM_KITCHEN_SYNC_SECRET is required. Set it in the environment before calling syncAgentToWten().'
     )
   }
-  const body = { email, displayName: displayName ?? undefined, ...profile }
+  const stampedNatalChart =
+    profile?.natalChart &&
+    typeof profile.natalChart === 'object' &&
+    !Array.isArray(profile.natalChart)
+      ? { physicsVersion: 'esms-v2.0', ...(profile.natalChart as Record<string, unknown>) }
+      : profile?.natalChart
+
+  const body = {
+    email,
+    displayName: displayName ?? undefined,
+    physicsVersion: profile?.physicsVersion ?? 'esms-v2.0',
+    ...profile,
+    ...(stampedNatalChart !== undefined ? { natalChart: stampedNatalChart } : {}),
+  }
   // The endpoint upserts by email, so the event ID is the email plus a hash of
   // what is being written: re-sending the same profile is the same event.
   const delivery = await deliverToWten({

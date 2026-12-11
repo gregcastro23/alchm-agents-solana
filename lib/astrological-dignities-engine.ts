@@ -1,5 +1,39 @@
-// Advanced Astrological Dignities & Planetary Strength Engine
-// Integrates traditional dignity systems with alchemical consciousness mapping
+// Advanced Astrological Dignities & Planetary Strength Engine (esms-v2.0)
+// Integrates 5-fold planetary dignity manifest with esms-v2.0 alchemical physics
+
+import {
+  DIGNITY_SCORE_DIVISOR,
+  dignityFoldsAtLongitude,
+  dignityFoldsForSign,
+  longitudeFromSignDegree,
+  MANIFEST_PLANETS,
+  type DignityFoldSummary,
+  type ManifestPlanet,
+} from './calculations/dignityManifest'
+import {
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  PLANETARY_SECTARIAN_ESMS_V2,
+  resolveCanonicalV2Body,
+  type V2PlanetPositions,
+} from './physicsV2'
+
+export const PHYSICS_VERSION = 'esms-v2.0' as const
+export { DIGNITY_SCORE_DIVISOR }
+
+const MANIFEST_PLANET_SET: ReadonlySet<string> = new Set<string>(MANIFEST_PLANETS)
+const EMPTY_FOLDS: DignityFoldSummary = {
+  domicile: 0,
+  exaltation: 0,
+  triplicity: 0,
+  term: 0,
+  face: 0,
+  detriment: 0,
+  fall: 0,
+  score: 0,
+  multiplier: 1.0,
+  resolution: 'degree',
+}
 
 export interface PlanetaryPlacement {
   planet: string
@@ -129,16 +163,16 @@ export const ESSENTIAL_DIGNITIES = {
 
 export const ALCHEMICAL_PLANETARY_CORRESPONDENCES = {
   Sun: { spirit: 1, essence: 0, matter: 0, substance: 0 }, // Pure Spirit
-  Moon: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence + Matter
-  Mercury: { spirit: 1, essence: 0, matter: 0, substance: 1 }, // Spirit + Substance
-  Venus: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence + Matter
-  Mars: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence + Matter
-  Jupiter: { spirit: 1, essence: 1, matter: 0, substance: 0 }, // Spirit + Essence
-  Saturn: { spirit: 1, essence: 0, matter: 1, substance: 0 }, // Spirit + Matter
-  // Modern planets
-  Uranus: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence + Matter
-  Neptune: { spirit: 0, essence: 1, matter: 0, substance: 1 }, // Essence + Substance
-  Pluto: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence + Matter
+  Moon: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Dual-axis Essence + Matter
+  Mercury: { spirit: 1, essence: 0, matter: 0, substance: 1 }, // Spirit (day) / Substance (night)
+  Venus: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence (day) / Matter (night)
+  Mars: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence (day) / Matter (night)
+  Jupiter: { spirit: 1, essence: 1, matter: 0, substance: 0 }, // Spirit (day) / Essence (night)
+  Saturn: { spirit: 1, essence: 0, matter: 1, substance: 0 }, // Spirit (day) / Matter (night)
+  // Modern planets (Uranus inverted: Matter by day, Essence by night in esms-v2.0)
+  Uranus: { spirit: 0, essence: 0, matter: 1, substance: 0 },
+  Neptune: { spirit: 0, essence: 1, matter: 0, substance: 1 }, // Essence (day) / Substance (night)
+  Pluto: { spirit: 0, essence: 1, matter: 1, substance: 0 }, // Essence (day) / Matter (night)
 }
 
 export const SIGN_ELEMENTAL_QUALITIES = {
@@ -206,7 +240,8 @@ export const SIGN_ELEMENTAL_QUALITIES = {
 }
 
 /**
- * Calculate planetary dignity and strength
+ * Calculate planetary dignity and strength aligned with the 5-fold dignityManifest (divisor = 50.0)
+ * and esms-v2.0 sectarian planetary ESMS vectors.
  */
 export function calculatePlanetaryDignity(
   planet: string,
@@ -214,154 +249,113 @@ export function calculatePlanetaryDignity(
   degree: number,
   house: number,
   sunDegree?: number,
-  isRetrograde?: boolean
+  isRetrograde?: boolean,
+  diurnal: boolean = true
 ): PlanetaryDignity {
-  const dignities = ESSENTIAL_DIGNITIES[planet as keyof typeof ESSENTIAL_DIGNITIES]
-  let strength_score = 0
+  const canonical = resolveCanonicalV2Body(planet)
+  const bodyName = canonical ?? planet
+  const sect = diurnal ? 'diurnal' : 'nocturnal'
+  const lon = longitudeFromSignDegree(sign, Number.isFinite(degree) ? degree : 0)
+
+  const folds: DignityFoldSummary = MANIFEST_PLANET_SET.has(bodyName)
+    ? lon !== null
+      ? dignityFoldsAtLongitude(bodyName as ManifestPlanet, lon, sect)
+      : dignityFoldsForSign(bodyName as ManifestPlanet, sign, sect)
+    : EMPTY_FOLDS
+
   let essential_dignity: PlanetaryDignity['essential_dignity'] = 'neutral'
+  if (folds.domicile !== 0) essential_dignity = 'domicile'
+  else if (folds.exaltation !== 0) essential_dignity = 'exaltation'
+  else if (folds.detriment !== 0) essential_dignity = 'detriment'
+  else if (folds.fall !== 0) essential_dignity = 'fall'
+  else if (folds.triplicity !== 0) essential_dignity = 'triplicity'
+  else if (folds.term !== 0) essential_dignity = 'term'
+  else if (folds.face !== 0) essential_dignity = 'face'
 
-  // Essential Dignity Analysis
-  if (dignities) {
-    if (
-      Array.isArray(dignities.domicile)
-        ? dignities.domicile.includes(sign)
-        : dignities.domicile === sign
-    ) {
-      essential_dignity = 'domicile'
-      strength_score = 5
-    } else if (dignities.exaltation === sign) {
-      essential_dignity = 'exaltation'
-      strength_score = 4
-    } else if (
-      Array.isArray(dignities.detriment)
-        ? dignities.detriment.includes(sign)
-        : dignities.detriment === sign
-    ) {
-      essential_dignity = 'detriment'
-      strength_score = -4
-    } else if (dignities.fall === sign) {
-      essential_dignity = 'fall'
-      strength_score = -5
-    }
-    // Triplicity (elemental rulership) calculation
-    const signElement = getSignElement(sign)
-    const planetaryTripilicityRulers = getTriplicityRulers(signElement)
-    if (planetaryTripilicityRulers.includes(planet)) {
-      if (essential_dignity === 'neutral') {
-        essential_dignity = 'triplicity'
-        strength_score += 2
-      }
-    }
-
-    // Term and Face calculations (simplified approximation)
-    const degreePosition = Math.floor(degree)
-    if (degreePosition >= 0 && degreePosition < 6) {
-      // First 6 degrees - often term rulers
-      if (isTermRuler(planet, sign, degreePosition)) {
-        strength_score += 1
-      }
-    }
-  }
-
-  // Accidental Dignity Analysis
   const angular_house = [1, 4, 7, 10].includes(house)
   const succedent_house = [2, 5, 8, 11].includes(house)
   const cadent_house = [3, 6, 9, 12].includes(house)
+  const houseModifier = angular_house ? 1 : cadent_house ? -1 : 0
+  const strength_score = Math.max(-5, Math.min(5, Math.round(folds.score) + houseModifier))
 
-  // House strength modifiers
-  if (angular_house) strength_score += 2
-  else if (succedent_house) strength_score += 1
-  else if (cadent_house) strength_score -= 1
-
-  // Alchemical Influence Calculation
-  const planetaryCorrespondence = ALCHEMICAL_PLANETARY_CORRESPONDENCES[
-    planet as keyof typeof ALCHEMICAL_PLANETARY_CORRESPONDENCES
-  ] || { spirit: 0.25, essence: 0.25, matter: 0.25, substance: 0.25 }
-  const signQuality = SIGN_ELEMENTAL_QUALITIES[sign as keyof typeof SIGN_ELEMENTAL_QUALITIES] || {
-    fire: 0.25,
-    water: 0.25,
-    air: 0.25,
-    earth: 0.25,
-    thermodynamic: 'stable',
-  }
-
-  const dignity_multiplier = (strength_score + 5) / 10 // Convert -5 to +5 range to 0-1
+  const sectEsms = canonical
+    ? diurnal
+      ? PLANETARY_SECTARIAN_ESMS_V2[canonical].diurnal
+      : PLANETARY_SECTARIAN_ESMS_V2[canonical].nocturnal
+    : { Spirit: 0.25, Essence: 0.25, Matter: 0.25, Substance: 0.25 }
 
   return {
     essential_dignity,
-    strength_score: Math.max(-5, Math.min(5, strength_score)),
+    strength_score,
     accidental_dignity: {
       angular_house,
       succedent_house,
       cadent_house,
-      oriental: isOriental(planet, sunDegree || 0, degree),
-      occidental: isOccidental(planet, sunDegree || 0, degree),
-      direct_motion: !isRetrograde || false, // Based on optional retrograde parameter
-      cazimi: isCazimi(planet, sunDegree || 0, degree),
-      combust: isCombust(planet, sunDegree || 0, degree),
+      oriental: isOriental(bodyName, sunDegree || 0, degree),
+      occidental: isOccidental(bodyName, sunDegree || 0, degree),
+      direct_motion: !isRetrograde,
+      cazimi: isCazimi(bodyName, sunDegree || 0, degree),
+      combust: isCombust(bodyName, sunDegree || 0, degree),
     },
     alchemical_influence: {
-      spirit_amplification: planetaryCorrespondence.spirit * dignity_multiplier * signQuality.fire,
-      essence_resonance: planetaryCorrespondence.essence * dignity_multiplier * signQuality.water,
-      matter_manifestation: planetaryCorrespondence.matter * dignity_multiplier * signQuality.earth,
-      substance_foundation:
-        planetaryCorrespondence.substance * dignity_multiplier * signQuality.air,
+      spirit_amplification: sectEsms.Spirit * folds.multiplier,
+      essence_resonance: sectEsms.Essence * folds.multiplier,
+      matter_manifestation: sectEsms.Matter * folds.multiplier,
+      substance_foundation: sectEsms.Substance * folds.multiplier,
     },
   }
 }
 
+function buildV2PositionsFromPlacements(placements: PlanetaryPlacement[]): V2PlanetPositions {
+  const positions: V2PlanetPositions = {}
+  for (const placement of placements) {
+    if (!placement.planet || !placement.sign) continue
+    const deg = Number.isFinite(placement.degree) ? placement.degree : 0
+    const lon = longitudeFromSignDegree(placement.sign, deg)
+    positions[placement.planet] = {
+      sign: placement.sign.toLowerCase(),
+      degree: ((deg % 30) + 30) % 30,
+      ...(lon !== null ? { exactLongitude: lon } : {}),
+    }
+  }
+  return positions
+}
+
 /**
- * Generate real-time alchemical quantities from birth chart
+ * Generate real-time alchemical quantities from birth chart using canonical esms-v2.0
  */
 export function calculateAlchemicalQuantities(
-  placements: PlanetaryPlacement[]
+  placements: PlanetaryPlacement[],
+  diurnal: boolean = true
 ): AlchemicalQuantities {
-  let spirit = 0
-  let essence = 0
-  let matter = 0
-  let substance = 0
-
-  // Sum weighted contributions from all planetary placements
-  for (const placement of placements) {
-    const influence = placement.dignity.alchemical_influence
-    const weight = (placement.dignity.strength_score + 5) / 10 // Normalize to 0-1
-
-    spirit += influence.spirit_amplification * weight
-    essence += influence.essence_resonance * weight
-    matter += influence.matter_manifestation * weight
-    substance += influence.substance_foundation * weight
-  }
-
-  // Normalize to 0-1 range based on number of planets
-  const planetCount = placements.length
-  spirit = Math.min(1, spirit / planetCount)
-  essence = Math.min(1, essence / planetCount)
-  matter = Math.min(1, matter / planetCount)
-  substance = Math.min(1, substance / planetCount)
-
+  const v2Positions = buildV2PositionsFromPlacements(placements)
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, diurnal)
+  const { Spirit: spirit, Essence: essence, Matter: matter, Substance: substance } = detail.totals
   const a_number = spirit + essence + matter + substance
 
-  // Determine thermodynamic state
-  let thermodynamic_state: AlchemicalQuantities['thermodynamic_state'] = 'stable'
-  if (spirit > 0.6 && matter > 0.6) thermodynamic_state = 'transforming'
-  else if (spirit > 0.7) thermodynamic_state = 'heating'
-  else if (essence > 0.7) thermodynamic_state = 'cooling'
-  else if (substance > 0.7) thermodynamic_state = 'expanding'
-  else if (matter > 0.7) thermodynamic_state = 'contracting'
+  const denom = a_number > 1e-12 ? a_number : 1
+  const sShare = spirit / denom
+  const eShare = essence / denom
+  const mShare = matter / denom
+  const subShare = substance / denom
 
-  // Calculate consciousness temperature (how activated the system is)
+  let thermodynamic_state: AlchemicalQuantities['thermodynamic_state'] = 'stable'
+  if (sShare > 0.35 && mShare > 0.35) thermodynamic_state = 'transforming'
+  else if (sShare > 0.38) thermodynamic_state = 'heating'
+  else if (eShare > 0.38) thermodynamic_state = 'cooling'
+  else if (subShare > 0.32) thermodynamic_state = 'expanding'
+  else if (mShare > 0.38) thermodynamic_state = 'contracting'
+
   const consciousness_temperature = Math.round(
-    spirit * 40 + essence * 20 + substance * 30 + matter * 10
+    sShare * 40 + eShare * 20 + subShare * 30 + mShare * 10
   )
 
-  // Calculate entropy level (balance vs chaos)
-  const balance =
-    1 -
-    Math.abs(spirit - 0.25) -
-    Math.abs(essence - 0.25) -
-    Math.abs(matter - 0.25) -
-    Math.abs(substance - 0.25)
-  const entropy_level = Math.round((1 - balance) * 100)
+  const deviation =
+    Math.abs(sShare - 0.25) +
+    Math.abs(eShare - 0.25) +
+    Math.abs(mShare - 0.25) +
+    Math.abs(subShare - 0.25)
+  const entropy_level = Math.round(Math.max(0, Math.min(1, deviation / 1.5)) * 100)
 
   return {
     spirit,
@@ -376,34 +370,21 @@ export function calculateAlchemicalQuantities(
 }
 
 /**
- * Generate comprehensive consciousness stats from birth chart
+ * Generate comprehensive consciousness stats from birth chart using esms-v2.0
  */
-export function generateConsciousnessStats(placements: PlanetaryPlacement[]): ConsciousnessStats {
-  const alchemical_state = calculateAlchemicalQuantities(placements)
+export function generateConsciousnessStats(
+  placements: PlanetaryPlacement[],
+  diurnal: boolean = true
+): ConsciousnessStats {
+  const alchemical_state = calculateAlchemicalQuantities(placements, diurnal)
+  const v2Positions = buildV2PositionsFromPlacements(placements)
+  const elementals = aggregateZodiacElementalsV2(v2Positions, diurnal)
 
-  // Calculate elemental balance
-  let fire = 0,
-    water = 0,
-    air = 0,
-    earth = 0
-  for (const placement of placements) {
-    const signQuality =
-      SIGN_ELEMENTAL_QUALITIES[placement.sign as keyof typeof SIGN_ELEMENTAL_QUALITIES]
-    if (signQuality) {
-      const weight = (placement.dignity.strength_score + 5) / 10
-      fire += signQuality.fire * weight
-      water += signQuality.water * weight
-      air += signQuality.air * weight
-      earth += signQuality.earth * weight
-    }
-  }
-
-  const totalElemental = fire + water + air + earth
   const elemental_balance = {
-    fire: Math.round((fire / totalElemental) * 100),
-    water: Math.round((water / totalElemental) * 100),
-    air: Math.round((air / totalElemental) * 100),
-    earth: Math.round((earth / totalElemental) * 100),
+    fire: Math.round(elementals.Fire * 100),
+    water: Math.round(elementals.Water * 100),
+    air: Math.round(elementals.Air * 100),
+    earth: Math.round(elementals.Earth * 100),
   }
 
   // Determine dominant element
@@ -429,13 +410,13 @@ export function generateConsciousnessStats(placements: PlanetaryPlacement[]): Co
     1 + ((mars?.dignity.strength_score || 0) + (saturn?.dignity.strength_score || 0)) / 10
   const intuitive_receptivity_quotient = 1 + (moon?.dignity.strength_score || 0) / 5
 
-  // Determine consciousness phase
+  // Determine consciousness phase (calibrated for esms-v2.0 A# range)
   let consciousness_phase: ConsciousnessStats['consciousness_phase'] = 'integrating'
-  if (alchemical_state.a_number < 1.5) consciousness_phase = 'awakening'
-  else if (alchemical_state.a_number < 2.0) consciousness_phase = 'expanding'
-  else if (alchemical_state.a_number < 2.5) consciousness_phase = 'integrating'
-  else if (alchemical_state.a_number < 3.0) consciousness_phase = 'stabilizing'
-  else if (alchemical_state.a_number < 3.5) consciousness_phase = 'transforming'
+  if (alchemical_state.a_number < 2.5) consciousness_phase = 'awakening'
+  else if (alchemical_state.a_number < 4.5) consciousness_phase = 'expanding'
+  else if (alchemical_state.a_number < 6.5) consciousness_phase = 'integrating'
+  else if (alchemical_state.a_number < 8.5) consciousness_phase = 'stabilizing'
+  else if (alchemical_state.a_number < 10.5) consciousness_phase = 'transforming'
   else consciousness_phase = 'transcending'
 
   return {
@@ -459,9 +440,10 @@ export function generateAlchemicalConsciousnessTasks(
 ): AlchemicalConsciousnessTask[] {
   const tasks: AlchemicalConsciousnessTask[] = []
   const state = stats.current_alchemical_state
+  const total = state.a_number > 1e-6 ? state.a_number : 1
 
-  // Spirit Enhancement Tasks (if Spirit < 0.4)
-  if (state.spirit < 0.4) {
+  // Spirit Enhancement Tasks (if Spirit share < 18%)
+  if (state.spirit / total < 0.18) {
     tasks.push({
       id: 'spirit_ignition',
       title: 'Sacred Fire Ignition',
@@ -480,8 +462,8 @@ export function generateAlchemicalConsciousnessTasks(
     })
   }
 
-  // Essence Deepening Tasks (if Essence < 0.4)
-  if (state.essence < 0.4) {
+  // Essence Deepening Tasks (if Essence share < 18%)
+  if (state.essence / total < 0.18) {
     tasks.push({
       id: 'essence_communion',
       title: 'Soul Essence Communion',
@@ -499,8 +481,8 @@ export function generateAlchemicalConsciousnessTasks(
     })
   }
 
-  // Matter Manifestation Tasks (if Matter < 0.4)
-  if (state.matter < 0.4) {
+  // Matter Manifestation Tasks (if Matter share < 18%)
+  if (state.matter / total < 0.18) {
     tasks.push({
       id: 'matter_crystallization',
       title: 'Physical Manifestation Practice',
@@ -519,8 +501,8 @@ export function generateAlchemicalConsciousnessTasks(
     })
   }
 
-  // Substance Integration Tasks (if Substance < 0.4)
-  if (state.substance < 0.4) {
+  // Substance Integration Tasks (if Substance share < 12%)
+  if (state.substance / total < 0.12) {
     tasks.push({
       id: 'substance_weaving',
       title: 'Mental Substance Integration',
@@ -539,8 +521,8 @@ export function generateAlchemicalConsciousnessTasks(
     })
   }
 
-  // High A-Number Transcendence Tasks (if A-Number > 3.0)
-  if (state.a_number > 3.0) {
+  // High A-Number Transcendence Tasks (if A-Number > 9.0)
+  if (state.a_number > 9.0) {
     tasks.push({
       id: 'alchemical_mastery',
       title: 'Alchemical Mastery Integration',

@@ -8,8 +8,14 @@
 import { prisma } from '@/lib/db'
 import { generateAccurateHoroscope } from '../monica/horoscope-generator'
 import { signDegreeToLongitude } from '../enhanced-astronomical-calculator'
-import { alchemize } from '../alchemizer'
 import { calculatePhiAxisIndex } from '../monica/monica-constant-validator'
+import {
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  isNewYorkSkyDiurnalLite,
+  type V2PlanetPosition,
+  type V2PlanetPositions,
+} from '../physicsV2'
 
 export interface CreateNatalChartInput {
   userId: string
@@ -62,6 +68,7 @@ export interface NatalChartWithTransits {
   essenceScore: number
   matterScore: number
   substanceScore: number
+  physicsVersion?: string
   preferences: any
   isActive: boolean
   isPrimary: boolean
@@ -71,6 +78,23 @@ export interface NatalChartWithTransits {
   notificationOn: boolean
   createdAt: Date
   updatedAt: Date
+}
+
+export function resolveStoredChartPhysicsVersion(chart: any): string | undefined {
+  if (!chart || typeof chart !== 'object') return undefined
+  if (typeof chart.physicsVersion === 'string' && chart.physicsVersion.trim()) {
+    return chart.physicsVersion
+  }
+  const prefVersion = chart.preferences?.physicsVersion
+  if (typeof prefVersion === 'string' && prefVersion.trim()) {
+    return prefVersion
+  }
+  return undefined
+}
+
+function hydrateChartPhysicsVersion(chart: any): NatalChartWithTransits {
+  const version = resolveStoredChartPhysicsVersion(chart)
+  return version ? ({ ...chart, physicsVersion: version } as NatalChartWithTransits) : (chart as NatalChartWithTransits)
 }
 
 function deriveElementAndModality(planets: any[]): {
@@ -114,17 +138,25 @@ export async function createNatalChart(
   // so it has to be handed over explicitly — see calculateAlchemicalQuantities.
   const alchmData = await calculateAlchemicalQuantities(
     natalData.planets,
-    natalData.ascendant?.sign
+    natalData.ascendant?.sign,
+    natalData.ascendant?.degree,
+    input.birthDate,
+    input.birthTime
   )
 
   const { dominantElement, dominantModality } = deriveElementAndModality(natalData.planets)
 
-  // Default preferences
+  // Default preferences stamped with esms-v2.0 provenance
   const defaultPreferences = {
     notificationThreshold: 0.6, // Only notify for significance > 0.6
     enabledTransits: ['Sun'], // Currently only Sun transits
     reminderFrequency: 'daily' as const,
     transitTypes: ['conjunction', 'opposition', 'trine', 'square'],
+  }
+  const mergedPreferences = {
+    ...(input.preferences || defaultPreferences),
+    physicsVersion: 'esms-v2.0',
+    esmsResidual: alchmData.residual,
   }
 
   // Check if this is the user's first chart (make it primary)
@@ -152,20 +184,20 @@ export async function createNatalChart(
       // lib/thermodynamics/kalchm.ts. Renaming the column needs a migration and is out of
       // scope here — see the NOT NULL monicaConstant/kalchmConstant migration plan in docs/.
       monicaConstant: alchmData.monicaConstant,
-      dominantElement,
+      dominantElement: alchmData.dominantElement || dominantElement,
       dominantModality,
       spiritScore: alchmData.spirit,
       essenceScore: alchmData.essence,
       matterScore: alchmData.matter,
       substanceScore: alchmData.substance,
-      preferences: input.preferences || defaultPreferences,
+      preferences: mergedPreferences,
       isPrimary,
       isActive: true,
       notificationOn: true,
     },
   })
 
-  return chart as NatalChartWithTransits
+  return hydrateChartPhysicsVersion(chart)
 }
 
 /**
@@ -182,7 +214,7 @@ export async function getNatalChart(
     },
   })
 
-  return chart as NatalChartWithTransits | null
+  return chart ? hydrateChartPhysicsVersion(chart) : null
 }
 
 /**
@@ -200,7 +232,7 @@ export async function getUserNatalCharts(
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
   })
 
-  return charts as NatalChartWithTransits[]
+  return charts.map(hydrateChartPhysicsVersion)
 }
 
 /**
@@ -215,7 +247,7 @@ export async function getPrimaryNatalChart(userId: string): Promise<NatalChartWi
     },
   })
 
-  return chart as NatalChartWithTransits | null
+  return chart ? hydrateChartPhysicsVersion(chart) : null
 }
 
 /**
@@ -267,7 +299,10 @@ export async function applyRectifiedBirthTimeToChart(
   })
   const alchmData = await calculateAlchemicalQuantities(
     natalData.planets,
-    estimate.workingSign || natalData.ascendant?.sign
+    estimate.workingSign || natalData.ascendant?.sign,
+    typeof estimate.workingDegree === 'number' ? estimate.workingDegree : natalData.ascendant?.degree,
+    existing.birthDate,
+    rectifiedTime
   )
   const { dominantElement, dominantModality } = deriveElementAndModality(natalData.planets)
   const existingPrefs =
@@ -289,7 +324,7 @@ export async function applyRectifiedBirthTimeToChart(
       aspects: natalData.aspects,
       nodes: natalData.nodes,
       monicaConstant: alchmData.monicaConstant,
-      dominantElement,
+      dominantElement: alchmData.dominantElement || dominantElement,
       dominantModality,
       spiritScore: alchmData.spirit,
       essenceScore: alchmData.essence,
@@ -297,6 +332,8 @@ export async function applyRectifiedBirthTimeToChart(
       substanceScore: alchmData.substance,
       preferences: {
         ...existingPrefs,
+        physicsVersion: 'esms-v2.0',
+        esmsResidual: alchmData.residual,
         rectification: {
           ascendantProvenance: 'rectified',
           ascendantEstimate: estimate,
@@ -306,7 +343,7 @@ export async function applyRectifiedBirthTimeToChart(
     },
   })
 
-  return updated as NatalChartWithTransits
+  return hydrateChartPhysicsVersion(updated)
 }
 
 /**
@@ -518,84 +555,88 @@ function calculateNatalChart({
  * entirely. `alchemize` already guards it (`if (horoscope.Ascendant?.Sign?.label)`) and simply
  * leaves the Ascendant out of the totals. Absence propagates; it is never a substituted literal.
  */
-async function calculateAlchemicalQuantities(planets: any[], ascendantSign?: string) {
-  // Validate planets array
+function resolveBirthSect(birthDate?: Date, birthTime?: string): boolean {
+  if (!birthDate || Number.isNaN(birthDate.getTime())) {
+    return isNewYorkSkyDiurnalLite()
+  }
+  if (birthTime && birthTime !== 'unknown' && birthTime.includes(':')) {
+    const [hh, mm] = birthTime.split(':').map(v => parseInt(v, 10))
+    if (Number.isFinite(hh)) {
+      const utcInstant = new Date(
+        Date.UTC(
+          birthDate.getUTCFullYear(),
+          birthDate.getUTCMonth(),
+          birthDate.getUTCDate(),
+          hh,
+          Number.isFinite(mm) ? mm : 0
+        )
+      )
+      return isNewYorkSkyDiurnalLite(utcInstant)
+    }
+  }
+  return isNewYorkSkyDiurnalLite(birthDate)
+}
+
+async function calculateAlchemicalQuantities(
+  planets: any[],
+  ascendantSign?: string,
+  ascendantDegree?: number,
+  birthDate?: Date,
+  birthTime?: string
+) {
   if (!Array.isArray(planets) || planets.length === 0) {
     throw new Error('Invalid planets data: must be non-empty array')
   }
 
-  // Create a mock horoscope dict for alchemize function
-  let mockHoroscope
-  try {
-    // Only claim a rising sign when one was actually resolved. A missing ascendant must stay
-    // missing rather than become a default sign.
-    const resolvedAscendant =
-      typeof ascendantSign === 'string' && ascendantSign.trim().length > 0
-        ? ascendantSign
-        : undefined
-
-    mockHoroscope = {
-      tropical: {
-        CelestialBodies: {
-          all: planets.map(planet => {
-            if (!planet.sign) {
-              throw new Error(`Planet missing sign: ${planet.label || planet.name}`)
-            }
-            return {
-              label: planet.label || planet.name,
-              Sign: { label: planet.sign },
-              House: { label: planet.house || '' },
-              ChartPosition: {
-                Ecliptic: {
-                  ArcDegreesFormatted30: planet.longitude || planet.degree || 0,
-                },
-                Retrograde: planet.retrograde || false,
-              },
-            }
-          }),
-        },
-        ...(resolvedAscendant ? { Ascendant: { Sign: { label: resolvedAscendant } } } : {}),
-        Aspects: { points: {} },
-        Houses: [],
-      },
+  const v2Positions: V2PlanetPositions = {}
+  for (const planet of planets) {
+    const label = planet.label || planet.name
+    if (!planet.sign) {
+      throw new Error(`Planet missing sign: ${label}`)
     }
-  } catch (mockError) {
-    throw new Error(
-      `Error creating mock horoscope: ${mockError instanceof Error ? mockError.message : 'Unknown error'}`
-    )
-  }
-
-  // Create mock birth info
-  const mockBirthInfo = {
-    year: 2000,
-    month: 1,
-    day: 1,
-    hour: 12,
-    minute: 0,
-    second: 0,
-  }
-
-  // Calculate alchemical quantities with error handling
-  let alchmResult
-  try {
-    alchmResult = await alchemize(mockBirthInfo, mockHoroscope)
-
-    if (!alchmResult || !alchmResult['Alchemy Effects']) {
-      throw new Error('Alchemical calculation returned invalid data')
+    if (!label) continue
+    const pos: V2PlanetPosition = { sign: String(planet.sign).toLowerCase() }
+    if (typeof planet.degree === 'number' && Number.isFinite(planet.degree)) {
+      pos.degree = planet.degree
     }
-  } catch (alchemError) {
-    console.error('Error calculating alchemical quantities:', alchemError)
-    throw new Error(
-      `Failed to calculate alchemical quantities: ${alchemError instanceof Error ? alchemError.message : 'Unknown error'}`
-    )
+    if (typeof planet.longitude === 'number' && Number.isFinite(planet.longitude)) {
+      pos.exactLongitude = planet.longitude
+    }
+    if (typeof planet.longitudeSpeed === 'number' && Number.isFinite(planet.longitudeSpeed)) {
+      pos.longitudeSpeed = planet.longitudeSpeed
+    }
+    if (typeof planet.distance === 'number' && Number.isFinite(planet.distance) && planet.distance > 0) {
+      pos.distance = planet.distance
+    }
+    v2Positions[label] = pos
   }
 
-  const effects = alchmResult['Alchemy Effects']
+  if (typeof ascendantSign === 'string' && ascendantSign.trim().length > 0) {
+    v2Positions['Ascendant'] = {
+      sign: ascendantSign.trim().toLowerCase(),
+      ...(typeof ascendantDegree === 'number' && Number.isFinite(ascendantDegree)
+        ? { degree: ascendantDegree }
+        : {}),
+    }
+  }
+
+  const isDiurnal = resolveBirthSect(birthDate, birthTime)
+  const detail = calculateAlchemicalFromPlanetsDetailedV2(v2Positions, isDiurnal, {
+    injectAscendant: true,
+  })
+  const elemPositions: V2PlanetPositions = detail.ascendantInjected
+    ? { ...v2Positions, Ascendant: { sign: 'aries', degree: 0 } }
+    : v2Positions
+  const elementals = aggregateZodiacElementalsV2(elemPositions, isDiurnal)
+  const dominantElement = (Object.entries(elementals) as Array<[string, number]>).sort(
+    (a, b) => b[1] - a[1]
+  )[0][0]
+
   const axes = {
-    spirit: Number(effects['Total Spirit']),
-    essence: Number(effects['Total Essence']),
-    matter: Number(effects['Total Matter']),
-    substance: Number(effects['Total Substance']),
+    spirit: detail.totals.Spirit,
+    essence: detail.totals.Essence,
+    matter: detail.totals.Matter,
+    substance: detail.totals.Substance,
   }
   if (Object.values(axes).some(value => !Number.isFinite(value))) {
     throw new Error('Alchemical calculation returned non-finite ESMS values')
@@ -605,6 +646,8 @@ async function calculateAlchemicalQuantities(planets: any[], ascendantSign?: str
     // Key name kept to match the `monicaConstant` DB column it feeds; the value is the
     // Phi Axis Index, not the thermodynamic Monica (lib/thermodynamics/kalchm.ts).
     monicaConstant: calculatePhiAxisIndex(axes.spirit, axes.essence, axes.matter, axes.substance),
+    dominantElement,
+    residual: detail.residual,
     ...axes,
   }
 }
