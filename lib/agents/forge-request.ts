@@ -13,6 +13,8 @@ const birthInfo = z
     minute: finite.int().min(0).max(59),
     latitude,
     longitude,
+    timezone: z.string().trim().min(1).max(100).optional(),
+    locationName: z.string().trim().min(1).max(200).optional(),
   })
   .refine(value => {
     const date = new Date(0)

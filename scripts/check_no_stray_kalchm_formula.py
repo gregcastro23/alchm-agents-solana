@@ -1,6 +1,7 @@
 """Python AST half of the cross-runtime Kalchm formula gate."""
 
 import ast
+import os
 import pathlib
 import sys
 
@@ -35,14 +36,38 @@ def is_self_exponentiation(node: ast.AST) -> bool:
     return is_pow and normalized(node.args[0]) == normalized(node.args[1])
 
 
-EXCLUDED_PARTS = {".venv", "venv", "__pycache__", "node_modules", "site-packages", "target"}
+EXCLUDED_PARTS = {
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "node_modules",
+    "site-packages",
+    "target",
+    ".pytest_cache",
+    "chroma_db",
+    "dist",
+    "build",
+}
 
-files = sorted(
-    path
-    for root in SOURCE_ROOTS
-    for path in (ROOT / root).rglob("*.py")
-    if not EXCLUDED_PARTS & set(path.parts)
-)
+
+def iter_python_files() -> list[pathlib.Path]:
+    discovered: list[pathlib.Path] = []
+    for root in SOURCE_ROOTS:
+        root_dir = ROOT / root
+        if not root_dir.exists():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root_dir, topdown=True):
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in EXCLUDED_PARTS and not d.startswith(".venv")
+            )
+            for filename in sorted(filenames):
+                if filename.endswith(".py"):
+                    discovered.append(pathlib.Path(dirpath) / filename)
+    return sorted(discovered)
+
+
+files = iter_python_files()
 if not files:
     raise SystemExit("✗ PYTHON COVERAGE FAILED: zero Python files scanned")
 

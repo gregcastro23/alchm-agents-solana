@@ -185,6 +185,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         minute: body.birthInfo.minute,
         latitude: body.birthInfo.latitude,
         longitude: body.birthInfo.longitude,
+        ...(body.birthInfo.timezone ? { timezone: body.birthInfo.timezone } : {}),
       }
       birthDateTime = new Date(
         body.birthInfo.year,
@@ -193,7 +194,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         body.birthInfo.hour,
         body.birthInfo.minute
       )
-      locationName = 'User Location' // Could be enhanced with reverse geocoding
+      locationName = body.birthInfo.locationName || 'User Location'
     } else {
       // Legacy format
       birthDateTime = new Date(`${body.birthDate}T${body.birthTime}:00`)
@@ -205,13 +206,139 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         minute: birthDateTime.getMinutes(),
         latitude: body.birthLocation!.latitude,
         longitude: body.birthLocation!.longitude,
+        timezone: body.birthLocation!.timezone,
       }
       locationName = body.birthLocation!.name
     }
 
     console.log('Generating birth chart for new agent...')
 
-    const birthChart = await generateAccurateHoroscope(birthInfo)
+    let birthChart: any = await generateAccurateHoroscope(birthInfo)
+
+    // If a dedicated Swiss Ephemeris Node backend is configured, overlay measured
+    // planetary longitudes while preserving the normalized chart structure.
+    if (process.env.NEXT_PUBLIC_EPHEMERIS_BACKEND_URL) {
+      try {
+        const [{ swissEphemerisService }, { utcDateFromParts }, { computeTimezoneMetadata }] =
+          await Promise.all([
+            import('@/lib/swiss-ephemeris-service'),
+            import('@/lib/enhanced-astronomical-calculator'),
+            import('@/lib/services/geocoding-service'),
+          ])
+        const localAsUtc = utcDateFromParts(
+          birthInfo.year,
+          birthInfo.month,
+          birthInfo.day,
+          birthInfo.hour,
+          birthInfo.minute ?? 0
+        )
+        const utcMoment = birthInfo.timezone
+          ? new Date(
+              localAsUtc.getTime() -
+                computeTimezoneMetadata(birthInfo.longitude, birthInfo.timezone, localAsUtc)
+                  .utcOffsetHours *
+                  3_600_000
+            )
+          : localAsUtc
+        const swissPositions = await swissEphemerisService.getAllPlanetaryPositions(
+          utcMoment,
+          birthInfo.latitude,
+          birthInfo.longitude,
+          { signal: AbortSignal.timeout(2500) }
+        )
+        if (swissPositions.Sun && Array.isArray(birthChart?.tropical?.CelestialBodies?.all)) {
+          const ZODIAC = [
+            'Aries',
+            'Taurus',
+            'Gemini',
+            'Cancer',
+            'Leo',
+            'Virgo',
+            'Libra',
+            'Scorpio',
+            'Sagittarius',
+            'Capricorn',
+            'Aquarius',
+            'Pisces',
+          ]
+          const ascPos = swissPositions.Ascendant
+          const ascLon =
+            ascPos && Number.isFinite(ascPos.longitude)
+              ? ((ascPos.longitude % 360) + 360) % 360
+              : (birthChart.ascendant ?? 0)
+          birthChart = {
+            ...birthChart,
+            ...(ascPos
+              ? {
+                  ascendant: ascLon,
+                  tropical: {
+                    ...birthChart.tropical,
+                    Ascendant: { Sign: { label: ascPos.sign }, degrees: ascPos.degree % 30 },
+                  },
+                }
+              : {}),
+            planets: Object.fromEntries(
+              birthChart.tropical.CelestialBodies.all.map((b: any) => {
+                const sp = swissPositions[b.label]
+                const sign = sp?.sign ?? b.Sign.label
+                const degree = sp ? ((sp.degree % 30) + 30) % 30 : b.degrees
+                const idx = ZODIAC.indexOf(sign)
+                const lon = idx >= 0 ? idx * 30 + degree : 0
+                const house = Math.floor(((((lon - ascLon) % 360) + 360) % 360) / 30) + 1
+                const retrograde = sp ? sp.retrograde : Boolean(b.retrograde)
+                b.Sign = { label: sign }
+                b.degrees = degree
+                b.retrograde = retrograde
+                return [b.label, { sign, degree, house, retrograde }]
+              })
+            ),
+            metadata: {
+              ...birthChart.metadata,
+              method: 'Swiss Ephemeris (SEFLG_MOSEPH)',
+              ephemerisSource: 'swiss-ephemeris',
+            },
+          }
+        }
+      } catch {
+        // Swiss Ephemeris backend is optional; retain JPL Keplerian + IAU 2000A chart.
+      }
+    }
+
+    const hasChartBodies = Boolean(
+      birthChart?.tropical?.CelestialBodies?.all?.length || birthChart?.planets?.Sun
+    )
+    let natalBlueprint:
+      | Awaited<
+          ReturnType<
+            typeof import('@/lib/philosophers-stone/chart-blueprint').computeNatalBlueprint
+          >
+        >
+      | undefined
+    let synthesizedPersona:
+      | ReturnType<typeof import('@/lib/philosophers-stone/chart-blueprint').synthesizeChartPersona>
+      | undefined
+    let birthChartForSynthesis = birthChart
+
+    if (hasChartBodies) {
+      const { computeNatalBlueprint, synthesizeChartPersona } =
+        await import('@/lib/philosophers-stone/chart-blueprint')
+      natalBlueprint = computeNatalBlueprint(birthInfo, birthChart)
+      synthesizedPersona = synthesizeChartPersona(natalBlueprint, {
+        purpose: body.purpose,
+        attunement: body.stats,
+      })
+      // Keep 'Alchemy Effects' only on the synthesis input; never persist ESMS floats inside natalChart.
+      birthChartForSynthesis = {
+        ...birthChart,
+        'Alchemy Effects': natalBlueprint.alchemicalEffects,
+      }
+      if (natalBlueprint.majorAspects.length > 0 && !birthChart.aspects) {
+        birthChart = {
+          ...birthChart,
+          aspects: natalBlueprint.majorAspects,
+        }
+      }
+    }
 
     const synthesizer = new ChartSynthesizer()
     const generator = new AgentGenerator()
@@ -223,7 +350,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       birthInfo.longitude
     )
     const synthesis = synthesizer.synthesize({
-      birthChart,
+      birthChart: birthChartForSynthesis,
       momentChart,
       additionalCharts: [],
     })
@@ -385,6 +512,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const computedPhiAxisIndex =
       body.monicaConstant ?? backendBlueprint.consciousness.monicaConstant
 
+    const resolvedStats = synthesizedPersona?.sacredStats
     const agentData: CreateHistoricalAgentInput = {
       agentId,
       name: body.name,
@@ -399,23 +527,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // lib/thermodynamics/kalchm.ts. Renaming the column needs a migration and is out of
       // scope here — see the NOT NULL monicaConstant/kalchmConstant migration plan in docs/.
       monicaConstant: computedPhiAxisIndex,
-      dominantElement: generatedAgent.consciousness.dominantElement,
-      dominantModality: 'Mutable',
+      dominantElement:
+        synthesizedPersona?.dominantElement ?? generatedAgent.consciousness.dominantElement,
+      dominantModality: synthesizedPersona?.dominantModality ?? 'Mutable',
       signature: backendBlueprint.identity.name,
       personalityCore: enhancedPersonalityCore,
-      personalityShadows: [],
-      personalityGifts: [],
-      personalityChallenges: [],
+      personalityShadows: synthesizedPersona?.personalityShadows ?? [],
+      personalityGifts: synthesizedPersona?.personalityGifts ?? [],
+      personalityChallenges: synthesizedPersona?.personalityChallenges ?? [],
       currentMood: 'contemplative',
       evolutionStage: 0,
       specialty: body.purpose || 'Wisdom',
-      wisdomDomains: [],
-      teachingStyle: 'Intuitive',
-      resonanceType: 'Spirit',
-      uniquePower: 'Personalized Consciousness',
+      wisdomDomains: synthesizedPersona?.wisdomDomains ?? [],
+      teachingStyle: synthesizedPersona?.teachingStyle ?? 'Intuitive',
+      resonanceType: synthesizedPersona?.resonanceType ?? 'Spirit',
+      uniquePower: synthesizedPersona?.uniquePower ?? 'Personalized Consciousness',
       avatar: '/avatars/user-created/default.png',
-      color: '#8B5CF6',
-      symbol: '🔮',
+      color: synthesizedPersona?.color ?? '#8B5CF6',
+      symbol: synthesizedPersona?.symbol ?? '🔮',
       // Scalars only. `generatedAgent.synthesis` carries `sourceCharts` (the owner's complete
       // birth chart, again) and is served publicly by GET /api/agents, so it is not stored.
       // The chart has its own column, `natalChart`, which the readers treat as private.
@@ -426,6 +555,31 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       essenceScore: synthesis.consciousness.essence,
       matterScore: synthesis.consciousness.matter,
       substanceScore: synthesis.consciousness.substance,
+      ...(resolvedStats
+        ? {
+            powerScore: resolvedStats.power,
+            resonanceScore7: resolvedStats.resonance,
+            wisdomScore: resolvedStats.wisdom,
+            charismaScore: resolvedStats.charisma,
+            intuitionScore: resolvedStats.intuition,
+            adaptabilityScore: resolvedStats.adaptability,
+            vitalityScore: resolvedStats.vitality,
+            solarAgency: resolvedStats.solarAgency,
+            lunarReceptivity: resolvedStats.lunarReceptivity,
+            mercurialVelocity: resolvedStats.mercurialVelocity,
+            venusianCoherence: resolvedStats.venusianCoherence,
+            martialImpetus: resolvedStats.martialImpetus,
+            jovianExpansion: resolvedStats.jovianExpansion,
+            saturnianStructure: resolvedStats.saturnianStructure,
+            chironicAdaptation: resolvedStats.chironicAdaptation,
+            uranianSurprisal: resolvedStats.uranianSurprisal,
+            neptunianResonance: resolvedStats.neptunianResonance,
+            plutonicIntegration: resolvedStats.plutonicIntegration,
+            kineticAlignment: resolvedStats.kineticAlignment,
+            ivSnapshot: resolvedStats,
+            traits: synthesizedPersona?.traits,
+          }
+        : {}),
     }
 
     const completeAgent: any = {

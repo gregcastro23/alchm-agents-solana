@@ -47,8 +47,20 @@ export const ERC8004_ADDRESSES = {
     reputation: REPUTATION_REGISTRY,
     validation: VALIDATION_REGISTRY,
   },
+  /** Base mainnet (same CREATE2 vanity singletons). */
+  base: {
+    identity: IDENTITY_REGISTRY,
+    reputation: REPUTATION_REGISTRY,
+    validation: VALIDATION_REGISTRY,
+  },
   /** Sepolia / Base Sepolia / Polygon Amoy testnets (shared vanity addrs). */
   testnet: {
+    identity: getAddress('0x8004A818BFB912233c491871b3d84c89A494BD9e'),
+    reputation: getAddress('0x8004B663056A597Dffe9eCcC1965A193B7388713'),
+    validation: getAddress('0x8004Cb1BF31DAf7788923b405b754f57acEB4272'),
+  },
+  /** Base Sepolia testnet (shared vanity addrs). */
+  baseSepolia: {
     identity: getAddress('0x8004A818BFB912233c491871b3d84c89A494BD9e'),
     reputation: getAddress('0x8004B663056A597Dffe9eCcC1965A193B7388713'),
     validation: getAddress('0x8004Cb1BF31DAf7788923b405b754f57acEB4272'),

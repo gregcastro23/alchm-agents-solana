@@ -1,12 +1,7 @@
-import ModernPhilosophersStone from './modern-page-v2'
+import { ForgeWizard } from '@/components/alchemy/ForgeWizard'
 import { resolveAuth } from '@/lib/auth'
 
 export default async function PhilosophersStone() {
   const { session, identityUnavailable } = await resolveAuth()
-  return (
-    <ModernPhilosophersStone
-      creatorId={session?.user.id}
-      identityUnavailable={identityUnavailable}
-    />
-  )
+  return <ForgeWizard creatorId={session?.user.id} identityUnavailable={identityUnavailable} />
 }

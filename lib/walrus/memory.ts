@@ -52,6 +52,10 @@ function aggregatorUrl(): string {
 function blobUrl(blobId: string): string {
   return `${aggregatorUrl()}/v1/blobs/${blobId}`
 }
+function walrusHttpTimeoutMs(): number {
+  const n = Number(process.env.WALRUS_HTTP_TIMEOUT_MS ?? 15_000)
+  return Number.isFinite(n) && n > 0 ? n : 15_000
+}
 
 export function isMemWalConfigured(): boolean {
   return Boolean(process.env.MEMWAL_PRIVATE_KEY && process.env.MEMWAL_ACCOUNT_ID)
@@ -87,6 +91,8 @@ export interface WriteMemoryOptions {
   content: string
   /** Isolation scope — e.g. `agent:plato`. MemWal scopes memory per owner+namespace. */
   namespace?: string
+  /** Fail closed instead of falling back to the unencrypted Walrus HTTP publisher. */
+  requireEncryption?: boolean
 }
 
 /**
@@ -110,11 +116,18 @@ export async function writeMemory(opts: WriteMemoryOptions): Promise<WriteMemory
     }
   }
 
+  if (opts.requireEncryption || isMemWalConfigured()) {
+    throw new Error(
+      'Walrus encrypted upload required (MemWal unavailable); refusing plaintext public Walrus HTTP fallback. Configure MEMWAL_PRIVATE_KEY and MEMWAL_ACCOUNT_ID.'
+    )
+  }
+
   // Fallback: raw Walrus HTTP publisher (public testnet publisher pays storage).
   const epochs = Number(process.env.WALRUS_EPOCHS ?? 5)
   const res = await fetch(`${publisherUrl()}/v1/blobs?epochs=${epochs}`, {
     method: 'PUT',
     body: opts.content,
+    signal: AbortSignal.timeout(walrusHttpTimeoutMs()),
   })
   if (!res.ok) {
     throw new Error(`Walrus publisher ${res.status}: ${await res.text().catch(() => '')}`)
@@ -136,7 +149,9 @@ export async function writeMemory(opts: WriteMemoryOptions): Promise<WriteMemory
 
 /** Read a blob's bytes back as a string (aggregator GET — no wallet/auth needed). */
 export async function readBlob(blobId: string): Promise<string> {
-  const res = await fetch(blobUrl(blobId))
+  const res = await fetch(blobUrl(blobId), {
+    signal: AbortSignal.timeout(walrusHttpTimeoutMs()),
+  })
   if (!res.ok) throw new Error(`Walrus aggregator ${res.status} for blob ${blobId}`)
   return res.text()
 }
