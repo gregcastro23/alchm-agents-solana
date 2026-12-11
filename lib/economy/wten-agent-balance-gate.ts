@@ -11,8 +11,8 @@
  *     local Prisma balances for agent activation pre-checks and action sizing.
  *  2. Underfunded `402` refusals (`reason === 'insufficient_funds'` without a
  *     transient auto-swap fault) pause the agent until EITHER:
- *       (a) ASOL observes a subsequent credit for that agent (`syncCreditToAlchm`,
- *           daily yield, planetary yield, `creditTokens`, or transit attunement), OR
+ *       (a) ASOL observes a subsequent WTEN-synced credit for that agent
+ *           (`syncCreditToAlchm`, daily yield, planetary yield, or `creditTokens`), OR
  *       (b) the bounded cooldown expires — aligned to WTEN's `00:30Z`
  *           `agents-daily-yield` window (and capped at `DEFAULT_402_COOLDOWN_TTL_MS`)
  *           so external WTEN-originated credits are promptly picked up.
