@@ -43,6 +43,7 @@ vi.mock('@/lib/planetary-hour', () => ({
 }))
 
 import { AgentActionService } from '@/lib/services/agent-action-service'
+import { __resetAlchmSyncConfig } from '@/lib/alchmSyncConfig'
 
 const agent = (id = 'agent-1', email = 'socrates@agentic.alchm.kitchen') => ({
   id,
@@ -95,7 +96,11 @@ const reply = (body: unknown) => new Response(JSON.stringify(body))
 
 beforeEach(() => {
   vi.resetAllMocks()
+  __resetAlchmSyncConfig()
   vi.stubEnv('ALCHM_KITCHEN_SYNC_URL', 'https://kitchen.test/')
+  vi.stubEnv('ALCHM_KITCHEN_SYNC_SECRET', '')
+  vi.stubEnv('INTERNAL_API_SECRET', '')
+  vi.stubEnv('WHATTOEATNEXT_API_KEY', '')
   vi.stubEnv('AGENT_CIRCLE_TRADING', '')
   mocks.agents.mockResolvedValue([agent()])
   mocks.stories.mockResolvedValue([])
@@ -106,7 +111,10 @@ beforeEach(() => {
   mocks.debit.mockResolvedValue({ ok: true })
   vi.mocked(fetch).mockResolvedValue(reply(index()))
 })
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  __resetAlchmSyncConfig()
+})
 
 describe('activation and action selection honor the Swapping Bridge', () => {
   it('activates lopsided agents and chooses feed_post, sharing one quote per tick', async () => {

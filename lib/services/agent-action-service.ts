@@ -37,6 +37,7 @@ import { pastBudget } from '@/lib/cron/registry'
 import { syncDebitToAlchm } from '@/lib/alchm-debit-sync'
 import { syncCreditToAlchm } from '@/lib/alchm-credit-sync'
 import { syncEventToAlchm } from '@/lib/alchm-event-sync'
+import { loadAlchmSyncConfig } from '@/lib/alchmSyncConfig'
 import {
   MAX_WTEN_BALANCE_PROBES_PER_TICK,
   computeWtenPauseUntilMs,
@@ -51,6 +52,7 @@ import {
   wtenSnapshotToTokenBalances,
   type WtenAgentGateState,
   type WtenAutoSwapDetails,
+  type WtenBalancesSnapshot,
 } from '@/lib/economy/wten-agent-balance-gate'
 import { feedPusherService } from '@/lib/agents/feed-pusher'
 import { isEconomyWallet } from '@/lib/agents/agent-type-model'
@@ -587,6 +589,7 @@ export class AgentActionService {
               pauseUntilMs: computeWtenPauseUntilMs(nowMs),
               seq: nextWtenGateSeq(),
             })
+            await this.syncLocalTokenBalanceFromWten(userId, syncedBalances)
           }
         }
       } catch (err) {
@@ -610,10 +613,17 @@ export class AgentActionService {
   ): Promise<ActivationResult[]> {
     this.lastTickProbeCount = 0
     const agenticUsers = await this.getActiveAgenticUsers()
+    const chartBearingAgents: Array<{ agent: AgenticUser; natalPositions: NatalPosition[] }> = []
+    for (const agent of agenticUsers) {
+      const natalPositions = this.extractNatalPositions(agent)
+      if (natalPositions && natalPositions.length > 0) {
+        chartBearingAgents.push({ agent, natalPositions })
+      }
+    }
     const now = new Date()
     const nowMs = now.getTime()
 
-    await this.hydrateWtenStatesFromDb(agenticUsers)
+    await this.hydrateWtenStatesFromDb(chartBearingAgents.map(entry => entry.agent))
 
     // Current sky state
     const currentPositions = getCurrentPlanetaryPositions(now)
@@ -622,12 +632,7 @@ export class AgentActionService {
 
     const results: ActivationResult[] = []
 
-    for (const agent of agenticUsers) {
-      const natalPositions = this.extractNatalPositions(agent)
-      if (!natalPositions || natalPositions.length === 0) {
-        continue // skip agents without stored natal chart
-      }
-
+    for (const { agent, natalPositions } of chartBearingAgents) {
       const { score, triggers } = this.calculateActivationScore(
         natalPositions,
         currentPositions,
@@ -643,10 +648,36 @@ export class AgentActionService {
       if (activated) {
         let wtenState = this.getEffectiveWtenState(agent.id, agent.email)
 
-        // When a 402 cooldown or cached WTEN balance snapshot expires (e.g. after
-        // WTEN's 00:30Z daily yield), refresh via a bounded GET /api/economy/balance
-        // probe when configured, or expire the stale snapshot so newly funded agents resume.
-        if (wtenState && isWtenSnapshotExpired(wtenState, nowMs)) {
+        // Cold-start resonating agent with no cached/DB WTEN snapshot: probe
+        // GET /api/economy/balance?email=... when budget allows before risking a 402.
+        if (!wtenState) {
+          if (
+            !pastBudget(options.deadlineMs) &&
+            this.lastTickProbeCount < MAX_WTEN_BALANCE_PROBES_PER_TICK
+          ) {
+            const probe = await probeWtenBalanceByEmail(agent.email, {
+              deadlineMs: options.deadlineMs,
+            })
+            if (probe.status === 'ok' || probe.status === 'no_balance') {
+              this.lastTickProbeCount++
+              const probed: WtenAgentGateState = {
+                balances: probe.balances,
+                observedAtMs: nowMs,
+                pausedBy402: false,
+                pauseUntilMs: computeWtenPauseUntilMs(nowMs),
+                seq: nextWtenGateSeq(),
+              }
+              this.wtenStateByEmail.set(normalizeAgentEmail(agent.email), probed)
+              await this.syncLocalTokenBalanceFromWten(agent.id, probe.balances)
+              wtenState = probed
+            }
+          }
+        } else if (isWtenSnapshotExpired(wtenState, nowMs)) {
+          // When a 402 cooldown or cached WTEN balance snapshot expires (e.g. after
+          // WTEN's 00:30Z daily yield), refresh via a bounded GET /api/economy/balance
+          // probe when configured, or expire the stale snapshot when probing is
+          // unconfigured/unreachable. If probe budget or deadline is exhausted, hold
+          // the existing snapshot rather than falling back to stale local balances.
           if (
             !pastBudget(options.deadlineMs) &&
             this.lastTickProbeCount < MAX_WTEN_BALANCE_PROBES_PER_TICK
@@ -665,6 +696,7 @@ export class AgentActionService {
                 seq: nextWtenGateSeq(),
               }
               this.wtenStateByEmail.set(normalizeAgentEmail(agent.email), refreshed)
+              await this.syncLocalTokenBalanceFromWten(agent.id, probe.balances)
               await this.persistRefreshedWtenSnapshot(refreshed)
               wtenState = refreshed
             } else {
@@ -990,6 +1022,9 @@ export class AgentActionService {
             autoSwap: debitResult.autoSwap ?? null,
             seq: nextWtenGateSeq(),
           })
+          if (normalizedBalances) {
+            await this.syncLocalTokenBalanceFromWten(userId, normalizedBalances)
+          }
         }
 
         return {
@@ -1049,6 +1084,7 @@ export class AgentActionService {
           pauseUntilMs: computeWtenPauseUntilMs(nowMs),
           seq: nextWtenGateSeq(),
         })
+        await this.syncLocalTokenBalanceFromWten(userId, postDebitBalances)
       } else if (this.wtenStateByEmail.get(emailKey)?.pausedBy402) {
         this.wtenStateByEmail.delete(emailKey)
       }
@@ -1128,7 +1164,18 @@ export class AgentActionService {
     // One validated WTEN quote per tick, shared by both gates and every agent.
     // Never substitute local or guessed prices when the index is unavailable.
     let prices: ActionPrices | null = null
-    const kitchen = process.env.ALCHM_KITCHEN_SYNC_URL || process.env.ALCHM_KITCHEN_API_BASE_URL
+    const kitchen = (() => {
+      try {
+        return loadAlchmSyncConfig().baseUrl
+      } catch {
+        return (
+          process.env.ALCHM_KITCHEN_SYNC_URL ||
+          process.env.ALCHM_KITCHEN_API_BASE_URL ||
+          process.env.NEXT_PUBLIC_ALCHM_KITCHEN_URL ||
+          null
+        )
+      }
+    })()
     if (kitchen && !pastBudget(options.deadlineMs)) {
       try {
         const index = await loadCanonicalPriceIndex(
@@ -1262,7 +1309,7 @@ export class AgentActionService {
               agentId: { in: userIds },
               status: { in: ['debit_failed', 'executed'] },
             },
-            orderBy: { updatedAt: 'desc' },
+            orderBy: [{ agentId: 'asc' }, { updatedAt: 'desc' }],
             distinct: ['agentId'],
             select: {
               id: true,
@@ -1274,7 +1321,13 @@ export class AgentActionService {
               updatedAt: true,
             },
           })
-          .catch(() => []),
+          .catch((err: unknown) => {
+            console.error(
+              '[AgentActionService] Failed hydrating latest action events from DB:',
+              err
+            )
+            return []
+          }),
         typeof txDelegate?.groupBy === 'function'
           ? txDelegate
               .groupBy({
@@ -1282,10 +1335,17 @@ export class AgentActionService {
                 where: {
                   userId: { in: userIds },
                   amount: { gt: 0 },
+                  sourceType: { in: ['agents_daily_yield', 'agents_yield'] },
                 },
                 _max: { createdAt: true },
               })
-              .catch(() => [])
+              .catch((err: unknown) => {
+                console.error(
+                  '[AgentActionService] Failed hydrating latest WTEN token transactions from DB:',
+                  err
+                )
+                return []
+              })
           : Promise.resolve([]),
         typeof balDelegate?.findMany === 'function'
           ? balDelegate
@@ -1293,26 +1353,37 @@ export class AgentActionService {
                 where: { userId: { in: userIds } },
                 select: {
                   userId: true,
-                  lastDailyClaimAt: true,
                   lastDailyClaimAgentsAt: true,
                 },
               })
-              .catch(() => [])
+              .catch((err: unknown) => {
+                console.error(
+                  '[AgentActionService] Failed hydrating latest agent daily claims from DB:',
+                  err
+                )
+                return []
+              })
           : Promise.resolve([]),
         eventsDelegate
           .findMany({
             where: {
               agentEmail: { in: emails },
-              eventType: { in: ['yield_claim', 'attunement'] },
+              eventType: { in: ['yield_claim'] },
             },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ agentEmail: 'asc' }, { createdAt: 'desc' }],
             distinct: ['agentEmail'],
             select: {
               agentEmail: true,
               createdAt: true,
             },
           })
-          .catch(() => []),
+          .catch((err: unknown) => {
+            console.error(
+              '[AgentActionService] Failed hydrating latest yield_claim events from DB:',
+              err
+            )
+            return []
+          }),
       ])
 
     const latestCreditMsByEmail = new Map<string, number>()
@@ -1335,11 +1406,9 @@ export class AgentActionService {
 
     for (const row of latestBalanceClaims as Array<{
       userId: string
-      lastDailyClaimAt?: Date | null
       lastDailyClaimAgentsAt?: Date | null
     }>) {
       const emailKey = emailByUserId.get(row.userId)
-      recordCreditMs(emailKey, row.lastDailyClaimAt)
       recordCreditMs(emailKey, row.lastDailyClaimAgentsAt)
     }
 
@@ -1427,6 +1496,45 @@ export class AgentActionService {
           seq: nextWtenGateSeq(),
         })
       }
+    }
+  }
+
+  /**
+   * Best-effort reconciliation of local `token_balances` to match WTEN's
+   * authoritative ESMS balances. Preserves `lastDailyClaimAt` /
+   * `lastDailyClaimAgentsAt` on existing rows.
+   */
+  private async syncLocalTokenBalanceFromWten(
+    userId: string,
+    balances: WtenBalancesSnapshot
+  ): Promise<void> {
+    const balDelegate = (prisma as any).tokenBalance
+    if (typeof balDelegate?.upsert !== 'function') return
+    const now = new Date()
+    try {
+      await balDelegate.upsert({
+        where: { userId },
+        create: {
+          userId,
+          spirit: balances.spirit,
+          essence: balances.essence,
+          matter: balances.matter,
+          substance: balances.substance,
+          updatedAt: now,
+        },
+        update: {
+          spirit: balances.spirit,
+          essence: balances.essence,
+          matter: balances.matter,
+          substance: balances.substance,
+          updatedAt: now,
+        },
+      })
+    } catch (err) {
+      console.error(
+        `[AgentActionService] Failed syncing local tokenBalance from WTEN for ${userId}:`,
+        err
+      )
     }
   }
 
