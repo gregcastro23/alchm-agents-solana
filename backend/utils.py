@@ -1,11 +1,25 @@
 from typing import Dict, Any, Optional
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from thermodynamics import (
     calculate_kalchm,
     calculate_monica,
     calculate_thermodynamics,
 )
+try:
+    from physics_v2 import (
+        aggregate_zodiac_elementals_v2,
+        calculate_alchemical_from_planets_detailed_v2,
+        get_gravitational_inertia_v2,
+        is_new_york_sky_diurnal_lite,
+    )
+except ImportError:
+    from backend.physics_v2 import (
+        aggregate_zodiac_elementals_v2,
+        calculate_alchemical_from_planets_detailed_v2,
+        get_gravitational_inertia_v2,
+        is_new_york_sky_diurnal_lite,
+    )
 
 PLANET_ALCHM_PERIODS = {
     'Pluto': 247.94,
@@ -71,18 +85,17 @@ def ensure_planetary_positions_dict(positions: Any) -> Dict[str, Dict[str, Any]]
         return res
     for planet, val in positions.items():
         if isinstance(val, str):
-            res[planet] = {"sign": val, "degree": 0, "minute": 0, "exactLongitude": 0.0}
+            res[planet] = {"sign": val}
         elif isinstance(val, dict):
-            res[planet] = {
-                "sign": val.get("sign", "Aries"),
-                "degree": val.get("degree", 0),
-                "minute": val.get("minute", 0),
-                "exactLongitude": val.get("exactLongitude", 0.0)
-            }
+            entry: Dict[str, Any] = {"sign": val.get("sign", "Aries")}
+            for opt_key in ("degree", "minute", "exactLongitude", "longitudeSpeed", "distance", "distanceAu"):
+                if opt_key in val and val[opt_key] is not None:
+                    entry[opt_key] = val[opt_key]
+            res[planet] = entry
     return res
 
 def is_sect_diurnal(dt: datetime) -> bool:
-    return 6 <= dt.hour < 18
+    return is_new_york_sky_diurnal_lite(dt)
 
 def get_zodiac_element(sign: str) -> str:
     sign_lower = sign.lower()
@@ -200,107 +213,61 @@ def alchemize(
     dt: Optional[datetime] = None
 ) -> Dict[str, Any]:
     if dt is None:
-        dt = datetime.utcnow()
-        
+        dt = datetime.now(timezone.utc)
+
     current_pos = ensure_planetary_positions_dict(planetary_positions)
     hist_pos = ensure_planetary_positions_dict(historical_positions) if historical_positions else None
-        
-    totals = {
-        "Spirit": 0.0,
-        "Essence": 0.0,
-        "Matter": 0.0,
-        "Substance": 0.0,
-        "Fire": 0.0,
-        "Water": 0.0,
-        "Air": 0.0,
-        "Earth": 0.0,
-    }
-    
-    planetary_alchemy = {
-        "Sun": {"Spirit": 1, "Essence": 0, "Matter": 0, "Substance": 0},
-        "Moon": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Mercury": {"Spirit": 1, "Essence": 0, "Matter": 0, "Substance": 1},
-        "Venus": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Mars": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Jupiter": {"Spirit": 1, "Essence": 1, "Matter": 0, "Substance": 0},
-        "Saturn": {"Spirit": 1, "Essence": 0, "Matter": 1, "Substance": 0},
-        "Uranus": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Neptune": {"Spirit": 0, "Essence": 1, "Matter": 0, "Substance": 1},
-        "Pluto": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Chiron": {"Spirit": 0.25, "Essence": 0.25, "Matter": 0.25, "Substance": 0.25},
-        "Ascendant": {"Spirit": 1, "Essence": 1, "Matter": 1, "Substance": 1},
-    }
-    
+
     diurnal = is_sect_diurnal(dt)
+    detail = calculate_alchemical_from_planets_detailed_v2(
+        current_pos,
+        is_diurnal=diurnal,
+        inject_ascendant=True,
+    )
+    totals = detail["totals"]
+
+    elem_positions = dict(current_pos)
+    if detail["ascendantInjected"] and "Ascendant" not in elem_positions:
+        elem_positions["Ascendant"] = {"sign": "aries", "degree": 0}
+    elemental_properties = aggregate_zodiac_elementals_v2(elem_positions, is_diurnal=diurnal)
+
     planetary_momentum = {}
-    
-    SIGN_WEIGHT = 0.6
-    SECT_WEIGHT = 0.4
-    
     for planet, position in current_pos.items():
-        sign = position.get("sign", "Aries")
-        period = PLANET_ALCHM_PERIODS.get(planet, 1.0)
-        alchm_weight = 1.0 if planet == "Ascendant" else normalize_alchm_weight(period)
-        
-        alchemy = planetary_alchemy.get(planet)
-        if alchemy:
-            dignity = get_planetary_dignity(planet, sign)
-            dignity_multiplier = max(0.5, 1.0 + dignity * 0.15)
-            totals["Spirit"] += alchemy["Spirit"] * dignity_multiplier * alchm_weight
-            totals["Essence"] += alchemy["Essence"] * dignity_multiplier * alchm_weight
-            totals["Matter"] += alchemy["Matter"] * dignity_multiplier * alchm_weight
-            totals["Substance"] += alchemy["Substance"] * dignity_multiplier * alchm_weight
-            
-        sign_element = get_zodiac_element(sign)
-        sect_element = get_planetary_sect_element(planet, diurnal)
-        
-        if sign_element == "Fire": totals["Fire"] += SIGN_WEIGHT
-        elif sign_element == "Water": totals["Water"] += SIGN_WEIGHT
-        elif sign_element == "Air": totals["Air"] += SIGN_WEIGHT
-        elif sign_element == "Earth": totals["Earth"] += SIGN_WEIGHT
-        
-        if sect_element == "Fire": totals["Fire"] += SECT_WEIGHT
-        elif sect_element == "Water": totals["Water"] += SECT_WEIGHT
-        elif sect_element == "Air": totals["Air"] += SECT_WEIGHT
-        elif sect_element == "Earth": totals["Earth"] += SECT_WEIGHT
-        
+        alchm_weight = get_gravitational_inertia_v2(
+            planet,
+            position.get("distance", position.get("distanceAu")),
+        ) if planet in PLANET_ALCHM_PERIODS else 1.0
+
         # Momentum
         if hist_pos and planet in hist_pos:
             h_pos = hist_pos[planet]
             curr_long = position.get("exactLongitude")
             if curr_long is None:
-                curr_long = float(position.get("degree", 0)) + float(position.get("minute", 0)) / 60.0
+                curr_long = float(position.get("degree") or 0) + float(position.get("minute") or 0) / 60.0
             hist_long = h_pos.get("exactLongitude")
             if hist_long is None:
-                hist_long = float(h_pos.get("degree", 0)) + float(h_pos.get("minute", 0)) / 60.0
-                
+                hist_long = float(h_pos.get("degree") or 0) + float(h_pos.get("minute") or 0) / 60.0
+
             delta = curr_long - hist_long
             if delta > 180:
                 delta -= 360
             elif delta < -180:
                 delta += 360
-                
+
             planetary_momentum[planet] = delta * alchm_weight
         else:
             planetary_momentum[planet] = 0.0
-            
+
     Spirit = totals["Spirit"]
     Essence = totals["Essence"]
     Matter = totals["Matter"]
     Substance = totals["Substance"]
-    Fire = totals["Fire"]
-    Water = totals["Water"]
-    Air = totals["Air"]
-    Earth = totals["Earth"]
-    
-    # Heat / Entropy / Reactivity / Greg's Energy — delegated to the canonical
-    # engine so this route cannot drift from lib/thermodynamics/kalchm.ts again.
-    # Heat and entropy were already canonical here; reactivity was not. It read
-    #     (reactivity_num / (Matter or 1.0)) + Earth ** 2
-    # which one lost paren pair had turned into three deviations at once: Earth
-    # left the denominator, Matter's square was dropped, and Earth came back as
-    # an additive term. The two forms coincide only when Earth = 0 and
-    # Matter = 1, so no chart this server generates ever sat on the coincidence.
+    Fire = elemental_properties["Fire"]
+    Water = elemental_properties["Water"]
+    Air = elemental_properties["Air"]
+    Earth = elemental_properties["Earth"]
+
+    # Heat / Entropy / Reactivity / Greg's Energy — delegated to the canonical engine
     thermo = calculate_thermodynamics(
         spirit=Spirit,
         essence=Essence,
@@ -319,24 +286,16 @@ def alchemize(
     # Canonical thermodynamic constants
     kalchm = calculate_kalchm(Spirit, Essence, Matter, Substance)
     monica = calculate_monica(gregs_energy, reactivity, kalchm)
-            
-    total_elements = Fire + Water + Air + Earth
-    elemental_properties = {
-        "Fire": Fire / max(1.0, total_elements),
-        "Water": Water / max(1.0, total_elements),
-        "Earth": Earth / max(1.0, total_elements),
-        "Air": Air / max(1.0, total_elements),
-    }
-    
-    elements_map = {"Fire": Fire, "Water": Water, "Air": Air, "Earth": Earth}
-    dominant_element = max(elements_map, key=elements_map.get)
-    
+
+    dominant_element = max(elemental_properties, key=elemental_properties.get)
+
     sum_totals = Spirit + Essence + Matter + Substance + Fire + Water + Air + Earth
     score = min(1.0, max(0.0, sum_totals / 20.0))
-    
+
     sun_sign = current_pos.get("Sun", {}).get("sign", "")
-    
+
     return {
+        "physicsVersion": "esms-v2.0",
         "elementalProperties": elemental_properties,
         "thermodynamicProperties": {
             "heat": heat,
@@ -345,6 +304,7 @@ def alchemize(
             "gregsEnergy": gregs_energy,
         },
         "esms": {"Spirit": Spirit, "Essence": Essence, "Matter": Matter, "Substance": Substance},
+        "esmsResidual": detail["residual"],
         "planetaryMomentum": planetary_momentum,
         "kalchm": kalchm,
         "monica": monica,
@@ -353,6 +313,8 @@ def alchemize(
         "confidence": 0.8,
         "metadata": {
             "source": "alchemize",
+            "physicsVersion": "esms-v2.0",
+            "residual": detail["residual"],
             "dominantElement": dominant_element,
             "dominantModality": "Cardinal",
             "sunSign": sun_sign,
@@ -366,64 +328,37 @@ def alchemize_detailed(
     historical_positions: Optional[Dict[str, Any]] = None,
     dt: Optional[datetime] = None
 ) -> Dict[str, Any]:
+    if dt is None:
+        dt = datetime.now(timezone.utc)
     res = alchemize(planetary_positions, historical_positions, dt)
-    
+
     current_pos = ensure_planetary_positions_dict(planetary_positions)
-    diurnal = is_sect_diurnal(dt or datetime.utcnow())
+    diurnal = is_sect_diurnal(dt)
+    detail = calculate_alchemical_from_planets_detailed_v2(
+        current_pos,
+        is_diurnal=diurnal,
+        inject_ascendant=True,
+    )
     per_planet = {}
-    
-    planetary_alchemy = {
-        "Sun": {"Spirit": 1, "Essence": 0, "Matter": 0, "Substance": 0},
-        "Moon": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Mercury": {"Spirit": 1, "Essence": 0, "Matter": 0, "Substance": 1},
-        "Venus": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Mars": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Jupiter": {"Spirit": 1, "Essence": 1, "Matter": 0, "Substance": 0},
-        "Saturn": {"Spirit": 1, "Essence": 0, "Matter": 1, "Substance": 0},
-        "Uranus": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Neptune": {"Spirit": 0, "Essence": 1, "Matter": 0, "Substance": 1},
-        "Pluto": {"Spirit": 0, "Essence": 1, "Matter": 1, "Substance": 0},
-        "Chiron": {"Spirit": 0.25, "Essence": 0.25, "Matter": 0.25, "Substance": 0.25},
-        "Ascendant": {"Spirit": 1, "Essence": 1, "Matter": 1, "Substance": 1},
-    }
-    
-    SIGN_WEIGHT = 0.6
-    SECT_WEIGHT = 0.4
-    
-    for planet, position in current_pos.items():
-        sign = position.get("sign", "Aries")
-        period = PLANET_ALCHM_PERIODS.get(planet, 1.0)
-        alchm_weight = 1.0 if planet == "Ascendant" else normalize_alchm_weight(period)
-        
-        alchemy = planetary_alchemy.get(planet)
-        dignity = get_planetary_dignity(planet, sign)
-        dignity_multiplier = max(0.5, 1.0 + dignity * 0.15) if alchemy else 1.0
-        
-        planet_esms = {"Spirit": 0.0, "Essence": 0.0, "Matter": 0.0, "Substance": 0.0}
-        if alchemy:
-            planet_esms["Spirit"] = alchemy["Spirit"] * dignity_multiplier * alchm_weight
-            planet_esms["Essence"] = alchemy["Essence"] * dignity_multiplier * alchm_weight
-            planet_esms["Matter"] = alchemy["Matter"] * dignity_multiplier * alchm_weight
-            planet_esms["Substance"] = alchemy["Substance"] * dignity_multiplier * alchm_weight
-            
+    for planet, entry in detail["perPlanet"].items():
+        sign = entry["sign"]
         sign_element = get_zodiac_element(sign)
         sect_element = get_planetary_sect_element(planet, diurnal)
-        
         planet_elements = {"Fire": 0.0, "Water": 0.0, "Earth": 0.0, "Air": 0.0}
-        planet_elements[sign_element] += SIGN_WEIGHT
-        planet_elements[sect_element] += SECT_WEIGHT
-        
+        planet_elements[sign_element] += 0.6
+        planet_elements[sect_element] += 0.4
         per_planet[planet] = {
-            "esms": planet_esms,
+            **entry,
             "elements": planet_elements,
-            "sign": sign,
             "signElement": sign_element,
             "sectElement": sect_element,
-            "alchmWeight": alchm_weight,
-            "dignityMultiplier": dignity_multiplier
         }
-        
+
     res["perPlanet"] = per_planet
+    res["aspects"] = detail["aspects"]
+    res["aspectModifications"] = detail["aspectModifications"]
+    res["rawTotals"] = detail["rawTotals"]
+    res["ascendantInjected"] = detail["ascendantInjected"]
     return res
 
 def calculate_aspects(positions: Dict[str, Any]) -> Dict[str, Any]:
@@ -436,7 +371,7 @@ def calculate_aspects(positions: Dict[str, Any]) -> Dict[str, Any]:
         sign_str = str(pos["sign"]).lower()
         if sign_str not in signs:
             return 0.0
-        return signs.index(sign_str) * 30.0 + float(pos.get("degree", 0))
+        return signs.index(sign_str) * 30.0 + float(pos.get("degree") or 0)
 
     aspect_definitions = {
         "conjunction": {"maxOrb": 8, "angle": 0},

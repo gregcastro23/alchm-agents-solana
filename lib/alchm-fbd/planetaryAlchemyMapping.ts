@@ -15,16 +15,21 @@
  * night. These sectarian elements drive the dynamic elemental profile of the sky.
  */
 
-import {
-  PLANET_WEIGHTS,
-  normalizePlanetWeight,
-  PLANET_ALCHM_PERIODS,
-  normalizeAlchmWeight,
-} from './planetData'
+import { PLANET_WEIGHTS, normalizePlanetWeight } from './planetData'
 import type { DignityType, ElementalProperties } from './types'
 import type { AlchemicalProperties } from './types'
-import { calculateAspectESMSModifications, type AspectWithStrength } from './aspectESMSEffects'
-import { getDignityScore } from './dignityScales'
+import type { AspectWithStrength } from './aspectESMSEffects'
+import { isNewYorkSkyDiurnalLite } from '@/lib/astrology/observerSolarSect'
+import {
+  aggregateZodiacElementalsV2,
+  calculateAlchemicalFromPlanetsDetailedV2,
+  calculateAlchemicalFromPlanetsV2,
+  type EnhancedAlchemicalDetailV2,
+  type V2AspectContribution,
+  type V2CalculationOptions,
+  type V2PlanetPositions,
+} from '@/lib/physicsV2'
+import type { DignityFoldSummary } from '@/lib/calculations/dignityManifest'
 
 export type { AlchemicalProperties }
 
@@ -80,8 +85,8 @@ export const PLANETARY_SECTARIAN_ESMS = {
     nocturnal: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 }, // Sun always contributes Spirit
   },
   Moon: {
-    diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
-    nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 }, // Night: Matter
+    diurnal: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 }, // Dual-axis Moon (esms-v2.0 §1a)
+    nocturnal: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
   },
   Mercury: {
     diurnal: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 }, // Day: Spirit
@@ -104,8 +109,8 @@ export const PLANETARY_SECTARIAN_ESMS = {
     nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 }, // Night: Matter
   },
   Uranus: {
-    diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
-    nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 }, // Night: Matter
+    diurnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 }, // Inverted Uranus (esms-v2.0 §1a)
+    nocturnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
   },
   Neptune: {
     diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
@@ -211,8 +216,8 @@ export const PLANETARY_SECTARIAN_ALCHEMICAL = {
     nocturnal: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 },
   },
   Moon: {
-    diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
-    nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 },
+    diurnal: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
+    nocturnal: { Spirit: 0, Essence: 1, Matter: 1, Substance: 0 },
   },
   Mercury: {
     diurnal: { Spirit: 1, Essence: 0, Matter: 0, Substance: 0 },
@@ -235,8 +240,8 @@ export const PLANETARY_SECTARIAN_ALCHEMICAL = {
     nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 },
   },
   Uranus: {
-    diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
-    nocturnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 },
+    diurnal: { Spirit: 0, Essence: 0, Matter: 1, Substance: 0 },
+    nocturnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
   },
   Neptune: {
     diurnal: { Spirit: 0, Essence: 1, Matter: 0, Substance: 0 },
@@ -283,9 +288,7 @@ export const ZODIAC_QUALITIES: Record<string, ZodiacQuality> = {
  * @returns true if diurnal (day), false if nocturnal (night)
  */
 export function isSectDiurnal(date?: Date): boolean {
-  const d = date ?? new Date()
-  const hour = d.getUTCHours()
-  return hour >= 6 && hour < 18
+  return isNewYorkSkyDiurnalLite(date)
 }
 
 /**
@@ -370,61 +373,11 @@ export function getZodiacQuality(sign: string): ZodiacQuality {
  * // Result: { Spirit: 4, Essence: 6, Matter: 6, Substance: 2 }
  */
 export function calculateAlchemicalFromPlanets(
-  planetaryPositions: { [planet: string]: string },
-  diurnal: boolean = true
+  planetaryPositions: V2PlanetPositions,
+  diurnal: boolean = true,
+  options: V2CalculationOptions = {}
 ): AlchemicalProperties {
-  const totals: AlchemicalProperties = {
-    Spirit: 0,
-    Essence: 0,
-    Matter: 0,
-    Substance: 0,
-  }
-
-  const ignoredBodies = new Set([
-    'Ascendant',
-    'Midheaven',
-    'True Node',
-    'South Node',
-    'Chiron',
-    'Lilith',
-    'Vertex',
-    'Pars Fortune',
-    'Mean Node',
-    'NorthNode',
-    'SouthNode',
-    'MC',
-  ])
-
-  for (const planet in planetaryPositions) {
-    if (ignoredBodies.has(planet)) {
-      continue
-    }
-
-    const entry =
-      PLANETARY_SECTARIAN_ALCHEMICAL[planet as keyof typeof PLANETARY_SECTARIAN_ALCHEMICAL]
-
-    // Fallback to legacy PLANETARY_ALCHEMY if missing, though it shouldn't be
-    const legacyPlanetData = PLANETARY_ALCHEMY[planet as PlanetName]
-    const planetData = entry ? (diurnal ? entry.diurnal : entry.nocturnal) : legacyPlanetData
-
-    if (!planetData) {
-      console.warn(`Unknown planet in alchemical calculation: ${planet}`)
-      continue
-    }
-
-    // Weight each planet's ESMS contribution by its log-normalized physical
-    // mass so that massive bodies (Sun, Jupiter) dominate the chart profile.
-    // Sun (w=1.0) → full contribution; Mercury (w≈0.17) → ~17% contribution.
-    const relMass = PLANET_WEIGHTS[planet] ?? 1.0
-    const w = normalizePlanetWeight(relMass)
-
-    totals.Spirit += planetData.Spirit * w
-    totals.Essence += planetData.Essence * w
-    totals.Matter += planetData.Matter * w
-    totals.Substance += planetData.Substance * w
-  }
-
-  return totals
+  return calculateAlchemicalFromPlanetsV2(planetaryPositions, diurnal, options)
 }
 
 /**
@@ -462,185 +415,78 @@ export function calculateAlchemicalFromPlanets(
  * // Result includes all three layers of modification
  */
 export function calculateEnhancedAlchemicalFromPlanets(
-  planetaryPositions: { [planet: string]: string },
+  planetaryPositions: V2PlanetPositions,
   diurnal: boolean = true,
-  aspects?: AspectWithStrength[]
+  aspectsOrOptions?: AspectWithStrength[] | V2CalculationOptions,
+  options?: V2CalculationOptions
 ): AlchemicalProperties {
-  return calculateEnhancedAlchemicalFromPlanetsDetailed(planetaryPositions, diurnal, aspects).totals
+  return calculateEnhancedAlchemicalFromPlanetsDetailed(
+    planetaryPositions,
+    diurnal,
+    aspectsOrOptions,
+    options
+  ).totals
 }
 
-/** One body's Layer-1 × Layer-2 contribution to the ESMS totals. */
+/** One body's Layer-1 × Layer-2 + OP1 aspect-share contribution (`esms-v2.0`). */
 export interface EnhancedPlanetContribution {
-  /** baseESMS(sect) × alchmWeight × dignityMultiplier — this body's share. */
+  /** Final clamped per-body ESMS (`max(unclampedEsms[c], 1e-6)`). */
   esms: AlchemicalProperties
+  /** Layer 1 × Layer 2 intrinsic body contribution (`base × Λ_k × D_k`). */
+  layer12Esms: AlchemicalProperties
+  /** OP1 susceptibility-attributed aspect share (`Σ α_{k <- (a,b)} Δ_{ab}`). */
+  aspectShareEsms: AlchemicalProperties
+  /** Unclamped sum `layer12Esms + aspectShareEsms` prior to `1e-6` floor. */
+  unclampedEsms: AlchemicalProperties
   /** The sign fed in (as provided). */
   sign: string
-  /** Orbital-period weight (log-normalized; Ascendant pinned to 1.0). */
+  /** Gravitational inertia weight `Λ_k`. */
   alchmWeight: number
-  /** Classical dignity type from the authoritative dual-scale table. */
+  /** Classical dignity type from the 5-fold manifest table. */
   dignityType: DignityType
-  /** ESMS-scale points (+10 domicile … −10 fall) — NOT the food scale. */
+  /** ESMS-scale points (`(D - 1) × 100`). */
   dignityEsmsScale: number
-  /** The multiplier actually applied: 1 + esmsScale/100. */
+  /** The 5-fold dignity multiplier actually applied (`1 + score / 50`). */
   dignityMultiplier: number
+  /** Detailed 5-fold dignity manifest breakdown. */
+  dignityFolds: DignityFoldSummary
   /** True for the Physical-Vessel Ascendant grounding constant. */
   isGroundingVessel: boolean
 }
 
 export interface EnhancedAlchemicalDetail {
+  physicsVersion: 'esms-v2.0'
   /** Identical to what {@link calculateEnhancedAlchemicalFromPlanets} returns. */
   totals: AlchemicalProperties
-  /** Per-body Layer 1×2 contributions. Guaranteed: Σ perPlanet + aspectModifications = totals. */
+  /** Unclamped aggregate ESMS totals (`Σ layer12 + Σ Δ_{ab}`). */
+  rawTotals: AlchemicalProperties
+  /** Decision 16 floor-clamp residual (`totals - Σ perPlanet[k].esms`). */
+  residual: AlchemicalProperties
+  /** Per-body contributions (`esms-v2.0` Layer 1×2 + OP1 share). */
   perPlanet: Record<string, EnhancedPlanetContribution>
-  /** Layer-3 total (0 when no aspects were supplied). */
+  /** Layer-3 total (`Σ Δ_{ab}`). */
   aspectModifications: AlchemicalProperties
+  /** Evaluated 5-major aspect interaction records. */
+  aspects: V2AspectContribution[]
   /** True when the grounding Ascendant was injected rather than supplied. */
   ascendantInjected: boolean
 }
 
-/**
- * The three-layer ESMS calculation, exposing its per-body decomposition.
- *
- * {@link calculateEnhancedAlchemicalFromPlanets} is a thin wrapper over this,
- * so the parts provably reconcile with the whole:
- *   Σ perPlanet[*].esms + aspectModifications === totals
- *
- * Surfaces that attribute ESMS to individual planets (the free-body-diagram
- * cards) MUST read this rather than recomputing a parallel decomposition —
- * a lookalike loop that misses the Ascendant grounding constant or uses the
- * food-scale dignity table silently reports Matter/Substance of 0 for every
- * planet in a day chart.
- */
 export function calculateEnhancedAlchemicalFromPlanetsDetailed(
-  planetaryPositions: { [planet: string]: string },
+  planetaryPositions: V2PlanetPositions,
   diurnal: boolean = true,
-  aspects?: AspectWithStrength[]
+  aspectsOrOptions?: AspectWithStrength[] | V2CalculationOptions,
+  options?: V2CalculationOptions
 ): EnhancedAlchemicalDetail {
-  const totals: AlchemicalProperties = {
-    Spirit: 0,
-    Essence: 0,
-    Matter: 0,
-    Substance: 0,
-  }
-  const perPlanet: Record<string, EnhancedPlanetContribution> = {}
-
-  // Physical-Vessel grounding: in the diurnal sect every planet maps to
-  // Spirit/Essence, so Matter & Substance collapse to 0 in any day chart lacking
-  // an Ascendant. Natal charts carry a computed Ascendant; a location-less "live
-  // sky" set does not — so inject one when absent, the single grounding chokepoint
-  // for all callers. The Ascendant's dignity is always Neutral so the sign is
-  // irrelevant (flat +1 to all four). Injected into a copy (never mutate the
-  // caller's input); since only signs feed ESMS, it can't become a phantom aspect.
-  const positions = planetaryPositions.Ascendant
-    ? planetaryPositions
-    : { ...planetaryPositions, Ascendant: 'aries' }
-
-  // NOTE: the Ascendant is intentionally NOT ignored — see grounding note above.
-  const ignoredBodies = new Set([
-    'Midheaven',
-    'True Node',
-    'North Node',
-    'South Node',
-    'Chiron',
-    'Lilith',
-    'Vertex',
-    'Pars Fortune',
-    'Mean Node',
-    'NorthNode',
-    'SouthNode',
-    'northNode',
-    'southNode',
-    'MC',
-  ])
-
-  // LAYER 1 & 2: Base ESMS with sect and dignity modifications
-  for (const planet in positions) {
-    if (ignoredBodies.has(planet)) {
-      continue
-    }
-    const sign = positions[planet]
-
-    // Get sect-based ESMS from new PLANETARY_SECTARIAN_ESMS constant
-    const sectEntry = PLANETARY_SECTARIAN_ESMS[planet as keyof typeof PLANETARY_SECTARIAN_ESMS]
-
-    if (!sectEntry) {
-      console.warn(`Unknown planet in enhanced alchemical calculation: ${planet}`)
-      continue
-    }
-
-    // LAYER 1: Get base ESMS based on sect (day vs night)
-    const baseESMS = diurnal ? sectEntry.diurnal : sectEntry.nocturnal
-
-    // Alchm weight: orbital-period based (slower = higher alchemical volume)
-    // Pluto (P=248y) → weight = 1.0; Moon (P=27d) → weight ≈ 0.28
-    //
-    // NOTE: this is the ORBITAL-PERIOD scale (normalizeAlchmWeight), which is
-    // NOT the mass scale (normalizePlanetWeight) used a few hundred lines up.
-    // The two disagree per planet — e.g. Mercury is ≈0.39 here but ≈0.17 by
-    // mass. The stale "Moon ≈ 0.17" this line used to carry was Mercury's MASS
-    // weight copied across the two scales. Don't transcribe between them.
-    //
-    // SPECIAL CASE: The Ascendant is the "Physical Vessel" grounding constant.
-    // It provides a fixed (+1) to all principles to anchor the system,
-    // as it represents the immediate physical body.
-    const period = PLANET_ALCHM_PERIODS[planet] ?? 1.0
-    const alchmWeight = planet === 'Ascendant' ? 1.0 : normalizeAlchmWeight(period)
-
-    // LAYER 2: Apply dignity modifications
-    const dignityScore = getDignityScore(planet, sign)
-    const dignityMultiplier = 1 + dignityScore.esmsScale / 100
-    // Examples: +10 → 1.10 (10% boost), -10 → 0.90 (10% reduction)
-
-    // Apply weighted ESMS with both alchm-period and dignity modifiers
-    const contribution: AlchemicalProperties = {
-      Spirit: baseESMS.Spirit * alchmWeight * dignityMultiplier,
-      Essence: baseESMS.Essence * alchmWeight * dignityMultiplier,
-      Matter: baseESMS.Matter * alchmWeight * dignityMultiplier,
-      Substance: baseESMS.Substance * alchmWeight * dignityMultiplier,
-    }
-    totals.Spirit += contribution.Spirit
-    totals.Essence += contribution.Essence
-    totals.Matter += contribution.Matter
-    totals.Substance += contribution.Substance
-
-    perPlanet[planet] = {
-      esms: contribution,
-      sign,
-      alchmWeight,
-      dignityType: dignityScore.type,
-      dignityEsmsScale: dignityScore.esmsScale,
-      dignityMultiplier,
-      isGroundingVessel: planet === 'Ascendant',
-    }
-  }
-
-  // LAYER 3: Apply aspect modifications
-  const aspectModifications: AlchemicalProperties = {
-    Spirit: 0,
-    Essence: 0,
-    Matter: 0,
-    Substance: 0,
-  }
-  if (aspects && aspects.length > 0) {
-    const aspectMods = calculateAspectESMSModifications(aspects)
-
-    aspectModifications.Spirit = aspectMods.Spirit
-    aspectModifications.Essence = aspectMods.Essence
-    aspectModifications.Matter = aspectMods.Matter
-    aspectModifications.Substance = aspectMods.Substance
-
-    totals.Spirit += aspectMods.Spirit
-    totals.Essence += aspectMods.Essence
-    totals.Matter += aspectMods.Matter
-    totals.Substance += aspectMods.Substance
-  }
-
-  return {
-    totals,
-    perPlanet,
-    aspectModifications,
-    ascendantInjected: !planetaryPositions.Ascendant,
-  }
+  const resolvedOptions: V2CalculationOptions = Array.isArray(aspectsOrOptions)
+    ? { injectAscendant: true, ...options }
+    : { injectAscendant: true, ...aspectsOrOptions, ...options }
+  const detail: EnhancedAlchemicalDetailV2 = calculateAlchemicalFromPlanetsDetailedV2(
+    planetaryPositions,
+    diurnal,
+    resolvedOptions
+  )
+  return detail
 }
 
 /**
@@ -706,53 +552,10 @@ export function aggregateZodiacElementals(planetaryPositions: {
  * Elemental mix = 60% sign element + 40% sect element
  */
 export function aggregateEnhancedZodiacElementals(
-  planetaryPositions: Record<string, string>,
+  planetaryPositions: V2PlanetPositions,
   isDiurnal: boolean = true
 ): ElementalProperties {
-  const totals = {
-    Fire: 0,
-    Water: 0,
-    Earth: 0,
-    Air: 0,
-  }
-
-  let count = 0
-
-  for (const planet in planetaryPositions) {
-    const sign = planetaryPositions[planet] as ZodiacSignType
-    const signElement = ZODIAC_ELEMENTS[sign]
-
-    const sectInfo = PLANETARY_SECTARIAN_ELEMENTS[planet as PlanetName]
-    let sectElement = signElement
-    if (sectInfo) {
-      sectElement = isDiurnal ? sectInfo.diurnal : sectInfo.nocturnal
-    }
-
-    if (!signElement || !sectElement) {
-      continue
-    }
-
-    // Weight elemental contribution by planet's normalized physical mass.
-    const relMass = PLANET_WEIGHTS[planet as PlanetName] ?? 1.0
-    const w = normalizePlanetWeight(relMass)
-
-    // Blended elemental property
-    totals[signElement] += w * 0.6
-    totals[sectElement] += w * 0.4
-    count += w
-  }
-
-  // Normalize to sum = 1.0
-  if (count === 0) {
-    return { Fire: 0.25, Water: 0.25, Earth: 0.25, Air: 0.25 }
-  }
-
-  return {
-    Fire: totals.Fire / count,
-    Water: totals.Water / count,
-    Earth: totals.Earth / count,
-    Air: totals.Air / count,
-  }
+  return aggregateZodiacElementalsV2(planetaryPositions, isDiurnal)
 }
 
 /**
