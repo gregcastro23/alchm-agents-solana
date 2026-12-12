@@ -55,6 +55,7 @@ const ELEMENT_TINT: Record<Element, string> = {
 }
 
 import { StitchProfileClient } from '@/components/agent-profile/stitch-profile-client'
+import { OmnichainSealPanel } from '@/components/alchemy/OmnichainSealPanel'
 import { getTarotRecommendations } from '@/lib/thermodynamics-to-tarot'
 import { ELEMENT_METADATA } from '@/lib/element-metadata'
 
@@ -1044,6 +1045,13 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
             </div>
           </div>
         </section>
+
+        {/* Section: Omnichain Seal (creator or DB-verified admin only) */}
+        {(view.access === 'creator' || view.access === 'admin') && (
+          <section className="relative z-10">
+            <OmnichainSealPanel agentId={agent.id} agentName={agent.name} compact />
+          </section>
+        )}
 
         {/* Section: Activity logs & streams */}
         <section className="relative z-10">

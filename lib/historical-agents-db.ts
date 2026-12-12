@@ -61,6 +61,27 @@ export interface CreateHistoricalAgentInput {
   essenceScore?: number
   matterScore?: number
   substanceScore?: number
+  powerScore?: number
+  resonanceScore7?: number
+  wisdomScore?: number
+  charismaScore?: number
+  intuitionScore?: number
+  adaptabilityScore?: number
+  vitalityScore?: number
+  solarAgency?: number
+  lunarReceptivity?: number
+  mercurialVelocity?: number
+  venusianCoherence?: number
+  martialImpetus?: number
+  jovianExpansion?: number
+  saturnianStructure?: number
+  chironicAdaptation?: number
+  uranianSurprisal?: number
+  neptunianResonance?: number
+  plutonicIntegration?: number
+  kineticAlignment?: number
+  ivSnapshot?: any
+  traits?: any
 }
 
 // Enhanced agent interface with database fields
@@ -1050,6 +1071,58 @@ export class HistoricalAgentsService {
           essenceScore: agentData.essenceScore,
           matterScore: agentData.matterScore,
           substanceScore: agentData.substanceScore,
+          ...(agentData.powerScore !== undefined ? { powerScore: agentData.powerScore } : {}),
+          ...(agentData.resonanceScore7 !== undefined
+            ? { resonanceScore7: agentData.resonanceScore7 }
+            : {}),
+          ...(agentData.wisdomScore !== undefined ? { wisdomScore: agentData.wisdomScore } : {}),
+          ...(agentData.charismaScore !== undefined
+            ? { charismaScore: agentData.charismaScore }
+            : {}),
+          ...(agentData.intuitionScore !== undefined
+            ? { intuitionScore: agentData.intuitionScore }
+            : {}),
+          ...(agentData.adaptabilityScore !== undefined
+            ? { adaptabilityScore: agentData.adaptabilityScore }
+            : {}),
+          ...(agentData.vitalityScore !== undefined
+            ? { vitalityScore: agentData.vitalityScore }
+            : {}),
+          ...(agentData.solarAgency !== undefined ? { solarAgency: agentData.solarAgency } : {}),
+          ...(agentData.lunarReceptivity !== undefined
+            ? { lunarReceptivity: agentData.lunarReceptivity }
+            : {}),
+          ...(agentData.mercurialVelocity !== undefined
+            ? { mercurialVelocity: agentData.mercurialVelocity }
+            : {}),
+          ...(agentData.venusianCoherence !== undefined
+            ? { venusianCoherence: agentData.venusianCoherence }
+            : {}),
+          ...(agentData.martialImpetus !== undefined
+            ? { martialImpetus: agentData.martialImpetus }
+            : {}),
+          ...(agentData.jovianExpansion !== undefined
+            ? { jovianExpansion: agentData.jovianExpansion }
+            : {}),
+          ...(agentData.saturnianStructure !== undefined
+            ? { saturnianStructure: agentData.saturnianStructure }
+            : {}),
+          ...(agentData.chironicAdaptation !== undefined
+            ? { chironicAdaptation: agentData.chironicAdaptation }
+            : {}),
+          ...(agentData.uranianSurprisal !== undefined
+            ? { uranianSurprisal: agentData.uranianSurprisal }
+            : {}),
+          ...(agentData.neptunianResonance !== undefined
+            ? { neptunianResonance: agentData.neptunianResonance }
+            : {}),
+          ...(agentData.plutonicIntegration !== undefined
+            ? { plutonicIntegration: agentData.plutonicIntegration }
+            : {}),
+          ...(agentData.kineticAlignment !== undefined
+            ? { kineticAlignment: agentData.kineticAlignment }
+            : {}),
+          ...(agentData.ivSnapshot !== undefined ? { ivSnapshot: agentData.ivSnapshot } : {}),
           personalityCore: agentData.personalityCore,
           personalityShadows: agentData.personalityShadows,
           personalityGifts: agentData.personalityGifts,
@@ -1073,7 +1146,7 @@ export class HistoricalAgentsService {
           symbol: agentData.symbol,
           aura: agentData.aura,
           natalChart: agentData.natalChart,
-          traits: {
+          traits: agentData.traits ?? {
             communicationStyle: 'thoughtful',
             energyLevel: 'balanced',
             curiosity: 'high',

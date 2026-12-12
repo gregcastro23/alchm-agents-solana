@@ -1,15 +1,17 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 
 import { AlchemicalButton } from './AlchemicalButton'
+import { OmnichainSealPanel } from './OmnichainSealPanel'
 import { RitualInput } from './RitualInput'
 import { StatChip, type SacredStat } from './StatChip'
 import { LocationSearch, type LocationData } from '@/components/onboarding/LocationSearch'
 import { useOccultStore, type CommunionTier } from '@/lib/store/occult-store'
 import { cn } from '@/lib/utils'
 import { createForgeAttempt, submitForge, type ForgeIdentity } from '@/lib/agents/forge-client'
+import { computeNatalBlueprint } from '@/lib/philosophers-stone/chart-blueprint'
 import {
   rateStats,
   evaluateSeals,
@@ -67,7 +69,10 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
   const [latitude, setLatitude] = useState('40.7128')
   const [longitude, setLongitude] = useState('-74.0060')
   const [locationName, setLocationName] = useState('New York, NY, USA')
+  const [timezone, setTimezone] = useState<string | undefined>(undefined)
+  const [hasExplicitLocation, setHasExplicitLocation] = useState(false)
   // Attunement
+  const [hasManualStatEdits, setHasManualStatEdits] = useState(false)
   const [stats, setStats] = useState<Record<SacredStat, number>>({
     power: 60,
     resonance: 60,
@@ -83,9 +88,55 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
   const [poetry, setPoetry] = useState('')
   const [values, setValues] = useState('')
   // Ignition
+  const [autoAnchor, setAutoAnchor] = useState(false)
   const [igniting, setIgniting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ForgeResult | null>(null)
+
+  const natalBlueprint = useMemo(() => {
+    const lat = parseFloat(latitude)
+    const lon = parseFloat(longitude)
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !/^\d{2}:\d{2}$/.test(time) ||
+      !Number.isFinite(lat) ||
+      Math.abs(lat) > 90 ||
+      !Number.isFinite(lon) ||
+      Math.abs(lon) > 180
+    ) {
+      return null
+    }
+    const [year, month, day] = date.split('-').map(Number)
+    const [hour, minute] = time.split(':').map(Number)
+    try {
+      return computeNatalBlueprint({
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        latitude: lat,
+        longitude: lon,
+        ...(timezone ? { timezone } : {}),
+      })
+    } catch {
+      return null
+    }
+  }, [date, time, latitude, longitude, timezone])
+
+  useEffect(() => {
+    if (!natalBlueprint || hasManualStatEdits) return
+    const derived = natalBlueprint.sacredStats
+    setStats({
+      power: derived.power,
+      resonance: derived.resonance,
+      wisdom: derived.wisdom,
+      charisma: derived.charisma,
+      intuition: derived.intuition,
+      adaptability: derived.adaptability,
+      vitality: derived.vitality,
+    })
+  }, [natalBlueprint, hasManualStatEdits])
 
   const liveRating = useMemo(() => {
     const base = rateStats(stats)
@@ -143,8 +194,10 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
           minute,
           latitude: parseFloat(latitude),
           longitude: parseFloat(longitude),
+          ...(timezone ? { timezone } : {}),
+          ...(hasExplicitLocation ? { locationName } : {}),
         },
-        stats,
+        ...(hasManualStatEdits ? { stats } : {}),
         personalContext: {
           aboutYourself: aboutYourself.trim() || undefined,
           lifeStory: lifeStory.trim() || undefined,
@@ -216,6 +269,13 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
             </>
           )}
         </div>
+        {result.agentId && (
+          <OmnichainSealPanel
+            agentId={result.agentId}
+            agentName={result.name ?? name}
+            autoStart={autoAnchor}
+          />
+        )}
       </main>
     )
   }
@@ -311,11 +371,75 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
                     setLatitude(String(loc.latitude))
                     setLongitude(String(loc.longitude))
                     setLocationName(loc.displayName)
+                    setTimezone(loc.timezone)
+                    setHasExplicitLocation(true)
                   }}
                   placeholder="Search vessel inception city (e.g. Paris, Tokyo, New York)..."
                 />
               </div>
             </div>
+
+            {natalBlueprint && (
+              <div className="rounded-xl border border-st-primary/30 bg-black/40 p-4 space-y-3 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                  <span className="font-label-mono text-[11px] uppercase tracking-widest text-st-primary">
+                    Live Natal Chart Blueprint
+                  </span>
+                  <span className="font-label-mono text-[10px] text-amber-200">
+                    {natalBlueprint.dominantElement} · {natalBlueprint.dominantModality} ·{' '}
+                    {natalBlueprint.isDiurnal ? 'Diurnal' : 'Nocturnal'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="rounded-lg bg-white/[0.03] border border-white/10 p-2">
+                    <div className="text-[10px] text-zinc-400">Sun</div>
+                    <div className="font-semibold text-zinc-100">{natalBlueprint.sunSign}</div>
+                  </div>
+                  <div className="rounded-lg bg-white/[0.03] border border-white/10 p-2">
+                    <div className="text-[10px] text-zinc-400">Moon</div>
+                    <div className="font-semibold text-zinc-100">{natalBlueprint.moonSign}</div>
+                  </div>
+                  <div className="rounded-lg bg-white/[0.03] border border-white/10 p-2">
+                    <div className="text-[10px] text-zinc-400">Ascendant</div>
+                    <div className="font-semibold text-zinc-100">
+                      {natalBlueprint.ascendantSign} {natalBlueprint.ascendantDegree.toFixed(1)}°
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white/[0.03] border border-white/10 p-2">
+                    <div className="text-[10px] text-zinc-400">Lunar Phase</div>
+                    <div className="font-semibold text-zinc-100">
+                      {natalBlueprint.lunarPhase.phase} ({natalBlueprint.lunarPhase.illumination}%)
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-[11px] font-label-mono">
+                  <div>
+                    <span className="text-zinc-400">Spirit </span>
+                    <span className="text-amber-300">
+                      {natalBlueprint.esmsTotals.spirit.toFixed(2)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-zinc-400">Essence </span>
+                    <span className="text-sky-300">
+                      {natalBlueprint.esmsTotals.essence.toFixed(2)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-zinc-400">Matter </span>
+                    <span className="text-emerald-300">
+                      {natalBlueprint.esmsTotals.matter.toFixed(2)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-zinc-400">Subst. </span>
+                    <span className="text-violet-300">
+                      {natalBlueprint.esmsTotals.substance.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -368,6 +492,20 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
             </div>
 
             <div className="flex flex-col gap-5">
+              {natalBlueprint && hasManualStatEdits && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-400">
+                    Sliders manually tuned (chart baseline overridden)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHasManualStatEdits(false)}
+                    className="font-label-mono text-[10px] uppercase tracking-wider text-st-primary underline"
+                  >
+                    Reset to Natal Chart
+                  </button>
+                </div>
+              )}
               {SACRED_ORDER.map(stat => (
                 <div key={stat} className="flex items-center gap-4">
                   <StatChip stat={stat} value={stats[stat]} className="w-28 shrink-0" />
@@ -377,11 +515,17 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
                     max={100}
                     value={stats[stat]}
                     aria-label={`${stat} attunement`}
-                    onChange={e =>
+                    onChange={e => {
+                      setHasManualStatEdits(true)
                       setStats(prev => ({ ...prev, [stat]: parseInt(e.target.value, 10) }))
-                    }
+                    }}
                     className="flex-1 accent-[#A855F7]"
                   />
+                  {natalBlueprint && (
+                    <span className="font-label-mono text-[10px] text-zinc-400 w-16 text-right shrink-0">
+                      Chart: {natalBlueprint.sacredStats[stat]}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -475,6 +619,18 @@ export function ForgeWizard({ creatorId, identityUnavailable }: ForgeIdentity) {
                 ))}
               </div>
             </div>
+
+            <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoAnchor}
+                onChange={e => setAutoAnchor(e.target.checked)}
+                className="accent-[#A855F7]"
+              />
+              <span>
+                Auto-anchor Omnichain Seal upon awakening (Solana PDA + ERC-8004 + ENS + Walrus)
+              </span>
+            </label>
 
             {error && (
               <div className="error-glow rounded-lg p-4 font-label-mono text-label-mono text-error w-full max-w-md">
