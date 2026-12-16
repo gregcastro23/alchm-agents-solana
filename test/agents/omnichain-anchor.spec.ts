@@ -105,7 +105,7 @@ describe('Omnichain anchor privacy guarantees', () => {
   })
 })
 
-describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
+describe('POST /api/agents/[slug]/anchor-onchain authorization & modes', () => {
   function setupRouteMocks(viewer: {
     userId: string | null
     isAdmin: boolean
@@ -160,14 +160,14 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
 
   it('rejects anonymous callers with 401 and non-creator strangers with 403', async () => {
     setupRouteMocks({ userId: null, isAdmin: false, creatorAgentIds: new Set() })
-    let mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    let mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
     const anonRes = await mod.POST(
       new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'relay' }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(anonRes.status).toBe(401)
 
@@ -176,14 +176,14 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
       isAdmin: false,
       creatorAgentIds: new Set(['agent-other']),
     })
-    mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
     const strangerRes = await mod.POST(
       new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'relay' }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(strangerRes.status).toBe(403)
   })
@@ -194,7 +194,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
       isAdmin: false,
       creatorAgentIds: new Set(['agent-forged-1']),
     })
-    const mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    const mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
 
     const relayRes = await mod.POST(
       new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
@@ -206,7 +206,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
           targets: ['solana', 'evm'],
         }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(relayRes.status).toBe(200)
     expect(executeMock).toHaveBeenCalledWith(
@@ -224,7 +224,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'prepare_wallet', evmNetwork: 'arcTestnet' }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(prepRes.status).toBe(200)
     expect(executeMock).toHaveBeenLastCalledWith(
@@ -241,7 +241,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
       isAdmin: false,
       creatorAgentIds: new Set(['agent-forged-1']),
     })
-    let mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    let mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
 
     const emptyConfirm = await mod.POST(
       new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
@@ -249,7 +249,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'confirm_wallet' }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(emptyConfirm.status).toBe(400)
 
@@ -259,7 +259,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'relay', evmNetwork: 'base', targets: ['evm'] }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(nonAdminMainnet.status).toBe(403)
 
@@ -270,14 +270,14 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
       isAdmin: true,
       creatorAgentIds: new Set(['agent-forged-1']),
     })
-    mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
     const adminUnflagged = await mod.POST(
       new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'relay', evmNetwork: 'mainnet', targets: ['evm'] }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(adminUnflagged.status).toBe(403)
 
@@ -288,7 +288,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
       isAdmin: false,
       creatorAgentIds: new Set(['agent-forged-1']),
     })
-    mod = await import('@/app/api/agents/[id]/anchor-onchain/route')
+    mod = await import('@/app/api/agents/[slug]/anchor-onchain/route')
     for (let i = 0; i < 5; i += 1) {
       const okRes = await mod.POST(
         new NextRequest('http://localhost/api/agents/agent-forged-1/anchor-onchain', {
@@ -296,7 +296,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ mode: 'relay', evmNetwork: 'arcTestnet', targets: ['solana'] }),
         }),
-        { params: Promise.resolve({ id: 'agent-forged-1' }) }
+        { params: Promise.resolve({ slug: 'agent-forged-1' }) }
       )
       expect(okRes.status).toBe(200)
     }
@@ -306,7 +306,7 @@ describe('POST /api/agents/[id]/anchor-onchain authorization & modes', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ mode: 'relay', evmNetwork: 'arcTestnet', targets: ['solana'] }),
       }),
-      { params: Promise.resolve({ id: 'agent-forged-1' }) }
+      { params: Promise.resolve({ slug: 'agent-forged-1' }) }
     )
     expect(throttledRes.status).toBe(429)
     expect(throttledRes.headers.get('Retry-After')).toBeTruthy()

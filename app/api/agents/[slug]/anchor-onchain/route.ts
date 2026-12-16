@@ -38,9 +38,9 @@ const AnchorRequestSchema = z.object({
 
 export async function GET(
   _req: NextRequest,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ slug: string }> }
 ): Promise<NextResponse> {
-  const { id } = await context.params
+  const { slug: id } = await context.params
   const solanaMeta = buildSolanaAgentMetadata(id)
   const receipt = await readPersistedOnchainReceipt(id)
   return NextResponse.json({
@@ -53,9 +53,9 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ slug: string }> }
 ): Promise<NextResponse> {
-  const { id } = await context.params
+  const { slug: id } = await context.params
 
   let rawBody: unknown
   try {
