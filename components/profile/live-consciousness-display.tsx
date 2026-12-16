@@ -44,8 +44,8 @@ export function LiveConsciousnessDisplay({
   // Prepare birth chart data for live consciousness calculation
   const birthChartData: BirthChartData = {
     name: userName,
-    // Convert to expected format
-    birthDate: `${birthInfo.year}-${String(birthInfo.month).padStart(2, '0')}-${String(birthInfo.day).padStart(2, '0')}`,
+    // birthInfo.month is 0-based (0 = Jan, 11 = Dec); BirthChartData expects 1-based YYYY-MM-DD.
+    birthDate: `${birthInfo.year}-${String(birthInfo.month + 1).padStart(2, '0')}-${String(birthInfo.day).padStart(2, '0')}`,
     birthTime: `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`,
     latitude: birthInfo.latitude || 0,
     longitude: birthInfo.longitude || 0,

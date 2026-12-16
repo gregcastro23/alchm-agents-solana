@@ -6,7 +6,12 @@ import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import type { ZodiacTheme } from '@/lib/zodiac-utils'
 import type { ProfileYieldState } from '@/lib/profile-yield'
+import type { NatalBlueprint } from '@/lib/philosophers-stone/chart-blueprint'
 import { ProfileYieldPanel } from '@/components/profile/ProfileYieldPanel'
+import {
+  ProfileChartEditorModal,
+  type SavedProfileChartSummary,
+} from '@/components/profile/ProfileChartEditorModal'
 import { QuickChartAttachmentGenerator } from '@/components/landing/quick-chart-attachment-generator'
 import { AlchmVesselWidget } from '@/components/AlchmVesselWidget'
 import { getPlanetaryAgentStats } from '@/lib/agents/planetary-agent-stats'
@@ -37,7 +42,15 @@ import {
   Layers,
   Copy,
   Check,
+  Pencil,
+  Calendar,
+  Clock,
+  MapPin,
+  Globe2,
+  Moon,
 } from 'lucide-react'
+
+export type { SavedProfileChartSummary }
 
 const CircularNatalHoroscope = dynamic(
   () => import('@/components/charts/circular-natal-horoscope'),
@@ -63,6 +76,11 @@ const LiveConsciousnessDisplay = dynamic(
     ),
   }
 )
+
+interface LunarNodesSummary {
+  northNode: { sign: string; degree: number; longitude: number }
+  southNode: { sign: string; degree: number; longitude: number }
+}
 
 interface MeClientProps {
   user: {
@@ -95,7 +113,14 @@ interface MeClientProps {
     minute: number
     latitude?: number
     longitude?: number
+    locationName?: string
+    timezone?: string
   }
+  utcBirthIso?: string
+  timezoneOffsetLabel?: string
+  natalBlueprint?: NatalBlueprint | null
+  lunarNodes?: LunarNodesSummary
+  savedCharts?: SavedProfileChartSummary[]
   profileName: string | null
   renderAstrologize?: any
   renderAlchemize?: any
@@ -252,6 +277,48 @@ const DignityBadge: React.FC<{ dignity?: EssentialDignity }> = ({ dignity }) => 
   )
 }
 
+const PLANET_SYMBOLS: Record<string, string> = {
+  Sun: '☀️',
+  Moon: '🌙',
+  Mercury: '☿',
+  Venus: '♀',
+  Mars: '♂',
+  Jupiter: '♃',
+  Saturn: '♄',
+  Uranus: '♅',
+  Neptune: '♆',
+  Pluto: '♇',
+}
+
+const SIGN_ORDER = [
+  'Aries',
+  'Taurus',
+  'Gemini',
+  'Cancer',
+  'Leo',
+  'Virgo',
+  'Libra',
+  'Scorpio',
+  'Sagittarius',
+  'Capricorn',
+  'Aquarius',
+  'Pisces',
+] as const
+
+function oppositeSign(sign: string): string {
+  const idx = SIGN_ORDER.indexOf(sign as (typeof SIGN_ORDER)[number])
+  if (idx < 0) return sign
+  return SIGN_ORDER[(idx + 6) % 12]
+}
+
+function toRomanHouse(houseNum: number | string | undefined): string {
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+  if (typeof houseNum === 'string' && houseNum.startsWith('House ')) return houseNum
+  const n = typeof houseNum === 'number' ? houseNum : parseInt(String(houseNum || '1'), 10)
+  if (!Number.isFinite(n) || n < 1 || n > 12) return 'House I'
+  return `House ${romans[n - 1]}`
+}
+
 export function MeClient({
   user,
   sunSign,
@@ -273,6 +340,11 @@ export function MeClient({
   EnergyValue,
   computationError,
   birthInfo,
+  utcBirthIso,
+  timezoneOffsetLabel,
+  natalBlueprint,
+  lunarNodes,
+  savedCharts = [],
   profileName,
   renderAstrologize,
   renderAlchemize,
@@ -284,6 +356,13 @@ export function MeClient({
   const [activeZodiacTab, setActiveZodiacTab] = useState<'tropical' | 'sidereal'>('tropical')
   const [activeCodexTab, setActiveCodexTab] = useState<'planets' | 'angles' | 'karmic'>('planets')
   const [copied, setCopied] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editorInitialTab, setEditorInitialTab] = useState<'edit' | 'saved'>('edit')
+
+  const openChartEditor = (tab: 'edit' | 'saved' = 'edit') => {
+    setEditorInitialTab(tab)
+    setEditorOpen(true)
+  }
 
   const handleCopyPrompt = () => {
     if (!renderImaginizer?.prompt || !navigator.clipboard?.writeText) return
@@ -307,214 +386,309 @@ export function MeClient({
     '--zodiac-border': zodiacTheme.borderColor,
   } as React.CSSProperties
 
-  // Calculate normalized macro elements & modalities
-  const totalElements = Math.max(fire + earth + air + water, 1)
-  const firePct = Math.round((fire / totalElements) * 100) || 25
-  const earthPct = Math.round((earth / totalElements) * 100) || 25
-  const airPct = Math.round((air / totalElements) * 100) || 25
+  // Calculate normalized macro elements & modalities from real blueprint when available
+  const elemSource = natalBlueprint?.elementalDistribution ?? {
+    Fire: fire,
+    Earth: earth,
+    Air: air,
+    Water: water,
+  }
+  const totalElements = Math.max(
+    elemSource.Fire + elemSource.Earth + elemSource.Air + elemSource.Water,
+    1
+  )
+  const firePct = Math.round((elemSource.Fire / totalElements) * 100)
+  const earthPct = Math.round((elemSource.Earth / totalElements) * 100)
+  const airPct = Math.round((elemSource.Air / totalElements) * 100)
   const waterPct = Math.max(0, 100 - (firePct + earthPct + airPct))
 
-  // Modality estimation
-  const cardPct = modality === 'Cardinal' ? 50 : 25
-  const fixPct =
-    modality === 'Fixed' ? 50 : dominantElement === 'Fire' || dominantElement === 'Water' ? 40 : 30
-  const mutPct = Math.max(10, 100 - (cardPct + fixPct))
+  const modalSource = natalBlueprint?.modalDistribution
+  const totalModal = modalSource
+    ? Math.max(modalSource.Cardinal + modalSource.Fixed + modalSource.Mutable, 1)
+    : 0
+  const cardPct = modalSource
+    ? Math.round((modalSource.Cardinal / totalModal) * 100)
+    : modality === 'Cardinal'
+      ? 50
+      : 25
+  const fixPct = modalSource
+    ? Math.round((modalSource.Fixed / totalModal) * 100)
+    : modality === 'Fixed'
+      ? 50
+      : 35
+  const mutPct = modalSource
+    ? Math.max(0, 100 - (cardPct + fixPct))
+    : Math.max(10, 100 - (cardPct + fixPct))
 
-  // 12 Signs Composition Breakdown
+  const dominantElementPct =
+    dominantElement === 'Fire'
+      ? firePct
+      : dominantElement === 'Water'
+        ? waterPct
+        : dominantElement === 'Air'
+          ? airPct
+          : earthPct
+
+  // 12 Signs Composition Breakdown from real planetary + angular occupancy
+  const signWeightMap = useMemo(() => {
+    const weights: Record<string, number> = {}
+    for (const sign of SIGN_ORDER) weights[sign] = 0
+
+    const bodyWeights: Record<string, number> = {
+      Sun: 3,
+      Moon: 3,
+      Ascendant: 3,
+      Mercury: 2,
+      Venus: 2,
+      Mars: 2,
+      Jupiter: 1.5,
+      Saturn: 1.5,
+      Uranus: 1,
+      Neptune: 1,
+      Pluto: 1,
+      Midheaven: 1,
+    }
+
+    if (natalBlueprint) {
+      for (const d of natalBlueprint.dignities) {
+        weights[d.sign] = (weights[d.sign] ?? 0) + (bodyWeights[d.planet] ?? 1)
+      }
+      weights[natalBlueprint.ascendantSign] =
+        (weights[natalBlueprint.ascendantSign] ?? 0) + bodyWeights.Ascendant
+      weights[natalBlueprint.midheavenSign] =
+        (weights[natalBlueprint.midheavenSign] ?? 0) + bodyWeights.Midheaven
+    } else {
+      const rp = renderAstrologize?.totals?.planets || {}
+      for (const [planet, details] of Object.entries(rp)) {
+        const s = (details as any)?.sign
+        if (s && s in weights) {
+          weights[s] += bodyWeights[planet] ?? 1
+        }
+      }
+      if ((weights[sunSign] ?? 0) === 0 && sunSign in weights) {
+        weights[sunSign] = 3
+      }
+    }
+    return weights
+  }, [natalBlueprint, renderAstrologize, sunSign])
+
   const ALL_12_SIGNS = [
     {
       code: 'ARI',
       name: 'Aries',
       element: 'bg-amber-500',
       color: '#F59E0B',
-      weight: sunSign === 'Aries' ? 22 : 6 + ((fire * 3) % 8),
+      weight: signWeightMap.Aries || 0,
     },
     {
       code: 'TAU',
       name: 'Taurus',
       element: 'bg-emerald-400',
       color: '#10B981',
-      weight: sunSign === 'Taurus' ? 22 : 5 + ((earth * 3) % 8),
+      weight: signWeightMap.Taurus || 0,
     },
     {
       code: 'GEM',
       name: 'Gemini',
       element: 'bg-indigo-300',
       color: '#A78BFA',
-      weight: sunSign === 'Gemini' ? 22 : 7 + ((air * 3) % 8),
+      weight: signWeightMap.Gemini || 0,
     },
     {
       code: 'CAN',
       name: 'Cancer',
       element: 'bg-cyan-400',
       color: '#00E5FF',
-      weight: sunSign === 'Cancer' ? 22 : 8 + ((water * 3) % 8),
+      weight: signWeightMap.Cancer || 0,
     },
     {
       code: 'LEO',
       name: 'Leo',
       element: 'bg-amber-500',
       color: '#F59E0B',
-      weight: sunSign === 'Leo' ? 22 : 9 + ((fire * 4) % 8),
+      weight: signWeightMap.Leo || 0,
     },
     {
       code: 'VIR',
       name: 'Virgo',
       element: 'bg-emerald-400',
       color: '#10B981',
-      weight: sunSign === 'Virgo' ? 22 : 6 + ((earth * 4) % 8),
+      weight: signWeightMap.Virgo || 0,
     },
     {
       code: 'LIB',
       name: 'Libra',
       element: 'bg-indigo-300',
       color: '#A78BFA',
-      weight: sunSign === 'Libra' ? 22 : 7 + ((air * 4) % 8),
+      weight: signWeightMap.Libra || 0,
     },
     {
       code: 'SCO',
       name: 'Scorpio',
       element: 'bg-cyan-400',
       color: '#00E5FF',
-      weight: sunSign === 'Scorpio' ? 22 : 9 + ((water * 4) % 8),
+      weight: signWeightMap.Scorpio || 0,
     },
     {
       code: 'SAG',
       name: 'Sagittarius',
       element: 'bg-amber-500',
       color: '#F59E0B',
-      weight: sunSign === 'Sagittarius' ? 22 : 7 + ((fire * 2) % 8),
+      weight: signWeightMap.Sagittarius || 0,
     },
     {
       code: 'CAP',
       name: 'Capricorn',
       element: 'bg-emerald-400',
       color: '#10B981',
-      weight: sunSign === 'Capricorn' ? 22 : 8 + ((earth * 2) % 8),
+      weight: signWeightMap.Capricorn || 0,
     },
     {
       code: 'AQU',
       name: 'Aquarius',
       element: 'bg-indigo-300',
       color: '#A78BFA',
-      weight: sunSign === 'Aquarius' ? 22 : 7 + ((air * 2) % 8),
+      weight: signWeightMap.Aquarius || 0,
     },
     {
       code: 'PIS',
       name: 'Pisces',
       element: 'bg-cyan-400',
       color: '#00E5FF',
-      weight: sunSign === 'Pisces' ? 22 : 8 + ((water * 2) % 8),
+      weight: signWeightMap.Pisces || 0,
     },
   ]
 
-  const totalSignWeight = ALL_12_SIGNS.reduce((s, x) => s + x.weight, 0)
+  const totalSignWeight = Math.max(
+    ALL_12_SIGNS.reduce((s, x) => s + x.weight, 0),
+    1
+  )
   const normalizedSigns = ALL_12_SIGNS.map(s => ({
     ...s,
-    percentage: Math.max(3, Math.round((s.weight / totalSignWeight) * 100)),
+    percentage: Math.round((s.weight / totalSignWeight) * 100),
   }))
 
-  // Resolve Big 3
+  // Resolve Big 3 & planetary placements from deterministic blueprint (or Render supplemental)
   const rawPlanets = renderAstrologize?.totals?.planets || {}
-  const sunDegree = rawPlanets.Sun?.degree
-    ? `${Number(rawPlanets.Sun.degree).toFixed(1)}°`
-    : '24.5°'
-  const moonSign =
-    rawPlanets.Moon?.sign ||
-    (dominantElement === 'Water'
-      ? 'Scorpio'
-      : dominantElement === 'Fire'
-        ? 'Sagittarius'
-        : 'Taurus')
-  const moonDegree = rawPlanets.Moon?.degree
-    ? `${Number(rawPlanets.Moon.degree).toFixed(1)}°`
-    : '12.1°'
-  const ascSign = rawPlanets.Ascendant?.sign || (dominantElement === 'Air' ? 'Gemini' : 'Leo')
-  const ascDegree = rawPlanets.Ascendant?.degree
-    ? `${Number(rawPlanets.Ascendant.degree).toFixed(1)}°`
-    : '18.8°'
+  const blueprintPlanetsByName = useMemo(() => {
+    const map = new Map<
+      string,
+      typeof natalBlueprint extends null | undefined
+        ? never
+        : NonNullable<typeof natalBlueprint>['dignities'][number]
+    >()
+    for (const d of natalBlueprint?.dignities ?? []) {
+      map.set(d.planet, d)
+    }
+    return map
+  }, [natalBlueprint])
+
+  const bpSun = blueprintPlanetsByName.get('Sun')
+  const bpMoon = blueprintPlanetsByName.get('Moon')
+
+  const resolvedSunSign = natalBlueprint?.sunSign || sunSign
+  const sunDegree = bpSun
+    ? `${bpSun.degree.toFixed(1)}°`
+    : rawPlanets.Sun?.degree !== undefined
+      ? `${Number(rawPlanets.Sun.degree).toFixed(1)}°`
+      : '—'
+  const moonSign = natalBlueprint?.moonSign || rawPlanets.Moon?.sign || '—'
+  const moonDegree = bpMoon
+    ? `${bpMoon.degree.toFixed(1)}°`
+    : rawPlanets.Moon?.degree !== undefined
+      ? `${Number(rawPlanets.Moon.degree).toFixed(1)}°`
+      : '—'
+  const ascSign = natalBlueprint?.ascendantSign || rawPlanets.Ascendant?.sign || '—'
+  const ascDegree = natalBlueprint
+    ? `${natalBlueprint.ascendantDegree.toFixed(1)}°`
+    : rawPlanets.Ascendant?.degree !== undefined
+      ? `${Number(rawPlanets.Ascendant.degree).toFixed(1)}°`
+      : '—'
+  const mcSign =
+    natalBlueprint?.midheavenSign || rawPlanets.Midheaven?.sign || oppositeSign(ascSign)
+  const mcDegree = natalBlueprint
+    ? `${natalBlueprint.midheavenDegree.toFixed(1)}°`
+    : rawPlanets.Midheaven?.degree !== undefined
+      ? `${Number(rawPlanets.Midheaven.degree).toFixed(1)}°`
+      : ascDegree
 
   const userNatalForBiWheel = useMemo(() => {
+    if (
+      natalBlueprint?.horoscope?.planets &&
+      Object.keys(natalBlueprint.horoscope.planets).length > 0
+    ) {
+      return {
+        ...natalBlueprint.horoscope.planets,
+        Ascendant: {
+          sign: natalBlueprint.ascendantSign,
+          degree: natalBlueprint.ascendantDegree,
+          house: 1,
+        },
+        Midheaven: {
+          sign: natalBlueprint.midheavenSign,
+          degree: natalBlueprint.midheavenDegree,
+          house: 10,
+        },
+      }
+    }
     if (rawPlanets && Object.keys(rawPlanets).length > 0) {
       return rawPlanets
     }
     return {
-      Sun: { sign: sunSign, degree: parseFloat(sunDegree) || 24.5 },
-      Moon: { sign: moonSign, degree: parseFloat(moonDegree) || 12.1 },
-      Ascendant: { sign: ascSign, degree: parseFloat(ascDegree) || 18.8 },
-      Mercury: { sign: dominantElement === 'Air' ? 'Gemini' : 'Taurus', degree: 14.0 },
-      Venus: { sign: dominantElement === 'Water' ? 'Pisces' : 'Taurus', degree: 20.0 },
-      Mars: { sign: dominantElement === 'Fire' ? 'Aries' : 'Capricorn', degree: 16.0 },
-      Jupiter: { sign: dominantElement === 'Fire' ? 'Sagittarius' : 'Cancer', degree: 12.0 },
-      Saturn: { sign: dominantElement === 'Earth' ? 'Capricorn' : 'Aquarius', degree: 8.0 },
+      Sun: { sign: resolvedSunSign, degree: parseFloat(sunDegree) || 0 },
+      Moon: { sign: moonSign, degree: parseFloat(moonDegree) || 0 },
+      Ascendant: { sign: ascSign, degree: parseFloat(ascDegree) || 0 },
     }
-  }, [ascDegree, ascSign, dominantElement, moonDegree, moonSign, rawPlanets, sunDegree, sunSign])
+  }, [
+    ascDegree,
+    ascSign,
+    moonDegree,
+    moonSign,
+    natalBlueprint,
+    rawPlanets,
+    resolvedSunSign,
+    sunDegree,
+  ])
 
-  // Dynamic Codex Placements
-  const codexPlanets = [
-    {
-      body: 'Sun',
-      symbol: '☀️',
-      sign: sunSign,
-      degree: sunDegree,
-      house: rawPlanets.Sun?.house || 'House I',
-      dignity: getPlanetDignity('Sun', sunSign),
-    },
-    {
-      body: 'Moon',
-      symbol: '🌙',
-      sign: moonSign,
-      degree: moonDegree,
-      house: rawPlanets.Moon?.house || 'House IV',
-      dignity: getPlanetDignity('Moon', moonSign),
-    },
-    {
-      body: 'Mercury',
-      symbol: '☿',
-      sign: rawPlanets.Mercury?.sign || sunSign,
-      degree: rawPlanets.Mercury?.degree
-        ? `${Number(rawPlanets.Mercury.degree).toFixed(1)}°`
-        : '09.4°',
-      house: rawPlanets.Mercury?.house || 'House I',
-      dignity: getPlanetDignity('Mercury', rawPlanets.Mercury?.sign || sunSign),
-    },
-    {
-      body: 'Venus',
-      symbol: '♀',
-      sign: rawPlanets.Venus?.sign || 'Taurus',
-      degree: rawPlanets.Venus?.degree ? `${Number(rawPlanets.Venus.degree).toFixed(1)}°` : '16.6°',
-      house: rawPlanets.Venus?.house || 'House II',
-      dignity: getPlanetDignity('Venus', rawPlanets.Venus?.sign || 'Taurus'),
-    },
-    {
-      body: 'Mars',
-      symbol: '♂',
-      sign: rawPlanets.Mars?.sign || 'Capricorn',
-      degree: rawPlanets.Mars?.degree ? `${Number(rawPlanets.Mars.degree).toFixed(1)}°` : '02.1°',
-      house: rawPlanets.Mars?.house || 'House X',
-      dignity: getPlanetDignity('Mars', rawPlanets.Mars?.sign || 'Capricorn'),
-    },
-    {
-      body: 'Jupiter',
-      symbol: '♃',
-      sign: rawPlanets.Jupiter?.sign || 'Cancer',
-      degree: rawPlanets.Jupiter?.degree
-        ? `${Number(rawPlanets.Jupiter.degree).toFixed(1)}°`
-        : '12.9°',
-      house: rawPlanets.Jupiter?.house || 'House IX',
-      dignity: getPlanetDignity('Jupiter', rawPlanets.Jupiter?.sign || 'Cancer'),
-    },
-    {
-      body: 'Saturn',
-      symbol: '♄',
-      sign: rawPlanets.Saturn?.sign || 'Aquarius',
-      degree: rawPlanets.Saturn?.degree
-        ? `${Number(rawPlanets.Saturn.degree).toFixed(1)}°`
-        : '28.3°',
-      house: rawPlanets.Saturn?.house || 'House XI',
-      dignity: getPlanetDignity('Saturn', rawPlanets.Saturn?.sign || 'Aquarius'),
-    },
-  ]
+  // Dynamic Codex Placements — all 10 calculated planets
+  const codexPlanets = useMemo(() => {
+    if (natalBlueprint && natalBlueprint.dignities.length > 0) {
+      return natalBlueprint.dignities.map(d => ({
+        body: d.planet,
+        symbol: PLANET_SYMBOLS[d.planet] || '✦',
+        sign: d.sign,
+        degree: `${d.degree.toFixed(1)}°`,
+        house: toRomanHouse(d.house),
+        retrograde: d.retrograde,
+        dignity: getPlanetDignity(d.planet, d.sign),
+      }))
+    }
+    return [
+      'Sun',
+      'Moon',
+      'Mercury',
+      'Venus',
+      'Mars',
+      'Jupiter',
+      'Saturn',
+      'Uranus',
+      'Neptune',
+      'Pluto',
+    ]
+      .filter(p => rawPlanets[p])
+      .map(p => {
+        const entry = rawPlanets[p]
+        return {
+          body: p,
+          symbol: PLANET_SYMBOLS[p] || '✦',
+          sign: entry.sign || resolvedSunSign,
+          degree: `${Number(entry.degree ?? 0).toFixed(1)}°`,
+          house: toRomanHouse(entry.house),
+          retrograde: Boolean(entry.retrograde),
+          dignity: getPlanetDignity(p, entry.sign || resolvedSunSign),
+        }
+      })
+  }, [natalBlueprint, rawPlanets, resolvedSunSign])
 
   const codexAngles = [
     {
@@ -523,33 +697,35 @@ export function MeClient({
       sign: ascSign,
       degree: ascDegree,
       house: 'Angle I (Eastern Horizon)',
-      dignity: 'Domicile' as EssentialDignity,
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
       body: 'Midheaven (MC)',
       symbol: '🏛️',
-      sign: rawPlanets.Midheaven?.sign || 'Taurus',
-      degree: rawPlanets.Midheaven?.degree
-        ? `${Number(rawPlanets.Midheaven.degree).toFixed(1)}°`
-        : '25.6°',
+      sign: mcSign,
+      degree: mcDegree,
       house: 'Angle X (Culmination)',
-      dignity: undefined,
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
       body: 'Descendant (DSC)',
       symbol: '🤝',
-      sign: dominantElement === 'Air' ? 'Sagittarius' : 'Aquarius',
+      sign: oppositeSign(ascSign),
       degree: ascDegree,
       house: 'Angle VII (Western Horizon)',
-      dignity: undefined,
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
       body: 'Imum Coeli (IC)',
       symbol: '⚓',
-      sign: dominantElement === 'Fire' ? 'Scorpio' : 'Pisces',
-      degree: '25.6°',
+      sign: oppositeSign(mcSign),
+      degree: mcDegree,
       house: 'Angle IV (Nadir Roots)',
-      dignity: undefined,
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
   ]
 
@@ -557,36 +733,65 @@ export function MeClient({
     {
       body: 'North Node (Rahu)',
       symbol: '☊',
-      sign: rawPlanets.NorthNode?.sign || 'Aries',
-      degree: '14.2°',
-      house: 'House XI (Destiny Vector)',
-      dignity: 'Exaltation' as EssentialDignity,
+      sign: lunarNodes?.northNode.sign ?? rawPlanets.NorthNode?.sign ?? '—',
+      degree: lunarNodes ? `${lunarNodes.northNode.degree.toFixed(1)}°` : '—',
+      house: 'Mean Lunar Ascending Node',
+      retrograde: true,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
       body: 'South Node (Ketu)',
       symbol: '☋',
-      sign: rawPlanets.SouthNode?.sign || 'Libra',
-      degree: '14.2°',
-      house: 'House V (Ancestral Origin)',
-      dignity: undefined,
+      sign: lunarNodes?.southNode.sign ?? rawPlanets.SouthNode?.sign ?? '—',
+      degree: lunarNodes ? `${lunarNodes.southNode.degree.toFixed(1)}°` : '—',
+      house: 'Mean Lunar Descending Node',
+      retrograde: true,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
-      body: 'Chiron',
-      symbol: '⚷',
-      sign: 'Taurus',
-      degree: '19.4°',
-      house: 'House XII (The Wounded Healer)',
-      dignity: undefined,
+      body: 'Natal Lunar Phase',
+      symbol: '🌗',
+      sign: natalBlueprint?.lunarPhase.phase ?? '—',
+      degree: natalBlueprint ? `${natalBlueprint.lunarPhase.illumination}% lit` : '—',
+      house: natalBlueprint?.lunarPhase.archetype ?? 'Solar-Lunar Cycle',
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
     {
-      body: 'Black Moon Lilith',
-      symbol: '⚸',
-      sign: 'Scorpio',
-      degree: '08.7°',
-      house: 'House VIII (Raw Sovereign Shadow)',
-      dignity: undefined,
+      body: 'Sect & Chart Ruler',
+      symbol: natalBlueprint?.isDiurnal ? '☀️' : '🌌',
+      sign: natalBlueprint ? `${natalBlueprint.chartRuler} (Trad.)` : '—',
+      degree: natalBlueprint ? `${natalBlueprint.modernChartRuler} (Mod.)` : '—',
+      house: natalBlueprint
+        ? natalBlueprint.isDiurnal
+          ? 'Diurnal Chart (Day Sect)'
+          : 'Nocturnal Chart (Night Sect)'
+        : 'Chart Sect',
+      retrograde: false,
+      dignity: undefined as EssentialDignity | undefined,
     },
   ]
+
+  const birthDateFormatted = useMemo(() => {
+    try {
+      const d = new Date(Date.UTC(birthInfo.year, birthInfo.month, birthInfo.day))
+      return new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(d)
+    } catch {
+      return `${birthInfo.year}-${String(birthInfo.month + 1).padStart(2, '0')}-${String(birthInfo.day).padStart(2, '0')}`
+    }
+  }, [birthInfo.year, birthInfo.month, birthInfo.day])
+
+  const birthTimeFormatted = `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`
+  const hasExplicitLocationName = Boolean(
+    birthInfo.locationName &&
+    birthInfo.locationName !== 'Unknown' &&
+    birthInfo.locationName !== 'Unknown Location'
+  )
 
   // Compute Personal Natal Pentacle Rating (PVR 25-99, 7 Seals, 11-Zone ECR)
   const planetWeights: Record<string, number> = {
@@ -747,6 +952,43 @@ export function MeClient({
                   seals={personalSeals}
                 />
               </div>
+              {/* Birth Coordinates Summary Bar */}
+              <div className="pt-2 flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1.5 text-[11px] font-mono text-slate-300">
+                <span className="inline-flex items-center gap-1 text-slate-300">
+                  <Calendar className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  {birthDateFormatted}
+                </span>
+                <span className="inline-flex items-center gap-1 text-slate-300">
+                  <Clock className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  {birthTimeFormatted}
+                </span>
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <Globe2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  {birthInfo.timezone || 'UTC'}
+                  {timezoneOffsetLabel ? ` (${timezoneOffsetLabel})` : ''}
+                </span>
+                {hasExplicitLocationName ? (
+                  <span className="inline-flex items-center gap-1 text-slate-300">
+                    <MapPin className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                    {birthInfo.locationName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openChartEditor('edit')}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-amber-200 hover:bg-amber-400/20 transition-colors"
+                  >
+                    <MapPin className="h-3 w-3" aria-hidden="true" />
+                    Set birth city for exact Rising sign
+                  </button>
+                )}
+                {natalBlueprint && (
+                  <span className="inline-flex items-center gap-1 text-slate-400">
+                    <Moon className="h-3.5 w-3.5 text-purple-300" aria-hidden="true" />
+                    {natalBlueprint.lunarPhase.phase} · Ruler: {natalBlueprint.chartRuler}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -757,7 +999,9 @@ export function MeClient({
                 <span className="text-amber-400">☀️</span>
                 <span className="font-mono text-xs text-white">
                   {sunDegree}{' '}
-                  <span className="text-slate-400">{sunSign.slice(0, 3).toUpperCase()}</span>
+                  <span className="text-slate-400">
+                    {resolvedSunSign.slice(0, 3).toUpperCase()}
+                  </span>
                 </span>
               </div>
               <div className="px-3 py-1.5 bg-white/[0.03] backdrop-blur-md border border-white/[0.1] rounded-lg flex items-center gap-2">
@@ -768,18 +1012,36 @@ export function MeClient({
                 </span>
               </div>
               <div className="px-3 py-1.5 bg-white/[0.03] backdrop-blur-md border border-white/[0.1] rounded-lg flex items-center gap-2">
-                <span className="text-emerald-400">☿</span>
+                <span className="text-emerald-400 font-mono text-xs">↑</span>
                 <span className="font-mono text-xs text-white">
                   {ascDegree}{' '}
-                  <span className="text-slate-400">{ascSign.slice(0, 3).toUpperCase()}</span>
+                  <span className="text-slate-400">{ascSign.slice(0, 3).toUpperCase()} ASC</span>
                 </span>
               </div>
             </div>
 
-            <div className="flex gap-3 w-full md:w-auto">
+            <div className="flex flex-wrap gap-2.5 w-full md:w-auto justify-center md:justify-end">
+              <button
+                type="button"
+                onClick={() => openChartEditor('edit')}
+                className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-cyan-400/40 bg-cyan-400/10 hover:bg-cyan-400/20 backdrop-blur-md text-cyan-200 font-mono text-xs font-semibold uppercase tracking-widest transition-all rounded"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit Birth Chart
+              </button>
+              {savedCharts.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => openChartEditor('saved')}
+                  className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-purple-400/35 bg-purple-400/10 hover:bg-purple-400/20 backdrop-blur-md text-purple-200 font-mono text-xs uppercase tracking-widest transition-all rounded"
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  Saved Charts ({savedCharts.length})
+                </button>
+              )}
               <Link
                 href="/chart-interpreter"
-                className="flex-1 md:flex-none text-center px-5 py-2 border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] backdrop-blur-md text-slate-200 font-mono text-xs uppercase tracking-widest transition-all rounded"
+                className="flex-1 md:flex-none text-center px-4 py-2 border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] backdrop-blur-md text-slate-200 font-mono text-xs uppercase tracking-widest transition-all rounded"
               >
                 Interpret Chart
               </Link>
@@ -811,9 +1073,7 @@ export function MeClient({
               <div className="flex-1 flex items-center justify-center relative min-h-[260px]">
                 {/* Center Callout */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center z-10 pointer-events-none">
-                  <div className="text-4xl font-black text-white">
-                    {waterPct > 35 ? waterPct : firePct}%
-                  </div>
+                  <div className="text-4xl font-black text-white">{dominantElementPct}%</div>
                   <div className="font-mono text-[10px] text-cyan-400 uppercase tracking-widest">
                     {dominantElement} Core
                   </div>
@@ -904,45 +1164,52 @@ export function MeClient({
                   Elemental Balance
                 </h4>
                 <div className="space-y-3 font-mono text-[11px]">
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-amber-400">FIRE</span>
-                      <span className="text-slate-400">{firePct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-amber-400" style={{ width: `${firePct}%` }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-emerald-400">EARTH</span>
-                      <span className="text-slate-400">{earthPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-emerald-400" style={{ width: `${earthPct}%` }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-indigo-300">AIR</span>
-                      <span className="text-slate-400">{airPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-indigo-300" style={{ width: `${airPct}%` }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-cyan-400 font-bold">WATER</span>
-                      <span className="text-white font-bold">{waterPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-cyan-400 shadow-[0_0_8px_rgba(0,229,255,0.8)]"
-                        style={{ width: `${waterPct}%` }}
-                      />
-                    </div>
-                  </div>
+                  {[
+                    {
+                      key: 'Fire',
+                      pct: firePct,
+                      labelClass: 'text-amber-400',
+                      barClass: 'bg-amber-400',
+                    },
+                    {
+                      key: 'Earth',
+                      pct: earthPct,
+                      labelClass: 'text-emerald-400',
+                      barClass: 'bg-emerald-400',
+                    },
+                    {
+                      key: 'Air',
+                      pct: airPct,
+                      labelClass: 'text-indigo-300',
+                      barClass: 'bg-indigo-300',
+                    },
+                    {
+                      key: 'Water',
+                      pct: waterPct,
+                      labelClass: 'text-cyan-400',
+                      barClass: 'bg-cyan-400',
+                    },
+                  ].map(item => {
+                    const isDom = dominantElement === item.key
+                    return (
+                      <div key={item.key}>
+                        <div className="flex justify-between mb-1">
+                          <span className={`${item.labelClass} ${isDom ? 'font-bold' : ''}`}>
+                            {item.key.toUpperCase()}
+                          </span>
+                          <span className={isDom ? 'text-white font-bold' : 'text-slate-400'}>
+                            {item.pct}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${item.barClass} ${isDom ? 'shadow-[0_0_8px_rgba(0,229,255,0.65)]' : ''}`}
+                            style={{ width: `${item.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
 
@@ -952,36 +1219,31 @@ export function MeClient({
                   Modality Distribution
                 </h4>
                 <div className="space-y-3 font-mono text-[11px]">
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-slate-300">CARDINAL</span>
-                      <span className="text-slate-400">{cardPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-purple-400" style={{ width: `${cardPct}%` }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-white font-bold">FIXED</span>
-                      <span className="text-cyan-400 font-bold">{fixPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-cyan-400 shadow-[0_0_8px_rgba(0,229,255,0.5)]"
-                        style={{ width: `${fixPct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-slate-300">MUTABLE</span>
-                      <span className="text-slate-400">{mutPct}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                      <div className="h-full bg-slate-500" style={{ width: `${mutPct}%` }} />
-                    </div>
-                  </div>
+                  {[
+                    { key: 'Cardinal', pct: cardPct, barClass: 'bg-purple-400' },
+                    { key: 'Fixed', pct: fixPct, barClass: 'bg-cyan-400' },
+                    { key: 'Mutable', pct: mutPct, barClass: 'bg-slate-400' },
+                  ].map(item => {
+                    const isDom = modality === item.key
+                    return (
+                      <div key={item.key}>
+                        <div className="flex justify-between mb-1">
+                          <span className={isDom ? 'text-white font-bold' : 'text-slate-300'}>
+                            {item.key.toUpperCase()}
+                          </span>
+                          <span className={isDom ? 'text-cyan-400 font-bold' : 'text-slate-400'}>
+                            {item.pct}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${item.barClass} ${isDom ? 'shadow-[0_0_8px_rgba(0,229,255,0.5)]' : ''}`}
+                            style={{ width: `${item.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
             </div>
@@ -1039,6 +1301,7 @@ export function MeClient({
                             {item.body}{' '}
                             <span className="text-slate-400 font-normal">
                               {item.sign} {item.degree}
+                              {item.retrograde ? ' ℞' : ''}
                             </span>
                           </div>
                           <div className="font-mono text-[9px] text-slate-500">{item.house}</div>
@@ -1126,6 +1389,16 @@ export function MeClient({
       <div className="me-section-title">
         <h2>Your Cosmic Blueprint</h2>
         <p>Natal chart, live consciousness, and alchemical insights</p>
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={() => openChartEditor('edit')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-4 py-1.5 font-mono text-xs uppercase tracking-wider text-cyan-200 hover:bg-cyan-400/20 transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            Edit Chart
+          </button>
+        </div>
         <div className="divider" />
       </div>
 
@@ -1154,6 +1427,7 @@ export function MeClient({
                 minute: birthInfo.minute,
                 latitude: birthInfo.latitude ?? 0,
                 longitude: birthInfo.longitude ?? 0,
+                utcDateIso: utcBirthIso,
               }}
             />
           </div>
@@ -1561,9 +1835,19 @@ export function MeClient({
             minute: birthInfo.minute,
             latitude: birthInfo.latitude,
             longitude: birthInfo.longitude,
+            locationName: birthInfo.locationName,
           }}
         />
       </section>
+
+      <ProfileChartEditorModal
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        initialName={profileName || user.name || ''}
+        initialBirthInfo={birthInfo}
+        savedCharts={savedCharts}
+        initialTab={editorInitialTab}
+      />
 
       {/* Footer */}
       <footer className="me-footer">

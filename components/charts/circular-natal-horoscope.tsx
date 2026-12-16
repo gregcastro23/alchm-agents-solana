@@ -45,8 +45,11 @@ async function fetchAstrologizeWheel(input: {
   latitude: number
   longitude: number
   name?: string
+  utcDateIso?: string
 }): Promise<AstrologizeWheelResponse> {
-  const date = new Date(Date.UTC(input.year, input.month, input.day, input.hour, input.minute))
+  const date = input.utcDateIso
+    ? new Date(input.utcDateIso)
+    : new Date(Date.UTC(input.year, input.month, input.day, input.hour, input.minute))
   const res = await fetch('/api/astrologize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -77,6 +80,7 @@ interface CircularNatalHoroscopeProps {
     latitude: number
     longitude: number
     name?: string
+    utcDateIso?: string
   }
 }
 

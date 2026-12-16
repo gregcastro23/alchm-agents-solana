@@ -2,10 +2,16 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { auth } from '@/lib/auth'
+import { formatUtcOffsetForBirthMoment } from '@/lib/astrology/birth-timezone'
 import { generateAccurateHoroscope } from '@/lib/monica/horoscope-generator'
 import { utcDateFromParts } from '@/lib/enhanced-astronomical-calculator'
 import { getAlchemicalQuantitiesLegacy } from '@/lib/backend'
 import { analyzePhiAxisIndex } from '@/lib/monica/monica-constant'
+import {
+  createNatalChart,
+  getUserNatalCharts,
+  syncPrimaryNatalChartFromProfile,
+} from '@/lib/services/natal-chart-storage'
 
 export const revalidate = 0
 
@@ -18,6 +24,7 @@ const BirthDataSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   locationName: z.string().min(1).max(200).optional(),
+  timezone: z.string().min(1).max(120).optional(),
 })
 
 export async function PATCH(req: Request) {
@@ -29,11 +36,17 @@ export async function PATCH(req: Request) {
 
     const userId = session.user.id
     const body = await req.json().catch(() => ({}))
-    const name = typeof body?.name === 'string' ? body.name : undefined
+    const rawName = typeof body?.name === 'string' ? body.name.trim() : undefined
+    const name = rawName && rawName.length > 0 ? rawName : undefined
     const avatarUrl = typeof body?.avatarUrl === 'string' ? body.avatarUrl : undefined
     const rawBirthInfo = body?.birthInfo
     const sharing = body?.sharingPreferences
     const dietaryPreferences = body?.dietaryPreferences || body?.dietary_preferences
+    const saveSnapshotToCharts = body?.saveSnapshotToCharts === true
+    const snapshotChartName =
+      typeof body?.snapshotChartName === 'string' && body.snapshotChartName.trim()
+        ? body.snapshotChartName.trim()
+        : undefined
 
     if (!rawBirthInfo) {
       return NextResponse.json({ error: 'Missing birthInfo' }, { status: 400 })
@@ -49,20 +62,24 @@ export async function PATCH(req: Request) {
 
     const birthInfo = parsedBirth.data
 
-    // `Date.UTC` remaps years 0-99 to 1900-1999, silently and per spec, so a
-    // birth year of 69 would be stored as 1969 on this user_profiles write path.
-    // `birthInfo.month` is 0-based here (schema above: min(0).max(11)), which is
-    // why it is incremented for utcDateFromParts and again at :58 for the
-    // horoscope generator — both of those take a 1-based month.
-    const birthDate = utcDateFromParts(
-      birthInfo.year,
-      birthInfo.month + 1,
-      birthInfo.day,
-      birthInfo.hour,
-      birthInfo.minute
-    )
+    // `birthInfo.month` is 0-based here (schema above: min(0).max(11));
+    // formatUtcOffsetForBirthMoment and generateAccurateHoroscope take a 1-based month.
+    const { timezone: resolvedTimezone, utcDate } = formatUtcOffsetForBirthMoment({
+      year: birthInfo.year,
+      monthOneBased: birthInfo.month + 1,
+      day: birthInfo.day,
+      hour: birthInfo.hour,
+      minute: birthInfo.minute,
+      latitude: birthInfo.latitude,
+      longitude: birthInfo.longitude,
+      timezone: birthInfo.timezone,
+      locationName: birthInfo.locationName,
+    })
 
-    // Generate natal chart and alchemical metrics
+    const birthTimeStr = `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`
+    const locationDisplayName = birthInfo.locationName || 'Unknown'
+
+    // Generate natal chart and alchemical metrics using DST-aware IANA timezone
     const horoscope = generateAccurateHoroscope({
       year: birthInfo.year,
       month: birthInfo.month + 1,
@@ -71,10 +88,11 @@ export async function PATCH(req: Request) {
       minute: birthInfo.minute,
       latitude: birthInfo.latitude,
       longitude: birthInfo.longitude,
+      timezone: resolvedTimezone,
     })
 
     const alchm = await getAlchemicalQuantitiesLegacy(
-      birthDate,
+      utcDate,
       birthInfo.latitude,
       birthInfo.longitude
     )
@@ -98,12 +116,13 @@ export async function PATCH(req: Request) {
     const profile = await prisma.user_profiles.upsert({
       where: { userId },
       update: {
-        birthDate,
-        birthTime: `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`,
+        birthDate: utcDate,
+        birthTime: birthTimeStr,
         birthLocation: {
-          name: birthInfo.locationName || 'Unknown',
+          name: locationDisplayName,
           latitude: birthInfo.latitude,
           longitude: birthInfo.longitude,
+          timezone: resolvedTimezone,
         },
         natalChart: horoscope as any,
         // COLUMN NAME MISMATCH: the `monicaConstant` column on user_profiles receives the
@@ -123,12 +142,13 @@ export async function PATCH(req: Request) {
       },
       create: {
         userId,
-        birthDate,
-        birthTime: `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`,
+        birthDate: utcDate,
+        birthTime: birthTimeStr,
         birthLocation: {
-          name: birthInfo.locationName || 'Unknown',
+          name: locationDisplayName,
           latitude: birthInfo.latitude,
           longitude: birthInfo.longitude,
+          timezone: resolvedTimezone,
         },
         natalChart: horoscope as any,
         // COLUMN NAME MISMATCH: see the note on the `update` branch above — this column
@@ -139,41 +159,75 @@ export async function PATCH(req: Request) {
       },
     })
 
-    if (name || avatarUrl) {
-      await prisma.profiles.upsert({
-        where: { userId },
-        update: {
-          ...(name ? { name } : {}),
-          ...(avatarUrl ? { avatarUrl } : {}),
-          birthInfo: {
-            year: birthInfo.year,
-            month: birthInfo.month,
-            day: birthInfo.day,
-            hour: birthInfo.hour,
-            minute: birthInfo.minute,
-            latitude: birthInfo.latitude,
-            longitude: birthInfo.longitude,
-          },
-        },
-        create: {
-          userId,
-          name: name || 'Explorer',
-          avatarUrl: avatarUrl || null,
-          birthInfo: {
-            year: birthInfo.year,
-            month: birthInfo.month,
-            day: birthInfo.day,
-            hour: birthInfo.hour,
-            minute: birthInfo.minute,
-            latitude: birthInfo.latitude,
-            longitude: birthInfo.longitude,
-          },
-        },
+    const storedBirthInfo = {
+      year: birthInfo.year,
+      month: birthInfo.month,
+      day: birthInfo.day,
+      hour: birthInfo.hour,
+      minute: birthInfo.minute,
+      latitude: birthInfo.latitude,
+      longitude: birthInfo.longitude,
+      locationName: locationDisplayName,
+      timezone: resolvedTimezone,
+    }
+
+    await prisma.profiles.upsert({
+      where: { userId },
+      update: {
+        ...(name ? { name } : {}),
+        ...(avatarUrl ? { avatarUrl } : {}),
+        birthInfo: storedBirthInfo,
+      },
+      create: {
+        userId,
+        name: name || session.user.name || 'Explorer',
+        avatarUrl: avatarUrl || null,
+        birthInfo: storedBirthInfo,
+      },
+    })
+
+    const chartCalendarDate = utcDateFromParts(
+      birthInfo.year,
+      birthInfo.month + 1,
+      birthInfo.day,
+      0,
+      0
+    )
+    const chartLocation = {
+      name: locationDisplayName,
+      lat: birthInfo.latitude,
+      lon: birthInfo.longitude,
+      timezone: resolvedTimezone,
+    }
+
+    let syncedChart = null
+    try {
+      syncedChart = await syncPrimaryNatalChartFromProfile({
+        userId,
+        chartName: name ? `${name}'s Birth Chart` : 'My Birth Chart',
+        birthDate: chartCalendarDate,
+        birthTime: birthTimeStr,
+        birthLocation: chartLocation,
       })
+      if (saveSnapshotToCharts) {
+        await createNatalChart({
+          userId,
+          chartName:
+            snapshotChartName ||
+            `${locationDisplayName.split(',')[0]} (${birthInfo.year}-${String(birthInfo.month + 1).padStart(2, '0')}-${String(birthInfo.day).padStart(2, '0')})`,
+          birthDate: chartCalendarDate,
+          birthTime: birthTimeStr,
+          birthLocation: chartLocation,
+        })
+      }
+    } catch (syncErr) {
+      console.warn('[api/profile] non-fatal chart sync warning:', syncErr)
     }
 
     return NextResponse.json({
       profile,
+      chart: syncedChart,
+      birthInfo: storedBirthInfo,
       calculations: {
         // Response key kept for API compatibility; the payload is the Phi Axis Index
         // analysis, not the thermodynamic Monica (lib/thermodynamics/kalchm.ts).
@@ -202,14 +256,16 @@ export async function GET() {
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    const [basicProfile, detailedProfile] = await Promise.all([
+    const [basicProfile, detailedProfile, charts] = await Promise.all([
       prisma.profiles.findUnique({ where: { userId: session.user.id } }),
       prisma.user_profiles.findUnique({ where: { userId: session.user.id } }),
+      getUserNatalCharts(session.user.id, true).catch(() => []),
     ])
 
     return NextResponse.json({
       profile: detailedProfile,
       presentation: basicProfile,
+      charts,
     })
   } catch (e: any) {
     return NextResponse.json(

@@ -6,6 +6,7 @@
  */
 
 import { prisma } from '@/lib/db'
+import { inferIanaTimezone } from '../astrology/birth-timezone'
 import { generateAccurateHoroscope } from '../monica/horoscope-generator'
 import { signDegreeToLongitude } from '../enhanced-astronomical-calculator'
 import { calculatePhiAxisIndex } from '../monica/monica-constant-validator'
@@ -40,6 +41,14 @@ export interface CreateNatalChartInput {
 export interface UpdateNatalChartInput {
   chartName?: string
   description?: string
+  birthDate?: Date
+  birthTime?: string
+  birthLocation?: {
+    name: string
+    lat: number
+    lon: number
+    timezone?: string
+  }
   preferences?: {
     notificationThreshold?: number
     enabledTransits?: string[]
@@ -94,7 +103,9 @@ export function resolveStoredChartPhysicsVersion(chart: any): string | undefined
 
 function hydrateChartPhysicsVersion(chart: any): NatalChartWithTransits {
   const version = resolveStoredChartPhysicsVersion(chart)
-  return version ? ({ ...chart, physicsVersion: version } as NatalChartWithTransits) : (chart as NatalChartWithTransits)
+  return version
+    ? ({ ...chart, physicsVersion: version } as NatalChartWithTransits)
+    : (chart as NatalChartWithTransits)
 }
 
 function deriveElementAndModality(planets: any[]): {
@@ -132,6 +143,7 @@ export async function createNatalChart(
     time: input.birthTime,
     latitude: input.birthLocation.lat,
     longitude: input.birthLocation.lon,
+    timezone: input.birthLocation.timezone,
   })
 
   // Calculate alchemical quantities. The ascendant is a sibling of `planets`, not a member of it,
@@ -251,13 +263,98 @@ export async function getPrimaryNatalChart(userId: string): Promise<NatalChartWi
 }
 
 /**
- * Update natal chart
+ * Update natal chart (recalculates placements and ESMS if birth date/time/location change)
  */
 export async function updateNatalChart(
   chartId: string,
   userId: string,
   updates: UpdateNatalChartInput
 ): Promise<NatalChartWithTransits> {
+  const hasBirthChanges =
+    updates.birthDate !== undefined ||
+    updates.birthTime !== undefined ||
+    updates.birthLocation !== undefined
+
+  let recalculatedData: Record<string, any> = {}
+  if (hasBirthChanges) {
+    const existing = await prisma.userNatalChart.findFirst({
+      where: { id: chartId, userId },
+    })
+    if (!existing) {
+      throw new Error('Natal chart not found')
+    }
+
+    const nextDate = updates.birthDate ?? new Date(existing.birthDate)
+    const nextTime = updates.birthTime ?? existing.birthTime
+    const existingLoc = (existing.birthLocation || {}) as {
+      name?: string
+      lat?: number
+      lon?: number
+      latitude?: number
+      longitude?: number
+      timezone?: string
+    }
+    const nextLoc = updates.birthLocation ?? {
+      name: existingLoc.name || 'Unknown',
+      lat:
+        typeof existingLoc.lat === 'number'
+          ? existingLoc.lat
+          : typeof existingLoc.latitude === 'number'
+            ? existingLoc.latitude
+            : 0,
+      lon:
+        typeof existingLoc.lon === 'number'
+          ? existingLoc.lon
+          : typeof existingLoc.longitude === 'number'
+            ? existingLoc.longitude
+            : 0,
+      ...(existingLoc.timezone ? { timezone: existingLoc.timezone } : {}),
+    }
+
+    const natalData = calculateNatalChart({
+      date: nextDate,
+      time: nextTime,
+      latitude: nextLoc.lat,
+      longitude: nextLoc.lon,
+      timezone: nextLoc.timezone,
+    })
+    const alchmData = await calculateAlchemicalQuantities(
+      natalData.planets,
+      natalData.ascendant?.sign,
+      natalData.ascendant?.degree,
+      nextDate,
+      nextTime
+    )
+    const { dominantElement, dominantModality } = deriveElementAndModality(natalData.planets)
+    const existingPrefs =
+      existing.preferences && typeof existing.preferences === 'object'
+        ? (existing.preferences as Record<string, any>)
+        : {}
+
+    recalculatedData = {
+      birthDate: nextDate,
+      birthTime: nextTime,
+      birthLocation: nextLoc,
+      planets: natalData.planets,
+      houses: natalData.houses,
+      aspects: natalData.aspects,
+      nodes: natalData.nodes,
+      monicaConstant: alchmData.monicaConstant,
+      dominantElement: alchmData.dominantElement || dominantElement,
+      dominantModality,
+      spiritScore: alchmData.spirit,
+      essenceScore: alchmData.essence,
+      matterScore: alchmData.matter,
+      substanceScore: alchmData.substance,
+      preferences: {
+        ...existingPrefs,
+        ...(updates.preferences ?? {}),
+        physicsVersion: 'esms-v2.0',
+        esmsResidual: alchmData.residual,
+      },
+    }
+  }
+
   const chart = await prisma.userNatalChart.update({
     where: {
       id: chartId,
@@ -265,11 +362,64 @@ export async function updateNatalChart(
     },
     data: {
       ...updates,
+      ...recalculatedData,
       updatedAt: new Date(),
     },
   })
 
-  return chart as NatalChartWithTransits
+  return hydrateChartPhysicsVersion(chart)
+}
+
+/**
+ * Keep the user's primary saved natal chart in sync when their profile birth chart changes.
+ */
+export async function syncPrimaryNatalChartFromProfile(input: {
+  userId: string
+  chartName: string
+  birthDate: Date
+  birthTime: string
+  birthLocation: {
+    name: string
+    lat: number
+    lon: number
+    timezone?: string
+  }
+}): Promise<NatalChartWithTransits> {
+  const existingPrimary = await getPrimaryNatalChart(input.userId)
+  if (existingPrimary) {
+    return updateNatalChart(existingPrimary.id, input.userId, {
+      chartName: existingPrimary.chartName || input.chartName,
+      birthDate: input.birthDate,
+      birthTime: input.birthTime,
+      birthLocation: input.birthLocation,
+    })
+  }
+
+  const activeCharts = await getUserNatalCharts(input.userId, true)
+  if (activeCharts.length > 0) {
+    const target = activeCharts[0]
+    const updated = await updateNatalChart(target.id, input.userId, {
+      chartName: target.chartName || input.chartName,
+      birthDate: input.birthDate,
+      birthTime: input.birthTime,
+      birthLocation: input.birthLocation,
+    })
+    await setPrimaryChart(target.id, input.userId)
+    return { ...updated, isPrimary: true }
+  }
+
+  const created = await createNatalChart({
+    userId: input.userId,
+    chartName: input.chartName || 'My Birth Chart',
+    birthDate: input.birthDate,
+    birthTime: input.birthTime,
+    birthLocation: input.birthLocation,
+  })
+  if (!created.isPrimary) {
+    await setPrimaryChart(created.id, input.userId)
+    return { ...created, isPrimary: true }
+  }
+  return created
 }
 
 /**
@@ -287,20 +437,31 @@ export async function applyRectifiedBirthTimeToChart(
   })
   if (!existing) return null
 
-  const loc = (existing.birthLocation || {}) as { lat?: number; lon?: number }
-  const lat = typeof loc.lat === 'number' ? loc.lat : 0
-  const lon = typeof loc.lon === 'number' ? loc.lon : 0
+  const loc = (existing.birthLocation || {}) as {
+    lat?: number
+    lon?: number
+    latitude?: number
+    longitude?: number
+    timezone?: string
+  }
+  const lat =
+    typeof loc.lat === 'number' ? loc.lat : typeof loc.latitude === 'number' ? loc.latitude : 0
+  const lon =
+    typeof loc.lon === 'number' ? loc.lon : typeof loc.longitude === 'number' ? loc.longitude : 0
 
   const natalData = calculateNatalChart({
     date: existing.birthDate,
     time: rectifiedTime,
     latitude: lat,
     longitude: lon,
+    timezone: loc.timezone,
   })
   const alchmData = await calculateAlchemicalQuantities(
     natalData.planets,
     estimate.workingSign || natalData.ascendant?.sign,
-    typeof estimate.workingDegree === 'number' ? estimate.workingDegree : natalData.ascendant?.degree,
+    typeof estimate.workingDegree === 'number'
+      ? estimate.workingDegree
+      : natalData.ascendant?.degree,
     existing.birthDate,
     rectifiedTime
   )
@@ -425,11 +586,13 @@ function calculateNatalChart({
   time,
   latitude,
   longitude,
+  timezone,
 }: {
   date: Date
   time: string
   latitude: number
   longitude: number
+  timezone?: string
 }) {
   // Validate inputs
   if (!date || isNaN(date.getTime())) {
@@ -466,14 +629,16 @@ function calculateNatalChart({
     throw new Error(`Invalid time format: ${time}`)
   }
 
+  const resolvedTimezone = inferIanaTimezone({ latitude, longitude, timezone })
   const birthInfo = {
-    year: date.getFullYear(),
-    month: date.getMonth() + 1, // Convert to 1-based
-    day: date.getDate(),
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1, // Convert to 1-based
+    day: date.getUTCDate(),
     hour,
     minute,
     latitude,
     longitude,
+    timezone: resolvedTimezone,
   }
 
   // Generate horoscope with error handling
@@ -605,7 +770,11 @@ async function calculateAlchemicalQuantities(
     if (typeof planet.longitudeSpeed === 'number' && Number.isFinite(planet.longitudeSpeed)) {
       pos.longitudeSpeed = planet.longitudeSpeed
     }
-    if (typeof planet.distance === 'number' && Number.isFinite(planet.distance) && planet.distance > 0) {
+    if (
+      typeof planet.distance === 'number' &&
+      Number.isFinite(planet.distance) &&
+      planet.distance > 0
+    ) {
       pos.distance = planet.distance
     }
     v2Positions[label] = pos

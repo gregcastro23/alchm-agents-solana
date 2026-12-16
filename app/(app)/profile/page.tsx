@@ -4,17 +4,224 @@ import { prisma } from '@/lib/db'
 import ProfileOnboardingForm from '@/components/profile/onboarding-form'
 import { calculatePhiAxisIndex } from '@/lib/monica/monica-constant-validator'
 import { backend } from '@/lib/backend'
-import { getSunSign, getZodiacTheme } from '@/lib/zodiac-utils'
+import { getSunSign, getZodiacTheme, type ZodiacSign } from '@/lib/zodiac-utils'
 import { fetchRenderSupplementalData } from '@/lib/agents/render-supplemental'
 import { getProfileYieldState, type ProfileYieldState } from '@/lib/profile-yield'
 import { ProfileYieldPanel } from '@/components/profile/ProfileYieldPanel'
 import { QuickChartAttachmentGenerator } from '@/components/landing/quick-chart-attachment-generator'
 import { AlchmVesselWidget } from '@/components/AlchmVesselWidget'
-import { MeClient } from '../me/MeClient'
+import { MeClient, type SavedProfileChartSummary } from '../me/MeClient'
 import { DesktopLinkBridge } from '@/components/auth/DesktopLinkBridge'
+import {
+  computeMeanLunarNodes,
+  formatUtcOffsetForBirthMoment,
+  inferIanaTimezone,
+} from '@/lib/astrology/birth-timezone'
+import {
+  computeNatalBlueprint,
+  type NatalBlueprint,
+} from '@/lib/philosophers-stone/chart-blueprint'
+import { getUserNatalCharts } from '@/lib/services/natal-chart-storage'
 import '../me/me.css'
 
 export const dynamic = 'force-dynamic'
+
+const RENDER_SUPPLEMENTAL_TIMEOUT_MS = 3500
+
+interface NormalizedProfileBirthInfo {
+  year: number
+  month: number // 0-based (0 = Jan, 11 = Dec)
+  day: number
+  hour: number
+  minute: number
+  latitude: number
+  longitude: number
+  locationName?: string
+  timezone?: string
+}
+
+function parseTimeParts(value: unknown): { hour: number; minute: number } | null {
+  if (typeof value !== 'string') return null
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim())
+  if (!match) return null
+  const hour = parseInt(match[1], 10)
+  const minute = parseInt(match[2], 10)
+  if (
+    !Number.isFinite(hour) ||
+    !Number.isFinite(minute) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null
+  }
+  return { hour, minute }
+}
+
+function extractCalendarPartsInZone(
+  date: Date,
+  timezone?: string
+): { year: number; monthZeroBased: number; day: number } {
+  if (timezone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(date)
+      const num = (t: string) => Number(parts.find(p => p.type === t)?.value ?? NaN)
+      const year = num('year')
+      const month = num('month')
+      const day = num('day')
+      if ([year, month, day].every(Number.isFinite)) {
+        return { year, monthZeroBased: month - 1, day }
+      }
+    } catch {
+      // Fall back to UTC parts below
+    }
+  }
+  return {
+    year: date.getUTCFullYear(),
+    monthZeroBased: date.getUTCMonth(),
+    day: date.getUTCDate(),
+  }
+}
+
+function resolveBirthInfoFromSources(
+  profileBirth: unknown,
+  detailedProfile: any,
+  savedCharts: any[]
+): NormalizedProfileBirthInfo | null {
+  if (profileBirth && typeof profileBirth === 'object') {
+    const b = profileBirth as Record<string, any>
+    if (
+      typeof b.year === 'number' &&
+      typeof b.month === 'number' &&
+      typeof b.day === 'number' &&
+      typeof b.hour === 'number' &&
+      typeof b.minute === 'number'
+    ) {
+      const lat = typeof b.latitude === 'number' ? b.latitude : 0
+      const lon = typeof b.longitude === 'number' ? b.longitude : 0
+      const fallbackLoc =
+        detailedProfile?.birthLocation && typeof detailedProfile.birthLocation === 'object'
+          ? detailedProfile.birthLocation
+          : savedCharts[0]?.birthLocation
+      const locationName =
+        (typeof b.locationName === 'string' && b.locationName.trim()) ||
+        (typeof fallbackLoc?.name === 'string' && fallbackLoc.name.trim()) ||
+        undefined
+      const timezone =
+        (typeof b.timezone === 'string' && b.timezone.trim()) ||
+        (typeof fallbackLoc?.timezone === 'string' && fallbackLoc.timezone.trim()) ||
+        undefined
+
+      return {
+        year: b.year,
+        month: b.month,
+        day: b.day,
+        hour: b.hour,
+        minute: b.minute,
+        latitude: lat,
+        longitude: lon,
+        ...(locationName ? { locationName } : {}),
+        ...(timezone ? { timezone } : {}),
+      }
+    }
+  }
+
+  if (detailedProfile?.birthDate) {
+    const d = new Date(detailedProfile.birthDate)
+    if (!Number.isNaN(d.getTime())) {
+      const loc = (detailedProfile.birthLocation || {}) as Record<string, any>
+      const lat =
+        typeof loc.latitude === 'number' ? loc.latitude : typeof loc.lat === 'number' ? loc.lat : 0
+      const lon =
+        typeof loc.longitude === 'number'
+          ? loc.longitude
+          : typeof loc.lon === 'number'
+            ? loc.lon
+            : 0
+      const timezone =
+        typeof loc.timezone === 'string' && loc.timezone.trim() ? loc.timezone.trim() : undefined
+      const cal = extractCalendarPartsInZone(d, timezone)
+      const parsedTime = parseTimeParts(detailedProfile.birthTime) ?? {
+        hour: d.getUTCHours(),
+        minute: d.getUTCMinutes(),
+      }
+      const locationName =
+        typeof loc.name === 'string' && loc.name.trim() ? loc.name.trim() : undefined
+      return {
+        year: cal.year,
+        month: cal.monthZeroBased,
+        day: cal.day,
+        hour: parsedTime.hour,
+        minute: parsedTime.minute,
+        latitude: lat,
+        longitude: lon,
+        ...(locationName ? { locationName } : {}),
+        ...(timezone ? { timezone } : {}),
+      }
+    }
+  }
+
+  const primaryChart = savedCharts.find(c => c.isPrimary) ?? savedCharts[0]
+  if (primaryChart?.birthDate) {
+    const d = new Date(primaryChart.birthDate)
+    if (!Number.isNaN(d.getTime())) {
+      const loc = (primaryChart.birthLocation || {}) as Record<string, any>
+      const lat =
+        typeof loc.lat === 'number' ? loc.lat : typeof loc.latitude === 'number' ? loc.latitude : 0
+      const lon =
+        typeof loc.lon === 'number'
+          ? loc.lon
+          : typeof loc.longitude === 'number'
+            ? loc.longitude
+            : 0
+      const parsedTime = parseTimeParts(primaryChart.birthTime) ?? { hour: 12, minute: 0 }
+      const locationName =
+        typeof loc.name === 'string' && loc.name.trim() ? loc.name.trim() : undefined
+      const timezone =
+        typeof loc.timezone === 'string' && loc.timezone.trim() ? loc.timezone.trim() : undefined
+      return {
+        year: d.getUTCFullYear(),
+        month: d.getUTCMonth(),
+        day: d.getUTCDate(),
+        hour: parsedTime.hour,
+        minute: parsedTime.minute,
+        latitude: lat,
+        longitude: lon,
+        ...(locationName ? { locationName } : {}),
+        ...(timezone ? { timezone } : {}),
+      }
+    }
+  }
+
+  return null
+}
+
+async function fetchSupplementalWithTimeout(birthInfoInput: {
+  name: string
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  latitude: number
+  longitude: number
+}) {
+  try {
+    return await Promise.race([
+      fetchRenderSupplementalData(birthInfoInput as any),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), RENDER_SUPPLEMENTAL_TIMEOUT_MS)),
+    ])
+  } catch (e) {
+    console.error('Error fetching Render supplemental data:', e)
+    return null
+  }
+}
 
 export default async function ProfilePage({
   searchParams,
@@ -73,15 +280,23 @@ export default async function ProfilePage({
   }
 
   const userId = session.user.id
-  const [profile, wallet] = await Promise.all([
+  const [profile, detailedProfile, rawSavedCharts, wallet] = await Promise.all([
     prisma.profiles.findUnique({ where: { userId } }),
+    prisma.user_profiles.findUnique({ where: { userId } }).catch(() => null),
+    getUserNatalCharts(userId, true).catch(() => []),
     getProfileYieldState(userId).catch((error): ProfileYieldState | null => {
       console.error('Profile wallet load error:', error)
       return null
     }),
   ])
 
-  if (!profile?.birthInfo) {
+  const resolvedBirth = resolveBirthInfoFromSources(
+    profile?.birthInfo,
+    detailedProfile,
+    rawSavedCharts
+  )
+
+  if (!resolvedBirth) {
     return (
       <>
         {shouldLinkDesktop ? <DesktopLinkBridge /> : null}
@@ -116,84 +331,142 @@ export default async function ProfilePage({
     )
   }
 
-  let alchm: any = {}
+  const resolvedTimezone = inferIanaTimezone({
+    latitude: resolvedBirth.latitude,
+    longitude: resolvedBirth.longitude,
+    displayName: resolvedBirth.locationName,
+    timezone: resolvedBirth.timezone,
+  })
+
+  const { utcDate, offsetLabel } = formatUtcOffsetForBirthMoment({
+    year: resolvedBirth.year,
+    monthOneBased: resolvedBirth.month + 1,
+    day: resolvedBirth.day,
+    hour: resolvedBirth.hour,
+    minute: resolvedBirth.minute,
+    latitude: resolvedBirth.latitude,
+    longitude: resolvedBirth.longitude,
+    timezone: resolvedTimezone,
+    locationName: resolvedBirth.locationName,
+  })
+
+  let natalBlueprint: NatalBlueprint | null = null
   let computationError: string | null = null
-  let renderSupplemental: any = null
 
   try {
-    const birth = profile.birthInfo as any
-    if (!birth || typeof birth !== 'object') {
-      throw new Error('Invalid birth info format')
-    }
+    natalBlueprint = computeNatalBlueprint({
+      year: resolvedBirth.year,
+      month: resolvedBirth.month + 1,
+      day: resolvedBirth.day,
+      hour: resolvedBirth.hour,
+      minute: resolvedBirth.minute,
+      latitude: resolvedBirth.latitude,
+      longitude: resolvedBirth.longitude,
+      timezone: resolvedTimezone,
+    })
+  } catch (err: any) {
+    console.error('Natal blueprint computation error:', err)
+    computationError = err?.message || 'Failed to compute natal blueprint'
+  }
 
-    const requiredFields = ['year', 'month', 'day', 'hour', 'minute']
-    for (const field of requiredFields) {
-      if (typeof birth[field] !== 'number') {
-        throw new Error(`Missing or invalid ${field} in birth info`)
-      }
-    }
+  const lunarNodes = computeMeanLunarNodes(utcDate)
 
-    const birthDate = new Date(
-      Date.UTC(birth.year, birth.month, birth.day, birth.hour ?? 12, birth.minute ?? 0)
-    )
+  let alchm: any = {}
+  const [rawAlchemizeResult, renderSupplemental] = await Promise.all([
+    backend.alchemy
+      .alchemize(utcDate, resolvedBirth.latitude, resolvedBirth.longitude)
+      .catch((error: any) => {
+        console.warn(
+          'Backend alchemize unavailable; using in-process blueprint:',
+          error?.message || error
+        )
+        return null
+      }),
+    fetchSupplementalWithTimeout({
+      name: profile?.name || session.user.name || 'Subject',
+      year: resolvedBirth.year,
+      month: resolvedBirth.month,
+      day: resolvedBirth.day,
+      hour: utcDate.getUTCHours(),
+      minute: utcDate.getUTCMinutes(),
+      latitude: resolvedBirth.latitude,
+      longitude: resolvedBirth.longitude,
+    }),
+  ])
 
-    const rawAlchemize = await backend.alchemy.alchemize(
-      birthDate,
-      birth.latitude ?? 0,
-      birth.longitude ?? 0
-    )
-
-    try {
-      const birthInfoInput = {
-        name: profile.name || session.user.name || 'Subject',
-        year: birth.year,
-        month: birth.month,
-        day: birth.day,
-        hour: birth.hour ?? 12,
-        minute: birth.minute ?? 0,
-        latitude: birth.latitude ?? 0,
-        longitude: birth.longitude ?? 0,
-      }
-      renderSupplemental = await fetchRenderSupplementalData(birthInfoInput as any)
-    } catch (e) {
-      console.error('Error fetching Render supplemental data:', e)
-    }
-
+  if (rawAlchemizeResult) {
     alchm = {
       'Alchemy Effects': {
-        'Total Spirit': rawAlchemize.esms?.Spirit ?? 0,
-        'Total Essence': rawAlchemize.esms?.Essence ?? 0,
-        'Total Matter': rawAlchemize.esms?.Matter ?? 0,
-        'Total Substance': rawAlchemize.esms?.Substance ?? 0,
+        'Total Spirit': rawAlchemizeResult.esms?.Spirit ?? natalBlueprint?.esmsTotals.spirit ?? 0,
+        'Total Essence':
+          rawAlchemizeResult.esms?.Essence ?? natalBlueprint?.esmsTotals.essence ?? 0,
+        'Total Matter': rawAlchemizeResult.esms?.Matter ?? natalBlueprint?.esmsTotals.matter ?? 0,
+        'Total Substance':
+          rawAlchemizeResult.esms?.Substance ?? natalBlueprint?.esmsTotals.substance ?? 0,
       },
       'Total Effect Value': {
-        Fire: rawAlchemize.elementalProperties?.Fire ?? 0,
-        Water: rawAlchemize.elementalProperties?.Water ?? 0,
-        Air: rawAlchemize.elementalProperties?.Air ?? 0,
-        Earth: rawAlchemize.elementalProperties?.Earth ?? 0,
+        Fire:
+          rawAlchemizeResult.elementalProperties?.Fire ??
+          natalBlueprint?.elementalDistribution.Fire ??
+          0,
+        Water:
+          rawAlchemizeResult.elementalProperties?.Water ??
+          natalBlueprint?.elementalDistribution.Water ??
+          0,
+        Air:
+          rawAlchemizeResult.elementalProperties?.Air ??
+          natalBlueprint?.elementalDistribution.Air ??
+          0,
+        Earth:
+          rawAlchemizeResult.elementalProperties?.Earth ??
+          natalBlueprint?.elementalDistribution.Earth ??
+          0,
       },
-      'Dominant Element': rawAlchemize.dominantElement ?? 'Fire',
-      'Dominant Modality': rawAlchemize.dominantModality ?? 'Cardinal',
-      Heat: rawAlchemize.thermodynamicProperties?.Heat ?? 0,
-      Entropy: rawAlchemize.thermodynamicProperties?.Entropy ?? 0,
-      Reactivity: rawAlchemize.thermodynamicProperties?.Reactivity ?? 0,
-      Energy: rawAlchemize.thermodynamicProperties?.Energy ?? 0,
+      'Dominant Element':
+        rawAlchemizeResult.dominantElement ?? natalBlueprint?.dominantElement ?? 'Fire',
+      'Dominant Modality':
+        rawAlchemizeResult.dominantModality ?? natalBlueprint?.dominantModality ?? 'Cardinal',
+      Heat:
+        rawAlchemizeResult.thermodynamicProperties?.Heat ??
+        natalBlueprint?.thermodynamics.heat ??
+        0,
+      Entropy:
+        rawAlchemizeResult.thermodynamicProperties?.Entropy ??
+        natalBlueprint?.thermodynamics.entropy ??
+        0,
+      Reactivity:
+        rawAlchemizeResult.thermodynamicProperties?.Reactivity ??
+        natalBlueprint?.thermodynamics.reactivity ??
+        0,
+      Energy:
+        rawAlchemizeResult.thermodynamicProperties?.Energy ??
+        natalBlueprint?.thermodynamics.gregsEnergy ??
+        0,
     }
-  } catch (error: any) {
-    console.error('Alchemical computation error:', error)
-    computationError = error?.message || 'Failed to compute alchemical data'
+  } else if (natalBlueprint) {
+    alchm = {
+      'Alchemy Effects': natalBlueprint.alchemicalEffects,
+      'Total Effect Value': natalBlueprint.elementalDistribution,
+      'Dominant Element': natalBlueprint.dominantElement,
+      'Dominant Modality': natalBlueprint.dominantModality,
+      Heat: natalBlueprint.thermodynamics.heat,
+      Entropy: natalBlueprint.thermodynamics.entropy,
+      Reactivity: natalBlueprint.thermodynamics.reactivity,
+      Energy: natalBlueprint.thermodynamics.gregsEnergy,
+    }
+  } else {
     alchm = {
       'Alchemy Effects': {
-        'Total Spirit': 1,
-        'Total Essence': 1,
-        'Total Matter': 1,
-        'Total Substance': 1,
+        'Total Spirit': 0,
+        'Total Essence': 0,
+        'Total Matter': 0,
+        'Total Substance': 0,
       },
       'Total Effect Value': {
-        Fire: 1,
-        Water: 1,
-        Air: 1,
-        Earth: 1,
+        Fire: 0,
+        Water: 0,
+        Air: 0,
+        Earth: 0,
       },
       'Dominant Element': 'Fire',
       'Dominant Modality': 'Cardinal',
@@ -234,9 +507,37 @@ export default async function ProfilePage({
   const dominantElement = String(alchm?.['Dominant Element'] || 'Fire')
   const modality = String(alchm?.['Dominant Modality'] || '')
 
-  const birthInfo = profile.birthInfo as any
-  const sunSign = getSunSign(birthInfo.month, birthInfo.day)
+  const sunSign = ((natalBlueprint?.sunSign as ZodiacSign | undefined) ||
+    getSunSign(resolvedBirth.month, resolvedBirth.day)) as ZodiacSign
   const zodiacTheme = getZodiacTheme(sunSign)
+
+  const savedChartSummaries: SavedProfileChartSummary[] = rawSavedCharts.map(chart => {
+    const loc = (chart.birthLocation || {}) as Record<string, any>
+    return {
+      id: String(chart.id),
+      chartName: String(chart.chartName || 'Birth Chart'),
+      birthDate: new Date(chart.birthDate).toISOString(),
+      birthTime: String(chart.birthTime || '12:00'),
+      birthLocation: {
+        name: String(loc.name || 'Unknown Location'),
+        lat:
+          typeof loc.lat === 'number'
+            ? loc.lat
+            : typeof loc.latitude === 'number'
+              ? loc.latitude
+              : 0,
+        lon:
+          typeof loc.lon === 'number'
+            ? loc.lon
+            : typeof loc.longitude === 'number'
+              ? loc.longitude
+              : 0,
+        ...(typeof loc.timezone === 'string' && loc.timezone ? { timezone: loc.timezone } : {}),
+      },
+      dominantElement: String(chart.dominantElement || 'Fire'),
+      isPrimary: Boolean(chart.isPrimary),
+    }
+  })
 
   return (
     <>
@@ -265,15 +566,22 @@ export default async function ProfilePage({
         EnergyValue={EnergyValue}
         computationError={computationError}
         birthInfo={{
-          year: birthInfo.year ?? 1990,
-          month: birthInfo.month ?? 0,
-          day: birthInfo.day ?? 1,
-          hour: birthInfo.hour ?? 12,
-          minute: birthInfo.minute ?? 0,
-          latitude: birthInfo.latitude,
-          longitude: birthInfo.longitude,
+          year: resolvedBirth.year,
+          month: resolvedBirth.month,
+          day: resolvedBirth.day,
+          hour: resolvedBirth.hour,
+          minute: resolvedBirth.minute,
+          latitude: resolvedBirth.latitude,
+          longitude: resolvedBirth.longitude,
+          locationName: resolvedBirth.locationName,
+          timezone: resolvedTimezone,
         }}
-        profileName={profile.name}
+        utcBirthIso={utcDate.toISOString()}
+        timezoneOffsetLabel={offsetLabel}
+        natalBlueprint={natalBlueprint}
+        lunarNodes={lunarNodes}
+        savedCharts={savedChartSummaries}
+        profileName={profile?.name ?? session.user.name ?? null}
         renderAstrologize={renderSupplemental?.raw?.astrology_info}
         renderAlchemize={renderSupplemental?.raw?.alchemy_info}
         renderImaginizer={renderSupplemental?.raw?.imaginizer_info}

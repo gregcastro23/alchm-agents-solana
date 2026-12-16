@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { formatUtcOffsetForBirthMoment, inferIanaTimezone } from '@/lib/astrology/birth-timezone'
 import { getAlchemicalQuantitiesLegacy } from '@/lib/backend'
 import { prisma } from '@/lib/db'
 import { utcDateFromParts } from '@/lib/enhanced-astronomical-calculator'
@@ -17,6 +18,7 @@ import {
   getNatalChart,
   getPrimaryNatalChart,
   getUserNatalCharts,
+  syncPrimaryNatalChartFromProfile,
   type NatalChartWithTransits,
 } from '@/lib/services/natal-chart-storage'
 
@@ -110,7 +112,22 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
   })
 
   const { hour, minute } = parseWorkingHourMinute(score.working_time)
-  const birthDate = utcDateFromParts(input.year, input.month, input.day, hour, minute)
+  const resolvedTimezone = inferIanaTimezone({
+    latitude: input.latitude,
+    longitude: input.longitude,
+    displayName: input.locationName,
+  })
+  const { utcDate: birthDate } = formatUtcOffsetForBirthMoment({
+    year: input.year,
+    monthOneBased: input.month,
+    day: input.day,
+    hour,
+    minute,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    timezone: resolvedTimezone,
+    locationName: input.locationName,
+  })
 
   const horoscope = generateAccurateHoroscope({
     year: input.year,
@@ -120,6 +137,7 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
     minute,
     latitude: input.latitude,
     longitude: input.longitude,
+    timezone: resolvedTimezone,
   }) as Record<string, any>
 
   horoscope.ascendant = score.working_longitude
@@ -143,6 +161,7 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
     Energy: alchm?.Energy || 0,
   })
 
+  const locationDisplayName = input.locationName || 'Unknown'
   const zeroBasedMonth = input.month - 1
   const profile = await prisma.user_profiles.upsert({
     where: { userId: input.userId },
@@ -150,9 +169,10 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
       birthDate,
       birthTime: score.working_time,
       birthLocation: {
-        name: input.locationName || 'Unknown',
+        name: locationDisplayName,
         latitude: input.latitude,
         longitude: input.longitude,
+        timezone: resolvedTimezone,
       },
       natalChart: horoscope as any,
       monicaConstant: phiAxis.value,
@@ -163,9 +183,10 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
       birthDate,
       birthTime: score.working_time,
       birthLocation: {
-        name: input.locationName || 'Unknown',
+        name: locationDisplayName,
         latitude: input.latitude,
         longitude: input.longitude,
+        timezone: resolvedTimezone,
       },
       natalChart: horoscope as any,
       monicaConstant: phiAxis.value,
@@ -185,6 +206,8 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
         minute,
         latitude: input.latitude,
         longitude: input.longitude,
+        locationName: locationDisplayName,
+        timezone: resolvedTimezone,
       },
     },
     create: {
@@ -199,9 +222,28 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
         minute,
         latitude: input.latitude,
         longitude: input.longitude,
+        locationName: locationDisplayName,
+        timezone: resolvedTimezone,
       },
     },
   })
+
+  try {
+    await syncPrimaryNatalChartFromProfile({
+      userId: input.userId,
+      chartName: input.name ? `${input.name}'s Birth Chart` : 'My Birth Chart',
+      birthDate: utcDateFromParts(input.year, input.month, input.day, 0, 0),
+      birthTime: score.working_time,
+      birthLocation: {
+        name: locationDisplayName,
+        lat: input.latitude,
+        lon: input.longitude,
+        timezone: resolvedTimezone,
+      },
+    })
+  } catch (syncErr) {
+    console.warn('[rectification] non-fatal primary chart sync warning:', syncErr)
+  }
 
   return {
     ok: true as const,

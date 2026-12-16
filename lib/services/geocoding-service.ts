@@ -1,3 +1,5 @@
+import { inferIanaTimezone } from '@/lib/astrology/birth-timezone'
+
 /**
  * Geocoding Service - Location to Coordinates Conversion
  *
@@ -652,9 +654,17 @@ export function computeTimezoneMetadata(
 }
 
 function enrichGeocodeResult(result: GeocodeResult, referenceDate?: Date): GeocodeResult {
-  const fallbackTz =
-    result.timezone ??
-    (result.city ? getFallbackCoordinates(result.city.toLowerCase())?.timezone : undefined)
+  const fallbackTz = inferIanaTimezone({
+    latitude: result.latitude,
+    longitude: result.longitude,
+    country: result.country,
+    state: result.state,
+    city: result.city,
+    displayName: result.displayName || result.formattedName,
+    timezone:
+      result.timezone ??
+      (result.city ? getFallbackCoordinates(result.city.toLowerCase())?.timezone : undefined),
+  })
   const meta = computeTimezoneMetadata(result.longitude, fallbackTz, referenceDate)
   return {
     ...result,

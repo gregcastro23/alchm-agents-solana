@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,14 @@ import { Label } from '@/components/ui/label'
 import { LocationSearch, type LocationData } from '@/components/onboarding/LocationSearch'
 import { BirthTimeRectifierModal } from '@/components/rectification/BirthTimeRectifierModal'
 import type { RectifierApplyPayload } from '@/components/rectification/BirthTimeRectifierPanel'
-import { Compass } from 'lucide-react'
+import {
+  formatUtcOffsetForBirthMoment,
+  getSupportedTimezones,
+  inferIanaTimezone,
+  isValidIanaTimezone,
+} from '@/lib/astrology/birth-timezone'
+import { computeNatalBlueprint } from '@/lib/philosophers-stone/chart-blueprint'
+import { Compass, Globe2, RotateCcw, Sparkles } from 'lucide-react'
 
 type BirthInfoForm = {
   date: string // YYYY-MM-DD
@@ -17,6 +24,7 @@ type BirthInfoForm = {
   latitude: number | null
   longitude: number | null
   locationName: string
+  timezone: string
   name?: string
 }
 
@@ -27,17 +35,24 @@ export default function ProfileOnboardingForm() {
   const [success, setSuccess] = useState(false)
   const [rectifierOpen, setRectifierOpen] = useState(false)
   const [rectifiedMeta, setRectifiedMeta] = useState<RectifierApplyPayload | null>(null)
+  const [timezoneLocked, setTimezoneLocked] = useState(false)
   const [form, setForm] = useState<BirthInfoForm>({
     date: '',
     time: '12:00', // Default to noon
     latitude: null,
     longitude: null,
     locationName: '',
+    timezone: 'UTC',
     name: '',
   })
 
-  const onChange = (key: 'date' | 'time' | 'name') => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm(f => ({ ...f, [key]: e.target.value }))
+  const supportedTimezones = useMemo(() => getSupportedTimezones(), [])
+
+  const onChange =
+    (key: 'date' | 'time' | 'name' | 'timezone') => (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (key === 'timezone') setTimezoneLocked(true)
+      setForm(f => ({ ...f, [key]: e.target.value }))
+    }
 
   const onLocationSelect = (location: LocationData) => {
     setForm(f => ({
@@ -45,8 +60,65 @@ export default function ProfileOnboardingForm() {
       latitude: location.latitude,
       longitude: location.longitude,
       locationName: location.displayName,
+      timezone: timezoneLocked
+        ? f.timezone
+        : inferIanaTimezone({
+            latitude: location.latitude,
+            longitude: location.longitude,
+            city: location.city,
+            state: location.state,
+            country: location.country,
+            displayName: location.displayName,
+            timezone: location.timezone,
+          }),
     }))
   }
+
+  const offsetMeta = useMemo(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || !/^\d{2}:\d{2}$/.test(form.time)) return null
+    if (!isValidIanaTimezone(form.timezone)) return null
+    const [y, m, d] = form.date.split('-').map(Number)
+    const [hh, mm] = form.time.split(':').map(Number)
+    return formatUtcOffsetForBirthMoment({
+      year: y,
+      monthOneBased: m,
+      day: d,
+      hour: hh,
+      minute: mm,
+      latitude: form.latitude ?? undefined,
+      longitude: form.longitude ?? undefined,
+      timezone: form.timezone,
+      locationName: form.locationName,
+    })
+  }, [form.date, form.time, form.latitude, form.longitude, form.timezone, form.locationName])
+
+  const liveBlueprint = useMemo(() => {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(form.date) ||
+      !/^\d{2}:\d{2}$/.test(form.time) ||
+      form.latitude === null ||
+      form.longitude === null ||
+      !isValidIanaTimezone(form.timezone)
+    ) {
+      return null
+    }
+    const [y, m, d] = form.date.split('-').map(Number)
+    const [hh, mm] = form.time.split(':').map(Number)
+    try {
+      return computeNatalBlueprint({
+        year: y,
+        month: m,
+        day: d,
+        hour: hh,
+        minute: mm,
+        latitude: form.latitude,
+        longitude: form.longitude,
+        timezone: form.timezone,
+      })
+    } catch {
+      return null
+    }
+  }, [form.date, form.time, form.latitude, form.longitude, form.timezone])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -92,6 +164,10 @@ export default function ProfileOnboardingForm() {
         throw new Error('Please select a valid birth location with coordinates')
       }
 
+      if (!isValidIanaTimezone(form.timezone)) {
+        throw new Error('Please enter a valid IANA timezone (e.g. America/New_York)')
+      }
+
       let res: Response
       if (rectifiedMeta && rectifiedMeta.workingTime === form.time) {
         res = await fetch('/api/rectify', {
@@ -122,7 +198,7 @@ export default function ProfileOnboardingForm() {
           latitude: lat,
           longitude: lng,
           locationName: form.locationName || 'Unknown Location',
-          name: form.name || 'Explorer',
+          timezone: form.timezone.trim(),
         }
 
         res = await fetch('/api/profile', {
@@ -262,6 +338,85 @@ export default function ProfileOnboardingForm() {
               required
             />
           </div>
+
+          {/* Birth Timezone */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <Label htmlFor="birth-timezone" className="text-purple-200">
+                Birth Timezone (IANA) *
+              </Label>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setTimezoneLocked(false)
+                  setForm(f => ({
+                    ...f,
+                    timezone: inferIanaTimezone({
+                      latitude: f.latitude,
+                      longitude: f.longitude,
+                      displayName: f.locationName,
+                    }),
+                  }))
+                }}
+                className="inline-flex items-center gap-1 text-xs text-purple-300 hover:text-purple-200 underline"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                Auto-detect
+              </button>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <Input
+                id="birth-timezone"
+                list="onboarding-timezone-list"
+                value={form.timezone}
+                onChange={onChange('timezone')}
+                disabled={loading}
+                placeholder="America/New_York"
+                className="flex-1 bg-black/40 border-purple-500/30 text-zinc-100 font-mono text-sm"
+              />
+              <datalist id="onboarding-timezone-list">
+                {supportedTimezones.map(tz => (
+                  <option key={tz} value={tz} />
+                ))}
+              </datalist>
+              {offsetMeta && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-purple-500/40 bg-purple-950/50 px-3 py-2 font-mono text-xs text-purple-200 whitespace-nowrap">
+                  <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {offsetMeta.offsetLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Instant Live Big-3 Preview */}
+          {liveBlueprint && (
+            <div className="rounded-lg border border-purple-500/35 bg-purple-950/25 p-3.5">
+              <div className="flex items-center justify-between text-xs font-mono text-purple-200 mb-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Live Chart Preview
+                </span>
+                <span className="text-zinc-400">
+                  {liveBlueprint.dominantElement} · {liveBlueprint.dominantModality}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded bg-black/40 border border-white/10 p-2">
+                  <div className="text-amber-300 font-mono text-[10px]">☀️ Sun</div>
+                  <div className="font-semibold text-white">{liveBlueprint.sunSign}</div>
+                </div>
+                <div className="rounded bg-black/40 border border-white/10 p-2">
+                  <div className="text-cyan-300 font-mono text-[10px]">🌙 Moon</div>
+                  <div className="font-semibold text-white">{liveBlueprint.moonSign}</div>
+                </div>
+                <div className="rounded bg-black/40 border border-white/10 p-2">
+                  <div className="text-emerald-300 font-mono text-[10px]">↑ Rising</div>
+                  <div className="font-semibold text-white">{liveBlueprint.ascendantSign}</div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 text-sm text-red-400 bg-red-950/40 border border-red-500/30 rounded-md">

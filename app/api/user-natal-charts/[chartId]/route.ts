@@ -81,6 +81,34 @@ export async function PUT(
     if (body.description !== undefined) updates.description = body.description
     if (body.preferences !== undefined) updates.preferences = body.preferences
     if (body.notificationOn !== undefined) updates.notificationOn = body.notificationOn
+    if (body.birthDate !== undefined) {
+      const parsedDate = new Date(body.birthDate)
+      if (Number.isNaN(parsedDate.getTime())) {
+        return NextResponse.json({ error: 'Invalid birthDate format' }, { status: 400 })
+      }
+      updates.birthDate = parsedDate
+    }
+    if (body.birthTime !== undefined) {
+      if (typeof body.birthTime !== 'string' || !body.birthTime.trim()) {
+        return NextResponse.json({ error: 'Invalid birthTime format' }, { status: 400 })
+      }
+      updates.birthTime = body.birthTime.trim()
+    }
+    if (body.birthLocation !== undefined) {
+      const loc = body.birthLocation
+      if (
+        !loc ||
+        typeof loc.name !== 'string' ||
+        typeof loc.lat !== 'number' ||
+        typeof loc.lon !== 'number'
+      ) {
+        return NextResponse.json(
+          { error: 'birthLocation must include name (string), lat (number), and lon (number)' },
+          { status: 400 }
+        )
+      }
+      updates.birthLocation = loc
+    }
 
     const chart = await updateNatalChart(chartId, userId, updates)
 
