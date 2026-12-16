@@ -15,20 +15,21 @@ import { bearerToken, safeEqual } from './secure-compare'
  * privileged endpoint.
  */
 function matchesSecret(request: Request, secret: string | undefined): boolean {
-  if (!secret) return false
+  const expected = secret?.trim()
+  if (!expected) return false
   // The scheme is optional here (unchanged from the pre-constant-time version):
   // `Authorization: Bearer <secret>` and a bare `Authorization: <secret>` both count.
   const authorization = request.headers.get('authorization')
   const candidates = [
-    authorization ? (bearerToken(authorization) ?? authorization.trim()) : null,
-    request.headers.get('x-sync-secret'),
-    request.headers.get('x-internal-secret'),
+    authorization ? (bearerToken(authorization)?.trim() ?? authorization.trim()) : null,
+    request.headers.get('x-sync-secret')?.trim() ?? null,
+    request.headers.get('x-internal-secret')?.trim() ?? null,
   ]
   // Compare every candidate (constant time, length hidden) so timing does not
   // reveal which header carried the match.
   let matched = false
   for (const candidate of candidates) {
-    if (safeEqual(candidate, secret)) matched = true
+    if (safeEqual(candidate, expected)) matched = true
   }
   return matched
 }
@@ -37,7 +38,19 @@ function matchesSecret(request: Request, secret: string | undefined): boolean {
 export function hasInternalApiSecret(request: Request): boolean {
   return matchesSecret(
     request,
-    process.env.INTERNAL_API_SECRET || process.env.ALCHM_KITCHEN_SYNC_SECRET
+    process.env.INTERNAL_API_SECRET?.trim() || process.env.ALCHM_KITCHEN_SYNC_SECRET?.trim()
+  )
+}
+
+/**
+ * Cross-site profile/chart sync authorization (`alchm.kitchen` <-> `agents.alchm.kitchen`).
+ * Prefers `ALCHM_KITCHEN_SYNC_SECRET` (matching `lib/wten-profile-sync.ts` and `alchm.kitchen`),
+ * falling back to `INTERNAL_API_SECRET` only when `ALCHM_KITCHEN_SYNC_SECRET` is unset or blank.
+ */
+export function hasKitchenSyncSecret(request: Request): boolean {
+  return matchesSecret(
+    request,
+    process.env.ALCHM_KITCHEN_SYNC_SECRET?.trim() || process.env.INTERNAL_API_SECRET?.trim()
   )
 }
 

@@ -510,4 +510,83 @@ describe('internal cross-site profile-sync API (/api/internal/profile-sync)', ()
       })
     )
   })
+
+  it('prefers trimmed ALCHM_KITCHEN_SYNC_SECRET over INTERNAL_API_SECRET and rejects @agentic emails with 404 on POST', async () => {
+    const provisionMock = vi.fn().mockResolvedValue({ id: 'pa-user-1', created: false })
+    vi.doMock('@/lib/db', () => ({
+      prisma: {
+        $transaction: vi.fn(async (cb: any) => cb({})),
+        users: {
+          findUnique: vi.fn().mockResolvedValue(null),
+        },
+        user_profiles: { upsert: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
+        profiles: { upsert: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
+      },
+    }))
+    vi.doMock('@/lib/user-provisioning', () => ({ provisionPaUser: provisionMock }))
+    vi.doMock('@/lib/backend', () => ({ getAlchemicalQuantitiesLegacy: vi.fn() }))
+    vi.doMock('@/lib/services/natal-chart-storage', () => ({
+      syncPrimaryNatalChartFromProfile: vi.fn(),
+      getUserNatalCharts: vi.fn().mockResolvedValue([]),
+    }))
+
+    vi.stubEnv('ALCHM_KITCHEN_SYNC_SECRET', '  sync-secret-123  \n')
+    vi.stubEnv('INTERNAL_API_SECRET', 'distinct-backend-secret')
+
+    const mod = await import('@/app/api/internal/profile-sync/route')
+
+    // When ALCHM_KITCHEN_SYNC_SECRET is set, distinct INTERNAL_API_SECRET must fail closed
+    const wrongGet = await mod.GET(
+      new Request('http://localhost/api/internal/profile-sync?email=chef@alchm.kitchen', {
+        headers: { 'x-internal-secret': 'distinct-backend-secret' },
+      })
+    )
+    expect(wrongGet.status).toBe(401)
+
+    // Trimmed ALCHM_KITCHEN_SYNC_SECRET succeeds via X-Sync-Secret, X-Internal-Secret, and Bearer
+    for (const headers of [
+      { 'x-sync-secret': 'sync-secret-123' },
+      { 'x-internal-secret': '  sync-secret-123 ' },
+      { authorization: 'Bearer sync-secret-123' },
+    ] as Array<Record<string, string>>) {
+      const okGet = await mod.GET(
+        new Request('http://localhost/api/internal/profile-sync?email=chef@alchm.kitchen', {
+          headers,
+        })
+      )
+      expect(okGet.status).toBe(200)
+    }
+
+    // Fallback to INTERNAL_API_SECRET when ALCHM_KITCHEN_SYNC_SECRET is blank
+    vi.stubEnv('ALCHM_KITCHEN_SYNC_SECRET', '   ')
+    const fallbackGet = await mod.GET(
+      new Request('http://localhost/api/internal/profile-sync?email=chef@alchm.kitchen', {
+        headers: { authorization: 'Bearer distinct-backend-secret' },
+      })
+    )
+    expect(fallbackGet.status).toBe(200)
+
+    // Non-destructive agentic sentinel guard on POST without DB provisioning
+    const agenticPost = await mod.POST(
+      new Request('http://localhost/api/internal/profile-sync', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sync-secret': 'distinct-backend-secret',
+        },
+        body: JSON.stringify({
+          email: 'parity-probe@agentic.alchm.kitchen',
+          birthData: {
+            dateTime: '1990-07-15T14:30',
+            latitude: 41.8781,
+            longitude: -87.6298,
+            location: 'Chicago, IL',
+            timezone: 'America/Chicago',
+          },
+        }),
+      })
+    )
+    expect(agenticPost.status).toBe(404)
+    expect(provisionMock).not.toHaveBeenCalled()
+  })
 })

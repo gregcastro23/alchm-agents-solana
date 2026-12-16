@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
-import { hasInternalApiSecret } from '@/lib/security/internal-auth'
+import { hasKitchenSyncSecret } from '@/lib/security/internal-auth'
 import { provisionPaUser } from '@/lib/user-provisioning'
 import { formatUtcOffsetForBirthMoment } from '@/lib/astrology/birth-timezone'
 import { generateAccurateHoroscope } from '@/lib/monica/horoscope-generator'
@@ -200,7 +200,7 @@ function resolveNormalizedBirthInfo(profileBirth: unknown, detailedProfile: any,
 }
 
 export async function GET(req: Request) {
-  if (!hasInternalApiSecret(req)) {
+  if (!hasKitchenSyncSecret(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -270,7 +270,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!hasInternalApiSecret(req)) {
+  if (!hasKitchenSyncSecret(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -285,6 +285,13 @@ export async function POST(req: Request) {
 
   const email = parsed.data.email.trim().toLowerCase()
   const name = parsed.data.name?.trim()
+
+  if (email.endsWith('@agentic.alchm.kitchen')) {
+    return NextResponse.json(
+      { ok: false, error: 'Agentic user not provisioned via human profile sync' },
+      { status: 404 }
+    )
+  }
 
   let normalizedBirth: {
     year: number
