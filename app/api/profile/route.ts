@@ -12,6 +12,7 @@ import {
   getUserNatalCharts,
   syncPrimaryNatalChartFromProfile,
 } from '@/lib/services/natal-chart-storage'
+import { pushProfileChartToKitchen } from '@/lib/wten-profile-sync'
 
 export const revalidate = 0
 
@@ -224,10 +225,26 @@ export async function PATCH(req: Request) {
       console.warn('[api/profile] non-fatal chart sync warning:', syncErr)
     }
 
+    let userEmail = session.user.email ?? null
+    if (!userEmail && typeof prisma.users?.findUnique === 'function') {
+      const dbUser = await prisma.users
+        .findUnique({ where: { id: userId }, select: { email: true } })
+        .catch(() => null)
+      userEmail = dbUser?.email ?? null
+    }
+    const kitchenSync = await pushProfileChartToKitchen({
+      userId,
+      email: userEmail,
+      name: name ?? session.user.name ?? null,
+      birthInfo: storedBirthInfo,
+      utcDate,
+    }).catch(() => ({ synced: false }))
+
     return NextResponse.json({
       profile,
       chart: syncedChart,
       birthInfo: storedBirthInfo,
+      kitchenSync,
       calculations: {
         // Response key kept for API compatibility; the payload is the Phi Axis Index
         // analysis, not the thermodynamic Monica (lib/thermodynamics/kalchm.ts).

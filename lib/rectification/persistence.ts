@@ -21,6 +21,7 @@ import {
   syncPrimaryNatalChartFromProfile,
   type NatalChartWithTransits,
 } from '@/lib/services/natal-chart-storage'
+import { pushProfileChartToKitchen } from '@/lib/wten-profile-sync'
 
 export class RectificationEligibilityError extends Error {
   readonly score: RectifyScoreResult
@@ -243,6 +244,31 @@ export async function persistRectifiedProfile(input: PersistRectifiedProfileInpu
     })
   } catch (syncErr) {
     console.warn('[rectification] non-fatal primary chart sync warning:', syncErr)
+  }
+
+  if (typeof prisma.users?.findUnique === 'function') {
+    const dbUser = await prisma.users
+      .findUnique({ where: { id: input.userId }, select: { email: true } })
+      .catch(() => null)
+    if (dbUser?.email) {
+      await pushProfileChartToKitchen({
+        userId: input.userId,
+        email: dbUser.email,
+        name: input.name || input.userName || null,
+        birthInfo: {
+          year: input.year,
+          month: zeroBasedMonth,
+          day: input.day,
+          hour,
+          minute,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          locationName: locationDisplayName,
+          timezone: resolvedTimezone,
+        },
+        utcDate: birthDate,
+      }).catch(() => ({ synced: false }))
+    }
   }
 
   return {
