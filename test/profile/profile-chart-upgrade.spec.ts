@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   computeMeanLunarNodes,
   formatUtcOffsetForBirthMoment,
@@ -323,5 +323,191 @@ describe('natal-chart-storage UTC calendar day preservation & recalculation', ()
     const sun = saved.planets.find((p: any) => p.label === 'Sun')
     expect(sun?.sign).toBe('Capricorn')
     expect(updated.birthTime).toBe('08:15')
+  })
+})
+
+describe('multi-country geocoding timezone resolution', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('assigns per-result IANA timezones for Boston MA, Boston UK, and New Boston TX', async () => {
+    vi.resetModules()
+    const nominatimEntries = [
+      {
+        lat: '42.3588336',
+        lon: '-71.0578303',
+        display_name: 'Boston, Suffolk County, Massachusetts, United States',
+        type: 'administrative',
+        address: { city: 'Boston', state: 'Massachusetts', country: 'United States' },
+      },
+      {
+        lat: '52.9776561',
+        lon: '-0.0237985',
+        display_name: 'Boston, Lincolnshire, England, United Kingdom',
+        type: 'town',
+        address: { town: 'Boston', state: 'England', country: 'United Kingdom' },
+      },
+      {
+        lat: '33.4415086',
+        lon: '-94.4196452',
+        display_name: 'Boston, New Boston, Bowie County, Texas, United States',
+        type: 'village',
+        address: { village: 'Boston', state: 'Texas', country: 'United States' },
+      },
+    ]
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(nominatimEntries), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+    )
+
+    const { searchGeocodeLocations } = await import('@/lib/services/geocoding-service')
+    const results = await searchGeocodeLocations('Boston', 5)
+    expect(results).toHaveLength(3)
+    expect(results[0].timezone).toBe('America/New_York')
+    expect(results[1].timezone).toBe('Europe/London')
+    expect(results[2].timezone).toBe('America/Chicago')
+  })
+})
+
+describe('internal cross-site profile-sync API (/api/internal/profile-sync)', () => {
+  beforeEach(() => {
+    vi.doUnmock('@/lib/services/natal-chart-storage')
+    vi.doUnmock('@/lib/db')
+    vi.doUnmock('@/lib/backend')
+    vi.resetModules()
+    vi.stubEnv('ALCHM_KITCHEN_SYNC_SECRET', 'test-sync-secret-value')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('rejects unauthenticated requests with 401 and supports POST + GET round-trip with shared secret', async () => {
+    const userProfilesUpsert = vi.fn().mockResolvedValue({ id: 'up-1', userId: 'pa-user-1' })
+    const profilesUpsert = vi.fn().mockResolvedValue({ id: 'p-1', userId: 'pa-user-1' })
+    const syncPrimaryMock = vi.fn().mockResolvedValue({ id: 'chart-1', isPrimary: true })
+
+    vi.doMock('@/lib/db', () => ({
+      prisma: {
+        $transaction: vi.fn(async (cb: any) => cb({})),
+        users: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'pa-user-1',
+            email: 'chef@alchm.kitchen',
+            name: 'Chef Castro',
+          }),
+        },
+        user_profiles: {
+          upsert: userProfilesUpsert,
+          findUnique: vi.fn().mockResolvedValue(null),
+        },
+        profiles: {
+          upsert: profilesUpsert,
+          findUnique: vi.fn().mockResolvedValue({
+            userId: 'pa-user-1',
+            name: 'Chef Castro',
+            birthInfo: {
+              year: 1990,
+              month: 6,
+              day: 15,
+              hour: 14,
+              minute: 30,
+              latitude: 41.8781,
+              longitude: -87.6298,
+              locationName: 'Chicago, IL, USA',
+              timezone: 'America/Chicago',
+            },
+          }),
+        },
+      },
+    }))
+    vi.doMock('@/lib/user-provisioning', () => ({
+      provisionPaUser: vi.fn().mockResolvedValue({ id: 'pa-user-1', created: false }),
+    }))
+    vi.doMock('@/lib/backend', () => ({
+      getAlchemicalQuantitiesLegacy: vi.fn().mockResolvedValue({
+        'Alchemy Effects': {
+          'Total Spirit': 2.1,
+          'Total Essence': 2.4,
+          'Total Matter': 1.9,
+          'Total Substance': 2.0,
+        },
+        'Dominant Element': 'Water',
+        Heat: 0.4,
+        Entropy: 0.3,
+        Reactivity: 0.5,
+        Energy: 0.6,
+      }),
+    }))
+    vi.doMock('@/lib/services/natal-chart-storage', () => ({
+      syncPrimaryNatalChartFromProfile: syncPrimaryMock,
+      getUserNatalCharts: vi.fn().mockResolvedValue([]),
+    }))
+
+    const mod = await import('@/app/api/internal/profile-sync/route')
+
+    const unauthRes = await mod.GET(
+      new Request('http://localhost/api/internal/profile-sync?email=chef@alchm.kitchen')
+    )
+    expect(unauthRes.status).toBe(401)
+
+    const postRes = await mod.POST(
+      new Request('http://localhost/api/internal/profile-sync', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sync-secret': 'test-sync-secret-value',
+        },
+        body: JSON.stringify({
+          email: 'chef@alchm.kitchen',
+          name: 'Chef Castro',
+          birthData: {
+            dateTime: '1990-07-15T14:30',
+            latitude: 41.8781,
+            longitude: -87.6298,
+            location: 'Chicago, IL, USA',
+            timezone: 'America/Chicago',
+          },
+        }),
+      })
+    )
+    expect(postRes.status).toBe(200)
+    const postJson = await postRes.json()
+    expect(postJson.ok).toBe(true)
+    expect(postJson.birthInfo).toEqual(
+      expect.objectContaining({
+        year: 1990,
+        month: 6, // 0-based July
+        day: 15,
+        hour: 14,
+        minute: 30,
+        locationName: 'Chicago, IL, USA',
+        timezone: 'America/Chicago',
+      })
+    )
+
+    const getRes = await mod.GET(
+      new Request('http://localhost/api/internal/profile-sync?email=chef@alchm.kitchen', {
+        headers: { 'x-sync-secret': 'test-sync-secret-value' },
+      })
+    )
+    expect(getRes.status).toBe(200)
+    const getJson = await getRes.json()
+    expect(getJson.found).toBe(true)
+    expect(getJson.birthData).toEqual(
+      expect.objectContaining({
+        dateTime: '1990-07-15T14:30',
+        utcInstant: '1990-07-15T19:30:00.000Z',
+        location: 'Chicago, IL, USA',
+        timezone: 'America/Chicago',
+      })
+    )
   })
 })

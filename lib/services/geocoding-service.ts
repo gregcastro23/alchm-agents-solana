@@ -661,9 +661,7 @@ function enrichGeocodeResult(result: GeocodeResult, referenceDate?: Date): Geoco
     state: result.state,
     city: result.city,
     displayName: result.displayName || result.formattedName,
-    timezone:
-      result.timezone ??
-      (result.city ? getFallbackCoordinates(result.city.toLowerCase())?.timezone : undefined),
+    timezone: result.timezone,
   })
   const meta = computeTimezoneMetadata(result.longitude, fallbackTz, referenceDate)
   return {
@@ -746,7 +744,29 @@ export async function searchGeocodeLocations(
 
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
 
+      const country = item.address?.country
+      const state = item.address?.state
       const city = item.address?.city || item.address?.town || item.address?.village || primary
+
+      const normalizeCountry = (c?: string) => {
+        const lower = (c || '').trim().toLowerCase()
+        if (lower === 'us' || lower === 'usa' || lower === 'united states of america') {
+          return 'united states'
+        }
+        if (lower === 'uk' || lower === 'great britain') {
+          return 'united kingdom'
+        }
+        return lower
+      }
+      const fallbackMatchesItem = Boolean(
+        instantFallback?.timezone &&
+        normalizeCountry(instantFallback.country) === normalizeCountry(country) &&
+        (!instantFallback.state ||
+          !state ||
+          state.toLowerCase().includes(instantFallback.state.toLowerCase()) ||
+          instantFallback.state.toLowerCase() === state.toLowerCase())
+      )
+
       results.push(
         enrichGeocodeResult(
           {
@@ -758,9 +778,9 @@ export async function searchGeocodeLocations(
             secondary,
             type: item.type || 'city',
             city,
-            state: item.address?.state,
-            country: item.address?.country,
-            timezone: instantFallback?.timezone,
+            state,
+            country,
+            timezone: fallbackMatchesItem ? instantFallback?.timezone : undefined,
           },
           referenceDate
         )
