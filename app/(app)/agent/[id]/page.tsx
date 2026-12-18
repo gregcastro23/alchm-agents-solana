@@ -5,13 +5,27 @@ import type { Metadata } from 'next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Download, Monitor, MessageCircle, Utensils, Network, Terminal } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Download,
+  Monitor,
+  MessageCircle,
+  Utensils,
+  Network,
+  Terminal,
+} from 'lucide-react'
 import { classifyAgent } from '@/lib/agents/agent-type-model'
 import { getSpriteView } from '@/lib/agents/sprite-view'
 import { SkySpriteProfile } from '@/components/agent-profile/SkySpriteProfile'
-import { AgentAvatarControl } from '@/components/agent-profile/AgentAvatarControl'
+import { AgentPortraitTrigger } from '@/components/agent-profile/AgentPreviewDialog'
 import { loadAgentProfile, loadAgentProfileMetadata } from '@/lib/agents/agent-profile.server'
 import { AgentActivity } from '@/components/agent-profile/AgentActivity'
+import { AgentConsciousnessDetails } from '@/components/agent-profile/AgentConsciousnessDetails'
+import { AgentPentaclesZone } from '@/components/agent-profile/PentaclesZoneStatus'
+import { getHistoricalProfileCopy } from '@/lib/agents/historical/profile-copy'
+import { getAgentPreview } from '@/lib/agents/agent-preview'
+import { bestZoneId, rateAgent } from '@/lib/agents/rating'
 import type { CraftedAgent, Element } from '@/lib/agent-types'
 import {
   resolveAgentAppearance,
@@ -44,7 +58,11 @@ export async function generateMetadata({
   const { id } = await params
   const meta = await loadAgentProfileMetadata(id)
   if (!meta) return { title: 'Agent profile not found' }
-  return meta
+  return {
+    ...meta,
+    openGraph: { ...meta, type: 'profile' },
+    twitter: { ...meta, card: 'summary' },
+  }
 }
 
 const ELEMENT_TINT: Record<Element, string> = {
@@ -54,7 +72,6 @@ const ELEMENT_TINT: Record<Element, string> = {
   Earth: 'from-emerald-500/30 to-lime-500/10',
 }
 
-import { StitchProfileClient } from '@/components/agent-profile/stitch-profile-client'
 import { OmnichainSealPanel } from '@/components/alchemy/OmnichainSealPanel'
 import { getTarotRecommendations } from '@/lib/thermodynamics-to-tarot'
 import { ELEMENT_METADATA } from '@/lib/element-metadata'
@@ -150,6 +167,15 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
   const view = await loadAgentProfile(id)
   if (!view) notFound()
   const { agent, progression, restricted } = view
+  const historicalCopy = view.access === 'public' ? getHistoricalProfileCopy(agent.id) : undefined
+  const chatHref = `/gallery/chat/${agent.id}`
+  const overview = agent.synthesis || agent.personality?.core?.essence
+  const specialty = agent.specialization || agent.abilities?.specialty
+  const teachingStyle = agent.abilities?.teachingStyle
+  const wisdomDomains =
+    asList<unknown>(agent.abilities?.wisdomDomains)?.filter(
+      (domain): domain is string => typeof domain === 'string' && domain.trim().length > 0
+    ) ?? []
 
   const accent = agent.appearance?.color || '#7c3aed'
   const tint =
@@ -185,8 +211,7 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
   const meta = ELEMENT_METADATA[element as keyof typeof ELEMENT_METADATA] || ELEMENT_METADATA.Air
   const agentMonica = agent.consciousness?.monicaConstant ?? null
   const vesselAppearance = resolveAgentAppearance(agent.id)
-  const portraitSrc =
-    agent.appearance?.avatar || vesselAppearance.portraitSvgDataUri || '/avatars/default.png'
+  const preview = getAgentPreview(agent, vesselAppearance, !restricted)
   const relicLabel = vesselAppearance.signatureRelic
     ? (VESSEL_RELIC_LABELS[vesselAppearance.signatureRelic] ??
       vesselAppearance.signatureRelic.replace(/_/g, ' '))
@@ -240,55 +265,43 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
 
   return (
     <div className="cosmic-page relative min-h-screen text-foreground font-body-md overflow-x-hidden">
-      {/* Client Component for Starfield, Live Clock, and Scrolling Telemetry Logs */}
-      <StitchProfileClient
-        monicaConstant={agentMonica}
-        dominantElement={element}
-        actions={actions}
-        interactions={[]}
-      />
-
       <div className="container relative z-10 py-xxl max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop space-y-gutter">
         {/* Back navigation */}
-        <div className="flex justify-between items-center pb-md border-b border-border-gold/15 mb-lg">
+        <div className="flex items-center border-b border-border-gold pb-3">
           <Link
             href="/gallery"
-            className="font-mono-label text-mono-label text-muted-text hover:text-primary-gold flex items-center gap-xs transition-colors"
+            className="flex items-center gap-2 text-sm text-muted-text transition-colors hover:text-primary-gold"
           >
-            <span className="material-symbols-outlined text-sm">arrow_back</span>
-            <span>Return to Repository</span>
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            <span>Back to agent gallery</span>
           </Link>
-          <span className="font-mono-data text-xs text-muted-text select-none">
-            RECORD: #{agent.id.toUpperCase().slice(0, 12)}
-          </span>
         </div>
 
         {/* Hero Section */}
-        <section className="glass-panel p-lg flex flex-col md:flex-row items-center md:items-start gap-lg relative overflow-hidden bg-[#12141f]/75 border border-border-gold rounded-lg shadow-[0_0_30px_rgba(216,180,106,0.02)]">
+        <section className="glass-panel grid items-start gap-5 rounded-lg border border-border-gold p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-6 sm:p-6 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
           {/* Portrait with Element glow */}
-          <div className="relative flex-shrink-0">
-            <div
-              className={`w-40 h-40 rounded-full overflow-hidden border-2 flex items-center justify-center ${meta.glow}`}
-              style={{
-                boxShadow: `0 0 20px -2px ${meta.glowColor}`,
-              }}
-            >
-              <img
-                src={portraitSrc}
-                alt={agent.name}
-                className="w-full h-full object-cover filter grayscale hover:grayscale-0 transition-all duration-700"
+          <div className="relative justify-self-center sm:justify-self-start">
+            <div className="rounded-full" style={{ boxShadow: `0 0 20px -2px ${meta.glowColor}` }}>
+              <AgentPortraitTrigger
+                agent={preview}
+                onProfile
+                className={`block h-32 w-32 sm:h-40 sm:w-40 ${meta.glow}`}
               />
             </div>
-            <div
-              className={`absolute -bottom-2 right-4 ${meta.bg} text-background text-[10px] px-2.5 py-0.5 rounded-full font-mono-label font-bold uppercase tracking-wider`}
-            >
+            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-border-gold bg-[#0b0e19] px-2.5 py-0.5 font-mono-label text-[10px] font-bold uppercase tracking-wider text-bright-gold">
               {element}
             </div>
           </div>
 
           {/* Details */}
-          <div className="flex-grow text-center md:text-left min-w-0 z-10">
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-sm mb-xs">
+          <div className="min-w-0 text-center sm:text-left">
+            <h1 className="mb-2 break-words font-hero-title text-4xl leading-tight text-primary-gold sm:text-hero-title">
+              {agent.name}
+            </h1>
+            <p className="mb-3 break-words text-lg text-ivory-text">
+              {agent.title || 'Agent Codex'}
+            </p>
+            <div className="mb-3 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
               <Badge
                 variant="outline"
                 className="border-border-gold text-bright-gold font-mono-label text-[10px] uppercase bg-black/40"
@@ -301,12 +314,6 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
               >
                 {agent.consciousness?.dominantModality || 'Fixed'}
               </Badge>
-              <Badge
-                variant="outline"
-                className="border-border-gold text-bright-gold font-mono-label text-[10px] uppercase bg-black/40"
-              >
-                {agent.specialization || 'Alchemical Scholar'}
-              </Badge>
               {relicLabel && (
                 <Badge
                   variant="outline"
@@ -316,40 +323,44 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                 </Badge>
               )}
             </div>
-            <h1 className="font-hero-title text-hero-title text-primary-gold leading-tight mb-2 py-1">
-              {agent.name}
-            </h1>
-            <p className="font-mono-label text-mono-label text-muted-text uppercase tracking-widest mb-xs">
-              {agent.title || 'Agent Codex'}
-            </p>
-
             {/* Two-Level Progression Badges */}
-            <div className="mb-md flex flex-wrap items-center justify-center md:justify-start gap-2">
+            <div className="mb-4 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
               <VesselProgressionDisplay progression={progression} variant="card-badge" />
             </div>
 
+            {historicalCopy && (
+              <div className="mb-4 flex justify-center sm:justify-start">
+                <AgentPentaclesZone
+                  agentId={agent.id}
+                  agentName={agent.name}
+                  spacetimeIdentity={preview.spacetimeIdentity}
+                  bestFitZoneId={bestZoneId({ ratings: rateAgent(agent).ratings, seals: [] })}
+                />
+              </div>
+            )}
+
             {agent.quotes && agent.quotes.length > 0 && (
-              <blockquote className="border-l-2 border-primary-gold/40 pl-4 py-1 italic text-muted-text text-sm leading-relaxed max-w-2xl mx-auto md:mx-0">
+              <blockquote className="mx-auto max-w-2xl border-l-2 border-primary-gold/40 py-1 pl-4 text-left text-sm italic leading-relaxed text-muted-text sm:mx-0">
                 &ldquo;{agent.quotes[0]}&rdquo;
               </blockquote>
             )}
           </div>
 
           {/* Interactive Channel trigger */}
-          <div className="flex flex-col gap-2 w-full md:w-auto relative z-20">
+          <div className="flex min-w-0 flex-col gap-2 sm:col-span-2 lg:col-span-1">
             <Button
               asChild
               size="lg"
               className="bg-primary-gold hover:bg-primary-gold/80 text-background font-mono-label text-xs uppercase tracking-wider h-[44px]"
             >
-              <Link href={`/gallery/chat/${agent.id}`}>Channel this Agent ⚡</Link>
+              <Link href={chatHref}>Chat with this agent</Link>
             </Button>
             <div className="grid grid-cols-2 gap-2">
               <Button
                 asChild
                 variant="outline"
                 size="sm"
-                className="border-violet-400/40 text-violet-100 hover:border-violet-400 font-mono-label text-[10px] uppercase bg-violet-500/15 h-[36px]"
+                className="border-violet-400/40 text-violet-100 hover:border-violet-400 font-mono-label text-[10px] uppercase bg-violet-500/15 h-[36px] px-2"
               >
                 <Link href={`/vault/${agent.id}`}>
                   <MessageCircle className="w-3.5 h-3.5 mr-1" />
@@ -377,7 +388,7 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                 asChild
                 variant="outline"
                 size="sm"
-                className="flex-1 border-border-gold text-bright-gold hover:border-primary-gold font-mono-label text-[10px] uppercase bg-[#12141f]/40 h-[36px]"
+                className="flex-1 border-border-gold text-bright-gold hover:border-primary-gold font-mono-label text-[10px] uppercase bg-[#12141f]/40 h-[36px] px-2"
               >
                 <a
                   href={`alchm://install?agent=${encodeURIComponent(agent.id)}&url=${encodeURIComponent(`https://cdn.alchm.kitchen/models/alchm-agent-${element.toLowerCase()}-8b.gguf`)}`}
@@ -390,7 +401,7 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                 asChild
                 variant="outline"
                 size="sm"
-                className="flex-1 border-border-gold text-bright-gold hover:border-primary-gold font-mono-label text-[10px] uppercase bg-[#12141f]/40 h-[36px]"
+                className="flex-1 border-border-gold text-bright-gold hover:border-primary-gold font-mono-label text-[10px] uppercase bg-[#12141f]/40 h-[36px] px-2"
               >
                 <a
                   href={`https://cdn.alchm.kitchen/models/alchm-agent-${element.toLowerCase()}-8b.gguf`}
@@ -432,18 +443,109 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
               </Link>
             </div>
           </div>
-
-          {/* Background Watermark Sign Glyph */}
-          <span className="material-symbols-outlined absolute -bottom-12 -right-12 text-[180px] text-border-gold/5 pointer-events-none select-none font-light">
-            {element === 'Air'
-              ? 'air'
-              : element === 'Water'
-                ? 'water_drop'
-                : element === 'Fire'
-                  ? 'local_fire_department'
-                  : 'stars'}
-          </span>
         </section>
+
+        {(historicalCopy ||
+          overview ||
+          agent.monicaCreationStory ||
+          specialty ||
+          teachingStyle ||
+          wisdomDomains.length > 0) && (
+          <section
+            aria-labelledby="agent-overview-heading"
+            className="glass-panel rounded-lg border border-border-gold p-4 sm:p-6"
+          >
+            <h2 id="agent-overview-heading" className="font-headline-md text-2xl text-bright-gold">
+              Agent overview
+            </h2>
+            {historicalCopy && (
+              <div className="mt-3 max-w-3xl space-y-2">
+                <p className="text-base leading-relaxed text-ivory-text">
+                  {historicalCopy.summary} {historicalCopy.detail}
+                </p>
+                {historicalCopy.source && (
+                  <a
+                    href={historicalCopy.source}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-sm text-bright-gold hover:underline"
+                  >
+                    Biography source <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
+            {overview && (
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-text">{overview}</p>
+            )}
+            {(specialty || teachingStyle || wisdomDomains.length > 0) && (
+              <dl className="mt-5 grid gap-x-6 gap-y-4 border-t border-border-gold/20 pt-5 sm:grid-cols-2">
+                {specialty && (
+                  <div>
+                    <dt className="text-sm font-semibold text-muted-text">Specialty</dt>
+                    <dd className="mt-1 text-sm text-ivory-text">{specialty}</dd>
+                  </div>
+                )}
+                {teachingStyle && (
+                  <div>
+                    <dt className="text-sm font-semibold text-muted-text">Teaching style</dt>
+                    <dd className="mt-1 text-sm text-ivory-text">{teachingStyle}</dd>
+                  </div>
+                )}
+                {wisdomDomains.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-sm font-semibold text-muted-text">Conversation topics</dt>
+                    <dd>
+                      <ul className="mt-2 flex flex-wrap gap-2">
+                        {wisdomDomains.map((domain, index) => (
+                          <li
+                            key={index}
+                            className="rounded-full border border-border-gold/25 bg-black/20 px-3 py-1 text-sm text-ivory-text"
+                          >
+                            {domain}
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {agent.monicaCreationStory && (
+              <div className="mt-5 max-w-2xl border-l-2 border-border-gold/40 pl-4 text-sm leading-relaxed text-muted-text">
+                <h3 className="font-semibold text-ivory-text">Creation story</h3>
+                <p className="mt-1">{agent.monicaCreationStory}</p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {historicalCopy && (
+          <section
+            aria-labelledby="conversation-starters-heading"
+            className="glass-panel rounded-lg border border-border-gold p-4 sm:p-6"
+          >
+            <h2
+              id="conversation-starters-heading"
+              className="font-headline-md text-2xl text-bright-gold"
+            >
+              Conversation starters
+            </h2>
+            <ul className="mt-4 grid gap-2 lg:grid-cols-3">
+              {historicalCopy.starters.map((starter, index) => (
+                <li key={starter}>
+                  <Link
+                    href={`${chatHref}?starter=${index}#chat-composer`}
+                    className="flex h-full items-start justify-between gap-3 rounded-lg border border-border-gold bg-black/20 p-3 text-sm leading-relaxed text-ivory-text transition-colors hover:border-primary-gold hover:text-bright-gold"
+                  >
+                    {starter}
+                    <ArrowUpRight aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* Two-Level Vessel Progression System (Permanent Vessel Level & Dynamic Current Overall) */}
         <VesselProgressionDisplay
@@ -462,29 +564,14 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
         {/* 3-Column Codex Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter relative z-10">
           {/* Column 1: Consciousness Profile */}
-          <div className="glass-panel p-md flex flex-col justify-between bg-[#12141f]/75 border border-border-gold rounded-lg shadow-[0_0_20px_rgba(216,180,106,0.01)] min-h-[480px]">
+          <div className="glass-panel flex min-h-[480px] flex-col justify-between rounded-lg border border-border-gold p-4">
             <div>
               <span className="font-eyebrow text-eyebrow text-muted-text uppercase">
                 Consciousness Profile
               </span>
 
-              {/* Radial Chart inside stitch-profile-client will draw itself */}
-              <div id="monica-constant-container" className="my-md flex justify-center">
-                {/* Visual placeholder for server SSR layout stability */}
-                <div className="w-48 h-48 rounded-full border border-dashed border-border-gold/10 flex items-center justify-center">
-                  <div className="text-center">
-                    <span className="font-mono-data text-4xl text-bright-gold font-bold">
-                      {agentMonica === null ? 'not computed' : agentMonica.toFixed(2)}
-                    </span>
-                    <span className="text-[9px] font-mono-label text-muted-text uppercase tracking-wider block mt-1">
-                      MONICA CONSTANT
-                    </span>
-                  </div>
-                </div>
-              </div>
-
               {/* Profile Table */}
-              <div className="space-y-sm border-t border-border-gold/10 pt-md">
+              <div className="mt-3 space-y-2 border-t border-border-gold pt-3">
                 <div className="flex justify-between items-center py-xs border-b border-border-gold/5 font-mono-data text-[12px]">
                   <span className="text-muted-text uppercase font-mono-label text-[10px]">
                     Vessel Level
@@ -547,17 +634,14 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                   <span className="text-muted-text uppercase font-mono-label text-[10px]">
                     Primary Specialty
                   </span>
-                  <span className="text-bright-gold truncate max-w-[140px] text-right">
-                    {agent.specialization || agent.abilities?.specialty || 'Quantum physics'}
+                  <span className="max-w-[60%] text-right text-bright-gold">
+                    {specialty || '—'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Telemetry Logs Panel Container */}
-            <div id="telemetry-logs-target" className="mt-lg border-t border-border-gold/20 pt-md">
-              {/* Loaded dynamically by Client Component */}
-            </div>
+            <AgentConsciousnessDetails monicaConstant={agentMonica} actions={actions} />
           </div>
 
           {/* Column 2: Natal Placements */}
@@ -701,21 +785,6 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
             </span>
           </div>
         </div>
-
-        {/* Section: Biography & Details */}
-        <section className="glass-panel p-lg relative overflow-hidden bg-[#12141f]/75 border border-border-gold rounded-lg shadow-[0_0_30px_rgba(216,180,106,0.02)] z-10">
-          <span className="font-eyebrow text-eyebrow text-muted-text uppercase">
-            Archive Biography
-          </span>
-          <div className="prose prose-invert prose-sm max-w-none text-ivory-text/90 space-y-md mt-md leading-relaxed text-sm">
-            {agent.synthesis && <p>{agent.synthesis}</p>}
-            {agent.monicaCreationStory && (
-              <p className="text-muted-text italic pl-md border-l-2 border-border-gold/40 bg-black/10 py-sm rounded-r">
-                Creation story: {agent.monicaCreationStory}
-              </p>
-            )}
-          </div>
-        </section>
 
         {/* Section: Core Beliefs & Personality */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter relative z-10">

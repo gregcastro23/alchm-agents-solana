@@ -2,15 +2,14 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { getSpacetimeConfig, SPACETIME_TOKEN_STORAGE_KEY } from './config'
-// Adjust import path based on the generated TS output
 import { DbConnection } from './generated'
 
 export type SpacetimeStatus = 'disabled' | 'connecting' | 'connected' | 'degraded'
@@ -19,15 +18,18 @@ interface SpacetimeContextValue {
   connection: DbConnection | null
   status: SpacetimeStatus
   identityHex: string | null
+  retryConnection: () => void
 }
 
 const SpacetimeContext = createContext<SpacetimeContextValue>({
   connection: null,
   status: 'disabled',
   identityHex: null,
+  retryConnection: () => {},
 })
 
 const DEGRADED_AFTER_FAILURES = 3
+const CONNECT_TIMEOUT_MS = 10_000
 const BACKOFF_BASE_MS = 1_000
 const BACKOFF_CAP_MS = 30_000
 
@@ -53,82 +55,78 @@ export function SpacetimeProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SpacetimeStatus>(config ? 'connecting' : 'disabled')
   const [connection, setConnection] = useState<DbConnection | null>(null)
   const [identityHex, setIdentityHex] = useState<string | null>(null)
-
-  const failuresRef = useRef(0)
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const disposedRef = useRef(false)
-  const activeConnRef = useRef<DbConnection | null>(null)
+  const [connectionAttempt, setConnectionAttempt] = useState(0)
+  const retryConnection = useCallback(() => setConnectionAttempt(attempt => attempt + 1), [])
 
   useEffect(() => {
     if (!config) return
-    disposedRef.current = false
+    let disposed = false
+    let failures = 0
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let connectTimer: ReturnType<typeof setTimeout> | undefined
+    let activeConnection: DbConnection | undefined
 
-    const scheduleReconnect = (connectFn: () => void) => {
-      if (disposedRef.current) return
-      failuresRef.current += 1
-      if (failuresRef.current >= DEGRADED_AFTER_FAILURES) {
-        setStatus('degraded')
-      }
-      const delay = Math.min(
-        BACKOFF_CAP_MS,
-        BACKOFF_BASE_MS * 2 ** Math.min(failuresRef.current - 1, 5)
-      )
-      retryTimerRef.current = setTimeout(connectFn, delay)
-    }
+    setStatus('connecting')
+    setConnection(null)
 
     const connect = () => {
-      if (disposedRef.current) return
-      if (failuresRef.current === 0) setStatus('connecting')
+      if (disposed) return
+      let failed = false
+      const reconnect = (error?: string) => {
+        if (disposed || failed) return
+        failed = true
+        clearTimeout(connectTimer)
+        if (error) console.warn('[pa-spacetime] connection unavailable:', error)
+        setConnection(null)
+        failures += 1
+        setStatus(failures >= DEGRADED_AFTER_FAILURES ? 'degraded' : 'connecting')
+        const delay = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.min(failures - 1, 5))
+        retryTimer = setTimeout(connect, delay)
+      }
+
       try {
-        const conn = DbConnection.builder()
+        connectTimer = setTimeout(() => {
+          reconnect('Connection timed out')
+          activeConnection?.disconnect()
+        }, CONNECT_TIMEOUT_MS)
+        activeConnection = DbConnection.builder()
           .withUri(config.uri)
           .withDatabaseName(config.moduleName)
           .withToken(readStoredToken())
-          .onConnect((c, identity, token) => {
-            if (disposedRef.current) return
-            failuresRef.current = 0
+          .onConnect((nextConnection, identity, token) => {
+            if (disposed || failed) return
+            clearTimeout(connectTimer)
+            failures = 0
             storeToken(token)
             setIdentityHex(identity.toHexString())
-            setConnection(c)
+            setConnection(nextConnection)
             setStatus('connected')
           })
-          .onConnectError((_ctx, error) => {
-            if (disposedRef.current) return
-            console.warn('[pa-spacetime] connect error:', error.message)
-            setConnection(null)
-            scheduleReconnect(connect)
-          })
-          .onDisconnect(() => {
-            if (disposedRef.current) return
-            setConnection(null)
-            setStatus('connecting')
-            scheduleReconnect(connect)
-          })
+          .onConnectError((_ctx, error) => reconnect(error.message))
+          .onDisconnect(() => reconnect())
           .build()
-        activeConnRef.current = conn
       } catch (error) {
-        console.warn('[pa-spacetime] failed to build connection:', error)
-        scheduleReconnect(connect)
+        reconnect(error instanceof Error ? error.message : undefined)
       }
     }
 
     connect()
 
     return () => {
-      disposedRef.current = true
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+      disposed = true
+      clearTimeout(retryTimer)
+      clearTimeout(connectTimer)
       try {
-        activeConnRef.current?.disconnect()
+        activeConnection?.disconnect()
       } catch {
         // Already closed.
       }
-      activeConnRef.current = null
     }
-  }, [config])
+  }, [config, connectionAttempt])
 
-  const value = useMemo<SpacetimeContextValue>(
-    () => ({ connection, status, identityHex }),
-    [connection, status, identityHex]
+  const value = useMemo(
+    () => ({ connection, status, identityHex, retryConnection }),
+    [connection, status, identityHex, retryConnection]
   )
 
   return <SpacetimeContext.Provider value={value}>{children}</SpacetimeContext.Provider>
