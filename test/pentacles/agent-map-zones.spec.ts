@@ -34,13 +34,19 @@ describe('agent placement on the Pentacles map', () => {
     )
     expect(placements).toEqual(
       new Map([
-        ['plato', { handle: 'Plato', zoneId: 6, state: 'seated' }],
-        ['nikola tesla', { handle: 'Nikola Tesla', zoneId: 0, state: 'queued' }],
+        [
+          plato.toHexString(),
+          { identity: plato.toHexString(), handle: 'Plato', zoneId: 6, state: 'seated' },
+        ],
+        [
+          tesla.toHexString(),
+          { identity: tesla.toHexString(), handle: 'Nikola Tesla', zoneId: 0, state: 'queued' },
+        ],
       ])
     )
   })
 
-  it('does not attribute an ambiguous handle or a zone outside the map', () => {
+  it('keeps distinct identities that share a handle and drops zones outside the map', () => {
     const placements = collectAgentMapZones(
       [
         { handle: 'Plato', identity: plato },
@@ -49,12 +55,24 @@ describe('agent placement on the Pentacles map', () => {
       ],
       [
         { identity: plato, zoneId: 10 },
+        { identity: other, zoneId: 3 },
         { identity: curie, zoneId: 12 },
       ],
       [],
       []
     )
-    expect(placements.size).toBe(0)
+    expect(placements).toEqual(
+      new Map([
+        [
+          plato.toHexString(),
+          { identity: plato.toHexString(), handle: 'Plato', zoneId: 10, state: 'queued' },
+        ],
+        [
+          other.toHexString(),
+          { identity: other.toHexString(), handle: 'PLATO', zoneId: 3, state: 'queued' },
+        ],
+      ])
+    )
   })
 
   it('validates zone links, including both edges of the map', () => {

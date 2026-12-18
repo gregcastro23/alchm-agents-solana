@@ -9,14 +9,21 @@ import { useAgentMapZones } from '@/lib/spacetime/hooks/useAgentMapZones'
 type Props = {
   agentId: string
   agentName: string
+  spacetimeIdentity?: string
   bestFitZoneId: number
   liveZones: ReturnType<typeof useAgentMapZones>
 }
 
-export function PentaclesZoneStatus({ agentId, agentName, bestFitZoneId, liveZones }: Props) {
+export function PentaclesZoneStatus({
+  agentId,
+  agentName,
+  spacetimeIdentity,
+  bestFitZoneId,
+  liveZones,
+}: Props) {
   const match =
     liveZones.state === 'ready'
-      ? resolvePentaclesAgentPlacement(liveZones.placements, agentId, agentName)
+      ? resolvePentaclesAgentPlacement(liveZones.placements, agentId, agentName, spacetimeIdentity)
       : undefined
   const placement = match?.kind === 'matched' ? match.placement : undefined
   const refreshing = liveZones.state === 'ready' && liveZones.refreshing

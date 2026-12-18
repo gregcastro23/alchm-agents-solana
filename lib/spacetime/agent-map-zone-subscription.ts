@@ -56,7 +56,8 @@ export function subscribeToAgentMapZones(
         Array.from(snapshot.placements).every(([key, placement]) => {
           const existing = previous.placements.get(key)
           return (
-            existing?.handle === placement.handle &&
+            existing?.identity === placement.identity &&
+            existing.handle === placement.handle &&
             existing.zoneId === placement.zoneId &&
             existing.state === placement.state
           )

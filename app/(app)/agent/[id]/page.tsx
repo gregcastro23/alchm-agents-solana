@@ -333,6 +333,7 @@ export default async function AgentProfilePage({ params }: { params: Promise<{ i
                 <AgentPentaclesZone
                   agentId={agent.id}
                   agentName={agent.name}
+                  spacetimeIdentity={preview.spacetimeIdentity}
                   bestFitZoneId={bestZoneId({ ratings: rateAgent(agent).ratings, seals: [] })}
                 />
               </div>

@@ -136,7 +136,7 @@ export function PentacleZoneAgents({
 function OccupantList({ agents }: { agents: ZoneOccupant[] }) {
   return (
     <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-      {agents.map(({ agent, handle }) => {
+      {agents.map(({ agent, handle, identity: occupantIdentity }) => {
         const name = agent?.name ?? handle
         const identity = (
           <>
@@ -150,7 +150,7 @@ function OccupantList({ agents }: { agents: ZoneOccupant[] }) {
         )
         return (
           <li
-            key={agent?.id ?? handle}
+            key={agent?.id ?? occupantIdentity ?? handle}
             className="flex items-center gap-1 rounded-lg border border-violet-300/15 bg-white/[0.035] pr-1 text-sm"
           >
             {agent ? (

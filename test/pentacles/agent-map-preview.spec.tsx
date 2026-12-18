@@ -6,7 +6,17 @@ import { PentaclesZoneStatus } from '@/components/agent-profile/PentaclesZoneSta
 import PentacleSkyMap from '@/components/staking/PentacleSkyMap'
 import { PentacleZoneAgents } from '@/components/staking/PentacleZoneAgents'
 import { groupPentaclesZoneAgents } from '@/lib/pentacles/agent-map-roster'
+import { getHistoricalAgentSpacetimeIdentity } from '@/lib/pentacles/agent-identity'
 import type { AgentMapPlacement } from '@/lib/pentacles/agent-map-zones'
+
+const teslaId = getHistoricalAgentSpacetimeIdentity('nikola-tesla-1856')!
+const platoId = getHistoricalAgentSpacetimeIdentity('plato')!
+const curieId = getHistoricalAgentSpacetimeIdentity('marie-curie-1867')!
+const socratesId = getHistoricalAgentSpacetimeIdentity('socrates')!
+const confuciusId = getHistoricalAgentSpacetimeIdentity('confucius')!
+const sentinelId = 'a'.repeat(64)
+const legacyIdA = 'b'.repeat(64)
+const legacyIdB = 'c'.repeat(64)
 
 const roster = [
   {
@@ -14,16 +24,22 @@ const roster = [
     name: 'Nikola Tesla',
     portraitUrl: '/avatars/tesla.png',
     modelUrl: '/avatars/court/nikola-tesla-1856.glb',
+    spacetimeIdentity: teslaId,
   },
-  { id: 'plato', name: 'Plato', portraitUrl: '/avatars/plato.png' },
-  { id: 'marie-curie-1867', name: 'Marie Curie', portraitUrl: '/avatars/curie.png' },
+  { id: 'plato', name: 'Plato', portraitUrl: '/avatars/plato.png', spacetimeIdentity: platoId },
+  {
+    id: 'marie-curie-1867',
+    name: 'Marie Curie',
+    portraitUrl: '/avatars/curie.png',
+    spacetimeIdentity: curieId,
+  },
 ]
 const zones = groupPentaclesZoneAgents(
   [
-    { handle: 'nikola-tesla', zoneId: 0, state: 'seated' },
-    { handle: 'Plato', zoneId: 0, state: 'seated' },
-    { handle: 'Marie Curie', zoneId: 0, state: 'queued' },
-    { handle: 'Court sentinel', zoneId: 5, state: 'seated' },
+    { identity: teslaId, handle: 'nikola-tesla', zoneId: 0, state: 'seated' },
+    { identity: platoId, handle: 'Plato', zoneId: 0, state: 'seated' },
+    { identity: curieId, handle: 'Marie Curie', zoneId: 0, state: 'queued' },
+    { identity: sentinelId, handle: 'Court sentinel', zoneId: 5, state: 'seated' },
   ],
   roster
 )
@@ -69,7 +85,10 @@ describe('Pentacles map agent previews', () => {
         liveZones={{
           state: 'ready',
           placements: new Map([
-            ['nikola-tesla', { handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
+            [
+              legacyIdA,
+              { identity: legacyIdA, handle: 'nikola-tesla', zoneId: 0, state: 'seated' },
+            ],
           ]),
         }}
       />
@@ -83,13 +102,20 @@ describe('Pentacles map agent previews', () => {
 
   it('uses the same alias resolution for badges and map occupants', () => {
     const placements = new Map<string, AgentMapPlacement>([
-      ['nikola-tesla', { handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
-      ['nikola tesla', { handle: 'Nikola Tesla', zoneId: 0, state: 'seated' }],
+      [legacyIdA, { identity: legacyIdA, handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
+      [legacyIdB, { identity: legacyIdB, handle: 'Nikola Tesla', zoneId: 0, state: 'seated' }],
     ])
     const consistent = groupPentaclesZoneAgents(placements.values(), roster)
-    expect(consistent.get(0)?.seated).toEqual([{ handle: 'Nikola Tesla', agent: roster[0] }])
+    expect(consistent.get(0)?.seated).toEqual([
+      { identity: legacyIdA, handle: 'nikola-tesla', agent: roster[0] },
+    ])
 
-    placements.set('nikola tesla', { handle: 'Nikola Tesla', zoneId: 5, state: 'queued' })
+    placements.set(legacyIdB, {
+      identity: legacyIdB,
+      handle: 'Nikola Tesla',
+      zoneId: 5,
+      state: 'queued',
+    })
     const conflicting = groupPentaclesZoneAgents(placements.values(), roster)
     expect(conflicting.get(0)?.seated[0].agent).toBeUndefined()
     expect(conflicting.get(5)?.queued[0].agent).toBeUndefined()
@@ -109,10 +135,116 @@ describe('Pentacles map agent previews', () => {
     expect(screen.queryByRole('link', { name: /^Current zone/ })).toBeNull()
   })
 
+  it('keeps renamed and parenthetical historical agents bound via permanent SpacetimeDB identities', () => {
+    const confucius = {
+      id: 'confucius',
+      name: 'Confucius (Kong Qiu)',
+      portraitUrl: '/avatars/confucius.png',
+      modelUrl: '/avatars/court/confucius.glb',
+      spacetimeIdentity: confuciusId,
+    }
+    const placements = new Map<string, AgentMapPlacement>([
+      [teslaId, { identity: teslaId, handle: 'Master of Lightning', zoneId: 2, state: 'seated' }],
+      [
+        confuciusId,
+        { identity: confuciusId, handle: 'Confucius - Kong Qiu', zoneId: 7, state: 'seated' },
+      ],
+    ])
+    const grouped = groupPentaclesZoneAgents(placements.values(), [...roster, confucius])
+    expect(grouped.get(2)?.seated).toEqual([
+      { identity: teslaId, handle: 'Master of Lightning', agent: roster[0] },
+    ])
+    expect(grouped.get(7)?.seated).toEqual([
+      { identity: confuciusId, handle: 'Confucius - Kong Qiu', agent: confucius },
+    ])
+
+    const { rerender } = render(
+      <PentaclesZoneStatus
+        agentId={roster[0].id}
+        agentName={roster[0].name}
+        spacetimeIdentity={teslaId}
+        bestFitZoneId={8}
+        liveZones={{ state: 'ready', placements }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Current zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=2#pentacles-map'
+    )
+
+    rerender(
+      <PentaclesZoneStatus
+        agentId={confucius.id}
+        agentName={confucius.name}
+        spacetimeIdentity={confuciusId}
+        bestFitZoneId={8}
+        liveZones={{ state: 'ready', placements }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Current zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=7#pentacles-map'
+    )
+  })
+
+  it('prevents impostor and cross-agent handle spoofing when permanent identities exist', () => {
+    const impostorId = 'd'.repeat(64)
+    const placements = new Map<string, AgentMapPlacement>([
+      [teslaId, { identity: teslaId, handle: 'Nikola Tesla', zoneId: 0, state: 'seated' }],
+      [impostorId, { identity: impostorId, handle: 'Nikola Tesla', zoneId: 5, state: 'seated' }],
+      [socratesId, { identity: socratesId, handle: 'Plato', zoneId: 9, state: 'seated' }],
+    ])
+    const socrates = {
+      id: 'socrates',
+      name: 'Socrates',
+      portraitUrl: '/avatars/socrates.png',
+      spacetimeIdentity: socratesId,
+    }
+    const grouped = groupPentaclesZoneAgents(placements.values(), [...roster, socrates])
+    expect(grouped.get(0)?.seated).toEqual([
+      { identity: teslaId, handle: 'Nikola Tesla', agent: roster[0] },
+    ])
+    expect(grouped.get(5)?.seated).toEqual([
+      { identity: impostorId, handle: 'Nikola Tesla', agent: undefined },
+    ])
+    expect(grouped.get(9)?.seated).toEqual([
+      { identity: socratesId, handle: 'Plato', agent: socrates },
+    ])
+
+    const { rerender } = render(
+      <PentaclesZoneStatus
+        agentId={roster[0].id}
+        agentName={roster[0].name}
+        spacetimeIdentity={teslaId}
+        bestFitZoneId={8}
+        liveZones={{ state: 'ready', placements }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Current zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=0#pentacles-map'
+    )
+
+    rerender(
+      <PentaclesZoneStatus
+        agentId="plato"
+        agentName="Plato"
+        spacetimeIdentity={platoId}
+        bestFitZoneId={4}
+        liveZones={{ state: 'ready', placements }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Best-fit zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=4#pentacles-map'
+    )
+    expect(screen.getByText('No active placement')).toBeVisible()
+  })
+
   it('labels a placement while refreshing and offers a retry after a failed feed', () => {
     const props = { agentId: roster[0].id, agentName: roster[0].name, bestFitZoneId: 8 }
     const placements = new Map<string, AgentMapPlacement>([
-      ['nikola-tesla', { handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
+      [teslaId, { identity: teslaId, handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
     ])
     const retry = vi.fn()
     const { rerender } = render(

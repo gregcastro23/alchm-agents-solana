@@ -82,7 +82,12 @@ describe('live Pentacles placement subscription', () => {
       await Promise.resolve()
       expect(snapshots.at(-1)).toEqual({
         state: 'ready',
-        placements: new Map([['plato', { handle: 'Plato', zoneId: 0, state: 'queued' }]]),
+        placements: new Map([
+          [
+            '1'.repeat(64),
+            { identity: '1'.repeat(64), handle: 'Plato', zoneId: 0, state: 'queued' },
+          ],
+        ]),
       })
     } finally {
       stop()
@@ -104,7 +109,9 @@ describe('live Pentacles placement subscription', () => {
 
   it('keeps confirmed placements while changing seat subscriptions and ignores obsolete callbacks', async () => {
     const { db, subscriptions, snapshots, stop, active } = fixture()
-    const placements = new Map([['plato', { handle: 'Plato', zoneId: 5, state: 'seated' }]])
+    const placements = new Map([
+      ['1'.repeat(64), { identity: '1'.repeat(64), handle: 'Plato', zoneId: 5, state: 'seated' }],
+    ])
     try {
       subscriptions[0].apply()
       await Promise.resolve()

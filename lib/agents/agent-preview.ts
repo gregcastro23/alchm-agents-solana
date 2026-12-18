@@ -5,6 +5,7 @@ import {
   resolveAgentAppearance,
   type VesselAppearanceProfile,
 } from '@/lib/agents/vessel-appearance-manifest'
+import { getHistoricalAgentSpacetimeIdentity } from '@/lib/pentacles/agent-identity'
 
 export interface AgentPreview {
   id: string
@@ -14,6 +15,7 @@ export interface AgentPreview {
   portraitUrl?: string
   cameoUrl?: string
   modelUrl?: string
+  spacetimeIdentity?: string
 }
 
 export const AGENT_COURT_PREVIEW_IDS: ReadonlySet<string> = new Set(
@@ -42,5 +44,6 @@ export function getAgentPreview(
     portraitUrl: agent.appearance?.avatar || appearance.portraitUrl,
     cameoUrl: appearance.portraitSvgDataUri,
     modelUrl: (canViewModel ?? Boolean(copy)) ? modelUrl : undefined,
+    spacetimeIdentity: copy ? getHistoricalAgentSpacetimeIdentity(agent.id) : undefined,
   }
 }

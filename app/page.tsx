@@ -924,16 +924,14 @@ export default function LandingPage() {
               const profileHref = `/agent/${agent.id}`
               const relicLabel = formatRelicLabel(appearance.signatureRelic)
               const bio = getHistoricalProfileCopy(agent.id)?.summary
+              const preview = getAgentPreview(agent, appearance)
               return (
                 <article
                   key={agent.id}
                   className="glass-panel flex min-w-0 flex-col gap-4 rounded-xl p-5 text-left transition-colors hover:border-cosmicViolet/40 focus-within:border-cosmicViolet/40"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <AgentPortraitTrigger
-                      agent={getAgentPreview(agent, appearance)}
-                      className="h-14 w-14"
-                    />
+                    <AgentPortraitTrigger agent={preview} className="h-14 w-14" />
                     {(free || relicLabel) && (
                       <div className="flex min-w-0 flex-col items-end gap-1.5 text-right text-xs">
                         {free && (
@@ -961,6 +959,7 @@ export default function LandingPage() {
                     <PentaclesZoneStatus
                       agentId={agent.id}
                       agentName={agent.name}
+                      spacetimeIdentity={preview.spacetimeIdentity}
                       bestFitZoneId={bestFitZoneId}
                       liveZones={liveAgentZones}
                     />

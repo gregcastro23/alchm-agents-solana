@@ -1,7 +1,13 @@
 import type { AgentChart, MeleeQueue, MeleeSeat, MeleeTable } from '@/lib/spacetime/generated/types'
 import { ALL_ZONE_IDS } from '@/lib/staking/pentacle-geometry'
+import { normalizeSpacetimeIdentity } from './agent-identity'
 
-export type AgentMapPlacement = { handle: string; zoneId: number; state: 'seated' | 'queued' }
+export type AgentMapPlacement = {
+  identity: string
+  handle: string
+  zoneId: number
+  state: 'seated' | 'queued'
+}
 type MapTable = Pick<MeleeTable, 'tableId' | 'zoneId' | 'state'>
 
 export function normalizePentaclesHandle(handle: string): string {
@@ -35,7 +41,7 @@ export function collectAgentMapZones(
     if (seat.isHuman) continue
     const table = activeTables.get(seat.tableId)
     if (!table) continue
-    const identity = seat.occupant.toHexString()
+    const identity = normalizeSpacetimeIdentity(seat.occupant.toHexString())
     const previous = latestActiveTable.get(identity)
     if (!previous || table.tableId > previous.tableId) latestActiveTable.set(identity, table)
   }
@@ -43,25 +49,28 @@ export function collectAgentMapZones(
   const queuedZones = new Map(
     Array.from(queue)
       .filter(entry => ALL_ZONE_IDS.includes(entry.zoneId))
-      .map(entry => [entry.identity.toHexString(), entry.zoneId])
+      .map(entry => [normalizeSpacetimeIdentity(entry.identity.toHexString()), entry.zoneId])
   )
 
   const placements = new Map<string, AgentMapPlacement>()
-  const handles = new Set<string>()
   for (const agent of agents) {
-    const handle = normalizePentaclesHandle(agent.handle)
-    if (handles.has(handle)) {
-      placements.delete(handle)
-      continue
-    }
-    handles.add(handle)
-    const identity = agent.identity.toHexString()
+    const identity = normalizeSpacetimeIdentity(agent.identity.toHexString())
     const active = latestActiveTable.get(identity)
     const queued = queuedZones.get(identity)
-    if (active)
-      placements.set(handle, { handle: agent.handle, zoneId: active.zoneId, state: 'seated' })
-    else if (queued !== undefined) {
-      placements.set(handle, { handle: agent.handle, zoneId: queued, state: 'queued' })
+    if (active) {
+      placements.set(identity, {
+        identity,
+        handle: agent.handle,
+        zoneId: active.zoneId,
+        state: 'seated',
+      })
+    } else if (queued !== undefined) {
+      placements.set(identity, {
+        identity,
+        handle: agent.handle,
+        zoneId: queued,
+        state: 'queued',
+      })
     }
   }
   return placements
