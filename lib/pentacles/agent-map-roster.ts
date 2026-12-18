@@ -22,8 +22,9 @@ export function getPentaclesAgentHandles(id: string, name: string): string[] {
 }
 
 function resolveExpectedIdentity(id: string, spacetimeIdentity?: string): string | undefined {
-  if (spacetimeIdentity) return normalizeSpacetimeIdentity(spacetimeIdentity)
-  return getHistoricalAgentSpacetimeIdentity(id)
+  const canonicalIdentity = getHistoricalAgentSpacetimeIdentity(id)
+  if (canonicalIdentity) return canonicalIdentity
+  return spacetimeIdentity ? normalizeSpacetimeIdentity(spacetimeIdentity) : undefined
 }
 
 export function resolvePentaclesAgentPlacement(
@@ -41,6 +42,8 @@ export function resolvePentaclesAgentPlacement(
         return { kind: 'matched', placement }
       }
     }
+    // An unseated agent with a permanent identity cannot inherit a namesake's placement.
+    return { kind: 'none' }
   }
 
   const aliases = new Set(getPentaclesAgentHandles(id, name))
@@ -73,17 +76,14 @@ export function groupPentaclesZoneAgents(
   const rosterByHandle = new Map<string, AgentPreview | null>()
   for (const agent of roster) {
     const targetIdentity = resolveExpectedIdentity(agent.id, agent.spacetimeIdentity)
-    if (targetIdentity) rosterByIdentity.set(targetIdentity, agent)
+    if (targetIdentity) {
+      rosterByIdentity.set(targetIdentity, agent)
+      continue
+    }
     for (const handle of getPentaclesAgentHandles(agent.id, agent.name)) {
       const existing = rosterByHandle.get(handle)
       rosterByHandle.set(handle, existing === undefined || existing === agent ? agent : null)
     }
-  }
-
-  const claimedAgentIds = new Set<string>()
-  for (const identity of byIdentity.keys()) {
-    const directAgent = rosterByIdentity.get(identity)
-    if (directAgent) claimedAgentIds.add(directAgent.id)
   }
 
   const grouped = new Map<number, ZoneAgentRoster>()
@@ -92,7 +92,7 @@ export function groupPentaclesZoneAgents(
     let agent: AgentPreview | undefined = rosterByIdentity.get(normId)
     if (!agent && getHistoricalAgentIdBySpacetimeIdentity(normId) === undefined) {
       const candidate = rosterByHandle.get(normalizePentaclesHandle(placement.handle)) ?? undefined
-      if (candidate && !claimedAgentIds.has(candidate.id)) {
+      if (candidate) {
         const match = resolvePentaclesAgentPlacement(
           byIdentity,
           candidate.id,

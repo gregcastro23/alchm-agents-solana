@@ -85,10 +85,7 @@ describe('Pentacles map agent previews', () => {
         liveZones={{
           state: 'ready',
           placements: new Map([
-            [
-              legacyIdA,
-              { identity: legacyIdA, handle: 'nikola-tesla', zoneId: 0, state: 'seated' },
-            ],
+            [teslaId, { identity: teslaId, handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
           ]),
         }}
       />
@@ -100,29 +97,30 @@ describe('Pentacles map agent previews', () => {
     )
   })
 
-  it('uses the same alias resolution for badges and map occupants', () => {
+  it('uses the same legacy alias resolution for unbound agents in badges and map occupants', () => {
+    const legacyAgent = { id: 'legacy-agent-1856', name: 'Legacy Agent' }
     const placements = new Map<string, AgentMapPlacement>([
-      [legacyIdA, { identity: legacyIdA, handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
-      [legacyIdB, { identity: legacyIdB, handle: 'Nikola Tesla', zoneId: 0, state: 'seated' }],
+      [legacyIdA, { identity: legacyIdA, handle: 'legacy-agent', zoneId: 0, state: 'seated' }],
+      [legacyIdB, { identity: legacyIdB, handle: 'Legacy Agent', zoneId: 0, state: 'seated' }],
     ])
-    const consistent = groupPentaclesZoneAgents(placements.values(), roster)
+    const consistent = groupPentaclesZoneAgents(placements.values(), [legacyAgent])
     expect(consistent.get(0)?.seated).toEqual([
-      { identity: legacyIdA, handle: 'nikola-tesla', agent: roster[0] },
+      { identity: legacyIdA, handle: 'legacy-agent', agent: legacyAgent },
     ])
 
     placements.set(legacyIdB, {
       identity: legacyIdB,
-      handle: 'Nikola Tesla',
+      handle: 'Legacy Agent',
       zoneId: 5,
       state: 'queued',
     })
-    const conflicting = groupPentaclesZoneAgents(placements.values(), roster)
+    const conflicting = groupPentaclesZoneAgents(placements.values(), [legacyAgent])
     expect(conflicting.get(0)?.seated[0].agent).toBeUndefined()
     expect(conflicting.get(5)?.queued[0].agent).toBeUndefined()
     render(
       <PentaclesZoneStatus
-        agentId={roster[0].id}
-        agentName={roster[0].name}
+        agentId={legacyAgent.id}
+        agentName={legacyAgent.name}
         bestFitZoneId={8}
         liveZones={{ state: 'ready', placements }}
       />
@@ -240,6 +238,54 @@ describe('Pentacles map agent previews', () => {
     )
     expect(screen.getByText('No active placement')).toBeVisible()
   })
+
+  it.each([
+    ['Nikola Tesla', 'seated'],
+    ['nikola-tesla', 'queued'],
+    ['nikola-tesla-1856', 'seated'],
+  ] as const)(
+    'keeps an impostor using %s unbound when Tesla has no placement (%s)',
+    (handle, state) => {
+      const impostorId = 'd'.repeat(64)
+      const placements = new Map<string, AgentMapPlacement>([
+        [impostorId, { identity: impostorId, handle, zoneId: 5, state }],
+      ])
+      const grouped = groupPentaclesZoneAgents(placements.values(), roster)
+      expect(grouped.get(5)?.[state]).toEqual([{ identity: impostorId, handle, agent: undefined }])
+
+      const { rerender } = render(
+        <PentaclesZoneStatus
+          agentId={roster[0].id}
+          agentName={roster[0].name}
+          bestFitZoneId={8}
+          liveZones={{ state: 'ready', placements }}
+        />
+      )
+      expect(screen.getByRole('link', { name: /^Best-fit zone/ })).toHaveAttribute(
+        'href',
+        '/pentacles?zone=8#pentacles-map'
+      )
+      expect(screen.getByText('No active placement')).toBeVisible()
+      expect(screen.queryByRole('link', { name: /^(?:Current|Queued) zone/ })).toBeNull()
+
+      // The canonical registry is authoritative even if a preview carries an outdated identity.
+      const stalePreview = { ...roster[0], spacetimeIdentity: impostorId }
+      expect(groupPentaclesZoneAgents(placements.values(), [stalePreview]).get(5)?.[state]).toEqual(
+        [{ identity: impostorId, handle, agent: undefined }]
+      )
+      rerender(
+        <PentaclesZoneStatus
+          agentId={stalePreview.id}
+          agentName={stalePreview.name}
+          spacetimeIdentity={stalePreview.spacetimeIdentity}
+          bestFitZoneId={8}
+          liveZones={{ state: 'ready', placements }}
+        />
+      )
+      expect(screen.getByText('No active placement')).toBeVisible()
+      expect(screen.queryByRole('link', { name: /^(?:Current|Queued) zone/ })).toBeNull()
+    }
+  )
 
   it('labels a placement while refreshing and offers a retry after a failed feed', () => {
     const props = { agentId: roster[0].id, agentName: roster[0].name, bestFitZoneId: 8 }
