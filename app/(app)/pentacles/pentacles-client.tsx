@@ -1,10 +1,16 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Box } from 'lucide-react'
 import useLiveEphemeris from '@/lib/spacetime/hooks/useLiveEphemeris'
 import useLiveStars from '@/lib/spacetime/hooks/useLiveStars'
 import useLiveZones from '@/lib/spacetime/hooks/useLiveZones'
+import { useAgentMapZones } from '@/lib/spacetime/hooks/useAgentMapZones'
 import PentacleSkyMap from '@/components/staking/PentacleSkyMap'
+import { PentacleZoneAgents } from '@/components/staking/PentacleZoneAgents'
+import { PENTACLES_COURT_URL } from '@/components/agent-profile/AgentPreviewDialog'
+import type { AgentPreview } from '@/lib/agents/agent-preview'
+import { groupPentaclesZoneAgents } from '@/lib/pentacles/agent-map-roster'
 import StarStakePanel from '@/components/staking/StarStakePanel'
 import ZonePoolsPanel from '@/components/staking/ZonePoolsPanel'
 import ZonePoolLP from '@/components/staking/ZonePoolLP'
@@ -34,16 +40,28 @@ import type {
 
 const DEFAULT_OBSERVER: ObserverLocation = { lat: 40.7128, lon: -74.006 } // NYC (EthGlobal)
 
-export default function PentaclesClient() {
+export default function PentaclesClient({
+  initialZoneId,
+  agentRoster,
+}: {
+  initialZoneId: number | null
+  agentRoster: readonly AgentPreview[]
+}) {
   const { stars, isLive: starsLive } = useLiveStars()
   const { zones } = useLiveZones()
   const { planetaryPositions } = useLiveEphemeris()
+  const liveAgentZones = useAgentMapZones()
+  const placements = liveAgentZones.state === 'ready' ? liveAgentZones.placements : null
+  const agentsByZone = useMemo(
+    () => groupPentaclesZoneAgents(placements?.values() ?? [], agentRoster),
+    [placements, agentRoster]
+  )
 
   const [observer, setObserver] = useState<ObserverLocation | null>(DEFAULT_OBSERVER)
   const [geoState, setGeoState] = useState<'idle' | 'ok' | 'denied'>('idle')
   const [natalElement, setNatalElement] = useState<Element | ''>('')
   const [selectedHipId, setSelectedHipId] = useState<number | null>(null)
-  const [selectedZoneId, setSelectedZoneId] = useState<number | null>(null)
+  const [selectedZoneId, setSelectedZoneId] = useState(initialZoneId)
   const [now, setNow] = useState<Date>(() => new Date(0))
   const [swapOpen, setSwapOpen] = useState(false)
 
@@ -181,6 +199,11 @@ export default function PentaclesClient() {
     }
   }
 
+  const inspectZone = (zoneId: number) => {
+    setSelectedZoneId(zoneId)
+    requestAnimationFrame(() => document.getElementById('zone-agents-title')?.focus())
+  }
+
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', padding: '24px 18px', color: '#e7e9ff' }}>
       <header style={{ marginBottom: 16 }}>
@@ -214,7 +237,19 @@ export default function PentaclesClient() {
       </header>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
-        <div style={{ flex: '1 1 520px', minWidth: 320 }}>
+        <div id="pentacles-map" className="scroll-mt-24" style={{ flex: '1 1 520px', minWidth: 0 }}>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-headline-md text-xl text-ivory-text">Pentacles map</h2>
+            <a
+              href={PENTACLES_COURT_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-violet-300/30 bg-violet-400/10 px-2.5 py-1.5 text-sm text-violet-100 hover:bg-violet-400/20"
+            >
+              <Box aria-hidden="true" className="h-4 w-4" /> 3D Agent Court
+              <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </a>
+          </div>
           <PentacleSkyMap
             stars={stars}
             zones={zones}
@@ -227,8 +262,10 @@ export default function PentaclesClient() {
             activations={sky.activations}
             selectedHipId={selectedHipId}
             selectedZoneId={selectedZoneId}
+            agentsByZone={agentsByZone}
             onSelectStar={setSelectedHipId}
             onSelectZone={setSelectedZoneId}
+            onInspectZone={inspectZone}
           />
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 8, fontSize: 12 }}>
             {ALL_ELEMENTS.map(el => (
@@ -256,12 +293,19 @@ export default function PentaclesClient() {
               : 'awaiting live ephemeris'}{' '}
             · {sky.activations.length} on ascendant
           </div>
+          <PentacleZoneAgents
+            zones={agentsByZone}
+            selectedZone={selectedZoneId}
+            state={liveAgentZones.state}
+            onClear={() => setSelectedZoneId(null)}
+            onRetry={liveAgentZones.retry}
+          />
         </div>
 
         <div
           style={{
             flex: '1 1 320px',
-            minWidth: 300,
+            minWidth: 'min(100%, 300px)',
             display: 'flex',
             flexDirection: 'column',
             gap: 16,
@@ -313,7 +357,16 @@ export default function PentaclesClient() {
           />
 
           <ZoneDetailCard
-            zone={selectedZoneId != null ? (sky.zones.get(selectedZoneId) ?? null) : null}
+            zone={
+              selectedZoneId === null
+                ? null
+                : (sky.zones.get(selectedZoneId) ?? {
+                    zoneId: selectedZoneId,
+                    boost: 1,
+                    pools: [],
+                    planets: [],
+                  })
+            }
             liveZone={zones.find(z => z.zoneId === selectedZoneId) ?? null}
             onProvide={handleScrollToLP}
           />

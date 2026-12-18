@@ -122,6 +122,28 @@ const nextConfig = {
       return config
     }
 
+    // Next already keeps an in-memory development cache. Packing the shared wallet
+    // bundles into its filesystem cache makes local compilation and requests stall.
+    if (dev) config.cache = false
+
+    // The wallet SDKs make the App Router layout chunk large enough that Webpack
+    // spends significant time copying its output buffers. Split the dev entries
+    // while keeping the standard Next runtime and production chunking intact.
+    if (dev && !isServer) {
+      config.optimization.splitChunks = {
+        chunks: chunk => chunk.name?.startsWith('app/'),
+        maxSize: 2 * 1024 * 1024,
+        cacheGroups: {
+          default: false,
+          defaultVendors: {
+            test: /[\\/]node_modules[\\/]/,
+            minChunks: 2,
+            reuseExistingChunk: true,
+          },
+        },
+      }
+    }
+
     // Basic fallbacks for browser environment
     if (!isServer) {
       config.resolve.fallback = {

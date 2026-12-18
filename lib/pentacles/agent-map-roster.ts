@@ -1,0 +1,46 @@
+import type { AgentPreview } from '@/lib/agents/agent-preview'
+import { normalizePentaclesHandle, type AgentMapPlacement } from './agent-map-zones'
+
+export interface ZoneOccupant {
+  handle: string
+  agent?: AgentPreview
+}
+
+export interface ZoneAgentRoster {
+  seated: ZoneOccupant[]
+  queued: ZoneOccupant[]
+}
+
+export function getPentaclesAgentHandles(id: string, name: string): string[] {
+  return [name, id, id.replace(/-\d{3,4}$/, '')].map(normalizePentaclesHandle)
+}
+
+export function groupPentaclesZoneAgents(
+  placements: Iterable<AgentMapPlacement>,
+  roster: readonly AgentPreview[]
+): Map<number, ZoneAgentRoster> {
+  const byHandle = new Map<string, AgentPreview | null>()
+  for (const agent of roster) {
+    for (const handle of getPentaclesAgentHandles(agent.id, agent.name)) {
+      const existing = byHandle.get(handle)
+      byHandle.set(handle, existing === undefined || existing === agent ? agent : null)
+    }
+  }
+
+  const grouped = new Map<number, ZoneAgentRoster>()
+  for (const { handle, zoneId, state } of placements) {
+    const zone = grouped.get(zoneId) ?? { seated: [], queued: [] }
+    zone[state].push({
+      handle,
+      agent: byHandle.get(normalizePentaclesHandle(handle)) ?? undefined,
+    })
+    if (!grouped.has(zoneId)) grouped.set(zoneId, zone)
+  }
+
+  for (const zone of grouped.values()) {
+    for (const agents of [zone.seated, zone.queued]) {
+      agents.sort((a, b) => (a.agent?.name ?? a.handle).localeCompare(b.agent?.name ?? b.handle))
+    }
+  }
+  return grouped
+}

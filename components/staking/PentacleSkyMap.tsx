@@ -1,6 +1,12 @@
 'use client'
 
 import { useMemo } from 'react'
+import Link from 'next/link'
+import { Box } from 'lucide-react'
+import { AgentPortrait } from '@/components/agent-profile/AgentPortrait'
+import { AgentPreviewDialog } from '@/components/agent-profile/AgentPreviewDialog'
+import { ZONE_AGENTS_ID } from '@/components/staking/PentacleZoneAgents'
+import type { ZoneAgentRoster } from '@/lib/pentacles/agent-map-roster'
 import { starAltitude } from '@/lib/staking/visibility'
 import { eclipticToHorizontal } from '@/lib/staking/astro'
 import {
@@ -9,6 +15,7 @@ import {
   SPIRE_TIPS,
   diskToScreen,
   zoneKind,
+  zonePolygon,
   zoneScreenPath,
 } from '@/lib/staking/pentacle-geometry'
 import { ELEMENT_COLOR, PLANET_ELEMENT, PLANET_GLYPH } from '@/lib/staking/ui'
@@ -32,8 +39,10 @@ interface PentacleSkyMapProps {
   activations: StarActivation[]
   selectedHipId: number | null
   selectedZoneId: number | null
+  agentsByZone: ReadonlyMap<number, ZoneAgentRoster>
   onSelectStar: (hipId: number) => void
   onSelectZone: (zoneId: number) => void
+  onInspectZone: (zoneId: number) => void
 }
 
 function altAzToScreen(altDeg: number, azDeg: number): [number, number] {
@@ -58,8 +67,10 @@ export default function PentacleSkyMap({
   activations = [],
   selectedHipId,
   selectedZoneId,
+  agentsByZone,
   onSelectStar,
   onSelectZone,
+  onInspectZone,
 }: PentacleSkyMapProps) {
   const zoneById = useMemo(() => new Map((zones ?? []).map(z => [z.zoneId, z])), [zones])
   const maxControl = useMemo(
@@ -67,6 +78,10 @@ export default function PentacleSkyMap({
     [zones]
   )
   const activatedIds = useMemo(() => new Set((activations ?? []).map(a => a.hipId)), [activations])
+  const occupiedZones = useMemo(
+    () => Array.from(agentsByZone).filter(([, roster]) => roster.seated.length > 0),
+    [agentsByZone]
+  )
 
   const placedStars = useMemo(() => {
     return stars.map(star => {
@@ -91,7 +106,7 @@ export default function PentacleSkyMap({
     return { x, y, az: h.azDeg }
   }, [observer, ascDeg, now])
 
-  return (
+  const skyMap = (
     <svg
       viewBox="0 0 600 600"
       width="100%"
@@ -131,11 +146,22 @@ export default function PentacleSkyMap({
             d={zoneScreenPath(zoneId, CX, CY, R)}
             fill={fill}
             fillOpacity={opacity}
-            stroke={boost > 1.05 ? '#ffe9a8' : selected ? '#ffffff' : '#7a80c8'}
-            strokeOpacity={boost > 1.05 ? 0.85 : selected ? 0.9 : 0.4}
+            aria-current={selected ? 'true' : undefined}
+            aria-controls={ZONE_AGENTS_ID}
+            aria-label={`Select zone ${zoneId} · ${zoneKind(zoneId)}`}
+            role="button"
+            tabIndex={0}
+            stroke={selected ? '#ffffff' : boost > 1.05 ? '#ffe9a8' : '#7a80c8'}
+            strokeOpacity={selected ? 0.9 : boost > 1.05 ? 0.85 : 0.4}
             strokeWidth={boost > 1.05 || selected ? 1.6 : zoneKind(zoneId) === 'Crown' ? 1.2 : 0.7}
             style={{ cursor: 'pointer' }}
             onClick={() => onSelectZone(zoneId)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onInspectZone(zoneId)
+              }
+            }}
           >
             <title>
               {`Zone ${zoneId} · ${zoneKind(zoneId)}${z?.owner ? ` · ${z.owner} (control ${z.control})` : ''}${boost > 1.05 ? ` · boost ×${boost.toFixed(2)}` : ''}`}
@@ -257,5 +283,97 @@ export default function PentacleSkyMap({
 
       <circle cx={CX} cy={CY} r={2} fill="#8b91d8" />
     </svg>
+  )
+
+  return (
+    <div className="relative mx-auto max-w-[600px]">
+      {skyMap}
+      <div
+        className="pointer-events-none absolute inset-0"
+        role="group"
+        aria-label="Seated agents by zone"
+      >
+        {occupiedZones.map(([zoneId, roster]) => {
+          const [first, ...others] = roster.seated
+          if (!first) return null
+          const vertices = zonePolygon(zoneId)
+          const [cx, cy] = diskToScreen(
+            vertices.reduce((sum, [x]) => sum + x, 0) / vertices.length,
+            vertices.reduce((sum, [, y]) => sum + y, 0) / vertices.length,
+            CX,
+            CY,
+            R
+          )
+          const name = first.agent?.name ?? first.handle
+          const selected = selectedZoneId === zoneId
+          const marker = (
+            <>
+              <AgentPortrait
+                src={first.agent?.portraitUrl}
+                name={name}
+                className={`h-10 w-10 rounded-full border-2 object-cover shadow-md shadow-black/70 sm:h-11 sm:w-11 ${selected ? 'border-amber-200' : 'border-violet-300/80'}`}
+              />
+              <span
+                className={`absolute left-1/2 top-full z-10 mt-0.5 -translate-x-1/2 rounded bg-[#090b17]/95 px-1.5 py-0.5 text-center text-[10px] font-medium leading-tight text-white shadow-sm group-hover:block group-focus-visible:block sm:block ${selected || occupiedZones.length <= 4 ? 'block' : 'hidden'}`}
+                style={{ width: 'max-content', maxWidth: '5.25rem' }}
+              >
+                {name}
+              </span>
+            </>
+          )
+          return (
+            <div
+              key={zoneId}
+              className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 hover:z-30 focus-within:z-30 ${selected ? 'z-20' : 'z-10'}`}
+              style={{ left: `${cx / 6}%`, top: `${cy / 6}%` }}
+            >
+              {first.agent ? (
+                <Link
+                  href={`/agent/${encodeURIComponent(first.agent.id)}`}
+                  aria-label={`View ${name}’s profile`}
+                  className="group relative block rounded-full focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-amber-200"
+                  prefetch={false}
+                >
+                  {marker}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Inspect ${name} in zone ${zoneId}`}
+                  aria-controls={ZONE_AGENTS_ID}
+                  className="group relative block rounded-full"
+                  onClick={() => onInspectZone(zoneId)}
+                >
+                  {marker}
+                </button>
+              )}
+              {first.agent?.modelUrl && (
+                <AgentPreviewDialog agent={first.agent} initialMedia="model">
+                  <button
+                    type="button"
+                    aria-label={`Preview 3D model of ${name}`}
+                    title="3D avatar preview"
+                    className="absolute -left-3 -top-1 grid h-6 w-6 place-items-center rounded-full border border-violet-300/60 bg-[#211743] text-violet-100 hover:bg-violet-700 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-amber-200"
+                  >
+                    <Box aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </AgentPreviewDialog>
+              )}
+              {!!others.length && (
+                <button
+                  type="button"
+                  onClick={() => onInspectZone(zoneId)}
+                  aria-label={`Show all ${roster.seated.length} agents in zone ${zoneId}`}
+                  aria-controls={ZONE_AGENTS_ID}
+                  className="absolute -right-3 -top-1 grid h-6 min-w-6 place-items-center rounded-full border border-violet-300/60 bg-[#211743] px-1 text-[10px] font-bold text-white hover:bg-violet-700"
+                >
+                  +{others.length}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }
