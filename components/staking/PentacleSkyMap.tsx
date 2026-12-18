@@ -348,7 +348,7 @@ export default function PentacleSkyMap({
                 </button>
               )}
               {first.agent?.modelUrl && (
-                <AgentPreviewDialog agent={first.agent} initialMedia="model">
+                <AgentPreviewDialog key={first.agent.id} agent={first.agent} initialMedia="model">
                   <button
                     type="button"
                     aria-label={`Preview 3D model of ${name}`}

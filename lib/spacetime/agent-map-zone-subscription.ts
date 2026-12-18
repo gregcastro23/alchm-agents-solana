@@ -7,7 +7,13 @@ import { tables, type DbConnection, type SubscriptionHandle } from '@/lib/spacet
 
 export type AgentMapZoneState =
   | { state: 'loading' | 'unavailable' }
-  | { state: 'ready'; placements: Map<string, AgentMapPlacement> }
+  | { state: 'ready'; placements: Map<string, AgentMapPlacement>; refreshing?: true }
+
+interface SeatScope {
+  key: string
+  tableIds: Set<bigint>
+  subscription?: SubscriptionHandle
+}
 
 const SUBSCRIPTION_TIMEOUT_MS = 15_000
 
@@ -18,35 +24,73 @@ export function subscribeToAgentMapZones(
   const { agent_chart, melee_queue, melee_seat, melee_table } = connection.db
   const observed = [agent_chart, melee_queue, melee_seat, melee_table]
   let baseSubscription: SubscriptionHandle | undefined
-  let seatSubscription: SubscriptionHandle | undefined
-  let seatScope: { key: string; applied: boolean } | undefined
+  let activeScope: SeatScope | undefined
+  let pendingScope: SeatScope | undefined
+  let lastSnapshot: AgentMapZoneState | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let baseApplied = false
   let syncQueued = false
   let stopped = false
 
+  function unsubscribe(subscription?: SubscriptionHandle) {
+    if (!subscription || subscription.isEnded()) return
+    try {
+      subscription.unsubscribe()
+    } catch {
+      // The connection may close while its subscriptions are being released.
+    }
+  }
+
+  function clearWatchdog() {
+    clearTimeout(timeout)
+    timeout = undefined
+  }
+
+  function publish(snapshot: AgentMapZoneState) {
+    if (lastSnapshot?.state === snapshot.state) {
+      if (lastSnapshot.state !== 'ready' || snapshot.state !== 'ready') return
+      const previous = lastSnapshot
+      if (
+        previous.refreshing === snapshot.refreshing &&
+        previous.placements.size === snapshot.placements.size &&
+        Array.from(snapshot.placements).every(([key, placement]) => {
+          const existing = previous.placements.get(key)
+          return (
+            existing?.handle === placement.handle &&
+            existing.zoneId === placement.zoneId &&
+            existing.state === placement.state
+          )
+        })
+      )
+        return
+    }
+    lastSnapshot = snapshot
+    onSnapshot(snapshot)
+  }
+
   function stop() {
     if (stopped) return
     stopped = true
-    clearTimeout(timeout)
+    clearWatchdog()
     for (const table of observed) {
       table.removeOnInsert(scheduleSync)
       table.removeOnUpdate(scheduleSync)
       table.removeOnDelete(scheduleSync)
     }
-    if (baseSubscription && !baseSubscription.isEnded()) baseSubscription.unsubscribe()
-    if (seatSubscription && !seatSubscription.isEnded()) seatSubscription.unsubscribe()
+    unsubscribe(baseSubscription)
+    unsubscribe(activeScope?.subscription)
+    unsubscribe(pendingScope?.subscription)
   }
 
   function fail() {
     if (stopped) return
     stop()
-    onSnapshot({ state: 'unavailable' })
+    publish({ state: 'unavailable' })
   }
 
   function startTimeout() {
-    clearTimeout(timeout)
-    timeout = setTimeout(fail, SUBSCRIPTION_TIMEOUT_MS)
+    // Changes to the requested scope must not indefinitely postpone its deadline.
+    if (timeout === undefined) timeout = setTimeout(fail, SUBSCRIPTION_TIMEOUT_MS)
   }
 
   function sync() {
@@ -55,42 +99,54 @@ export function subscribeToAgentMapZones(
       .map(table => table.tableId)
     const key = activeIds.map(String).sort().join(',')
 
-    if (key !== seatScope?.key) {
-      // The table cache supplies the current IDs. The indexed seat queries skip completed games.
-      const scope = { key, applied: activeIds.length === 0 }
-      seatScope = scope
-      if (seatSubscription && !seatSubscription.isEnded()) seatSubscription.unsubscribe()
-      seatSubscription = undefined
-
-      if (!scope.applied) {
-        onSnapshot({ state: 'loading' })
-        startTimeout()
-        seatSubscription = connection
-          .subscriptionBuilder()
-          .onApplied(() => {
-            if (seatScope !== scope) return
-            scope.applied = true
-            scheduleSync()
-          })
-          .onError(() => {
-            if (seatScope === scope) fail()
-          })
-          .subscribe(
-            activeIds.map(tableId =>
-              tables.melee_seat.where(seat => seat.tableId.eq(tableId).and(seat.isHuman.eq(false)))
-            )
-          )
-      }
+    if (pendingScope && pendingScope.key !== key) {
+      const obsolete = pendingScope
+      pendingScope = undefined
+      unsubscribe(obsolete.subscription)
     }
 
-    if (!seatScope?.applied) return
-    clearTimeout(timeout)
-    onSnapshot({
+    if (activeIds.length === 0) {
+      unsubscribe(activeScope?.subscription)
+      activeScope = undefined
+    } else if (activeScope?.key !== key && !pendingScope) {
+      // Keep confirmed seats in the cache until their replacement has been applied.
+      const scope: SeatScope = { key, tableIds: new Set(activeIds) }
+      pendingScope = scope
+      startTimeout()
+      scope.subscription = connection
+        .subscriptionBuilder()
+        .onApplied(() => {
+          if (stopped || pendingScope !== scope) return
+          const previous = activeScope
+          activeScope = scope
+          pendingScope = undefined
+          unsubscribe(previous?.subscription)
+          scheduleSync()
+        })
+        .onError(() => {
+          if (pendingScope === scope || activeScope === scope) fail()
+        })
+        .subscribe(
+          activeIds.map(tableId =>
+            tables.melee_seat.where(seat => seat.tableId.eq(tableId).and(seat.isHuman.eq(false)))
+          )
+        )
+    }
+
+    if (!pendingScope) clearWatchdog()
+    const refreshing = activeIds.some(id => !activeScope?.tableIds.has(id))
+    if (refreshing && lastSnapshot?.state !== 'ready') {
+      publish({ state: 'loading' })
+      return
+    }
+
+    publish({
       state: 'ready',
+      ...(refreshing ? { refreshing: true as const } : {}),
       placements: collectAgentMapZones(
         agent_chart.iter(),
         melee_queue.iter(),
-        melee_seat.iter(),
+        Array.from(melee_seat.iter()).filter(seat => activeScope?.tableIds.has(seat.tableId)),
         melee_table.iter()
       ),
     })
@@ -121,6 +177,8 @@ export function subscribeToAgentMapZones(
     baseSubscription = connection
       .subscriptionBuilder()
       .onApplied(() => {
+        if (stopped) return
+        clearWatchdog()
         baseApplied = true
         scheduleSync()
       })

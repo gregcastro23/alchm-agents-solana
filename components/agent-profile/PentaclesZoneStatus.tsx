@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { MapPin } from 'lucide-react'
 import { ZONE_PROFILES } from '@/lib/agents/rating/pentacle-contest'
-import { getPentaclesAgentHandles } from '@/lib/pentacles/agent-map-roster'
+import { resolvePentaclesAgentPlacement } from '@/lib/pentacles/agent-map-roster'
 import { useAgentMapZones } from '@/lib/spacetime/hooks/useAgentMapZones'
 
 type Props = {
@@ -14,21 +14,29 @@ type Props = {
 }
 
 export function PentaclesZoneStatus({ agentId, agentName, bestFitZoneId, liveZones }: Props) {
-  const placement =
+  const match =
     liveZones.state === 'ready'
-      ? getPentaclesAgentHandles(agentId, agentName)
-          .map(handle => liveZones.placements.get(handle))
-          .find(Boolean)
+      ? resolvePentaclesAgentPlacement(liveZones.placements, agentId, agentName)
       : undefined
+  const placement = match?.kind === 'matched' ? match.placement : undefined
+  const refreshing = liveZones.state === 'ready' && liveZones.refreshing
   const zone = ZONE_PROFILES[placement?.zoneId ?? bestFitZoneId]
   const label =
-    placement?.state === 'seated' ? 'Current zone' : placement ? 'Queued zone' : 'Best-fit zone'
+    placement?.state === 'seated'
+      ? refreshing
+        ? 'Last confirmed zone'
+        : 'Current zone'
+      : placement
+        ? 'Queued zone'
+        : 'Best-fit zone'
   const status =
-    liveZones.state === 'loading'
-      ? 'Checking live placement'
-      : liveZones.state === 'unavailable'
-        ? 'Live placement unavailable'
-        : 'No active placement'
+    match?.kind === 'ambiguous'
+      ? 'Conflicting live placements'
+      : liveZones.state === 'loading' || refreshing
+        ? 'Checking live placement'
+        : liveZones.state === 'unavailable'
+          ? 'Live placement unavailable'
+          : 'No active placement'
 
   return (
     <div className="text-left text-sm">
@@ -41,7 +49,20 @@ export function PentaclesZoneStatus({ agentId, agentName, bestFitZoneId, liveZon
           {label} · {zone.label}
         </span>
       </Link>
-      {!placement && <p className="mt-0.5 pl-5 text-xs text-muted-text">{status}</p>}
+      {(!placement || refreshing) && (
+        <p className="mt-0.5 pl-5 text-xs text-muted-text" role="status">
+          {status}
+        </p>
+      )}
+      {liveZones.state === 'unavailable' && liveZones.retry && (
+        <button
+          type="button"
+          onClick={liveZones.retry}
+          className="ml-5 mt-1 text-xs text-violet-200 hover:underline"
+        >
+          Retry live feed
+        </button>
+      )}
     </div>
   )
 }

@@ -167,17 +167,38 @@ export function AgentPreviewDialog({
   )
 }
 
+const MODEL_LOAD_TIMEOUT_MS = 30_000
+
 function AvatarModel({ src, poster, name }: { src: string; poster?: string; name: string }) {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const host = container.current
     if (!host) return
+    setStatus('loading')
     let active = true
     let model: HTMLElement | undefined
-    const ready = () => setStatus('ready')
-    const fail = () => setStatus('failed')
+    const removeModel = () => {
+      model?.removeEventListener('load', ready)
+      model?.removeEventListener('error', fail)
+      model?.remove()
+      model = undefined
+    }
+    const ready = () => {
+      if (!active) return
+      clearTimeout(timeout)
+      setStatus('ready')
+    }
+    const fail = () => {
+      if (!active) return
+      active = false
+      clearTimeout(timeout)
+      removeModel()
+      setStatus('failed')
+    }
+    const timeout = setTimeout(fail, MODEL_LOAD_TIMEOUT_MS)
 
     // The gallery and profile routes share the browser's custom-element registry.
     const loadViewer = customElements.get('model-viewer')
@@ -199,17 +220,14 @@ function AvatarModel({ src, poster, name }: { src: string; poster?: string; name
         model.setAttribute('src', src)
         host.append(model)
       })
-      .catch(() => {
-        if (active) fail()
-      })
+      .catch(fail)
 
     return () => {
       active = false
-      model?.removeEventListener('load', ready)
-      model?.removeEventListener('error', fail)
-      model?.remove()
+      clearTimeout(timeout)
+      removeModel()
     }
-  }, [name, poster, src])
+  }, [name, poster, src, attempt])
 
   return (
     <>
@@ -219,15 +237,27 @@ function AvatarModel({ src, poster, name }: { src: string; poster?: string; name
           <AgentPortrait
             src={poster}
             name={name}
+            alt={`${name} portrait`}
             eager
             className="pointer-events-none absolute inset-0 h-full w-full bg-[#080915] object-contain text-6xl"
           />
-          <p
-            role="status"
-            className="pointer-events-none absolute inset-x-3 bottom-3 rounded bg-black/80 p-2 text-center text-sm"
-          >
-            {status === 'loading' ? 'Loading 3D avatar…' : '3D avatar could not load.'}
-          </p>
+          <div className="absolute inset-x-3 bottom-3 rounded bg-black/80 p-2 text-center text-sm">
+            <p role="status">
+              {status === 'loading' ? 'Loading 3D avatar…' : '3D avatar could not load.'}
+            </p>
+            {status === 'failed' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('loading')
+                  setAttempt(previous => previous + 1)
+                }}
+                className="mt-2 rounded-md border border-violet-300/40 px-3 py-1.5 text-violet-100 hover:bg-violet-300/15"
+              >
+                Retry 3D model
+              </button>
+            )}
+          </div>
         </>
       )}
     </>

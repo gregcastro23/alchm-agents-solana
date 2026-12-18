@@ -297,6 +297,7 @@ export default function PentaclesClient({
             zones={agentsByZone}
             selectedZone={selectedZoneId}
             state={liveAgentZones.state}
+            refreshing={liveAgentZones.state === 'ready' && liveAgentZones.refreshing}
             onClear={() => setSelectedZoneId(null)}
             onRetry={liveAgentZones.retry}
           />

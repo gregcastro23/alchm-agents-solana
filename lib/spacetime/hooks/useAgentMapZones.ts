@@ -8,6 +8,8 @@ import {
 } from '@/lib/spacetime/agent-map-zone-subscription'
 import { useSpacetime } from '@/lib/spacetime/SpacetimeContext'
 
+const SUBSCRIPTION_RETRY_DELAYS_MS = [1_000, 2_000]
+
 export function useAgentMapZones(): AgentMapZoneState & { retry?: () => void } {
   const { connection, status, retryConnection } = useSpacetime()
   const [attempt, setAttempt] = useState(0)
@@ -24,9 +26,32 @@ export function useAgentMapZones(): AgentMapZoneState & { retry?: () => void } {
 
   useEffect(() => {
     if (!connection) return
-    return subscribeToAgentMapZones(connection, result =>
-      setSnapshot({ connection, attempt, result })
-    )
+    let disposed = false
+    let failures = 0
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let unsubscribe: (() => void) | undefined
+
+    const subscribe = () => {
+      if (disposed) return
+      unsubscribe?.()
+      setSnapshot({ connection, attempt, result: { state: 'loading' } })
+      unsubscribe = subscribeToAgentMapZones(connection, result => {
+        if (disposed) return
+        setSnapshot({ connection, attempt, result })
+        if (result.state === 'ready' && !result.refreshing) failures = 0
+        if (result.state === 'unavailable') {
+          const delay = SUBSCRIPTION_RETRY_DELAYS_MS[failures++]
+          if (delay !== undefined) retryTimer = setTimeout(subscribe, delay)
+        }
+      })
+    }
+
+    subscribe()
+    return () => {
+      disposed = true
+      clearTimeout(retryTimer)
+      unsubscribe?.()
+    }
   }, [connection, attempt])
 
   if (status === 'disabled') return { state: 'unavailable' }

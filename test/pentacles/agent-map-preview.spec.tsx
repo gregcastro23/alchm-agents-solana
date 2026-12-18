@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { AgentPortraitTrigger } from '@/components/agent-profile/AgentPreviewDialog'
 import { PentaclesZoneStatus } from '@/components/agent-profile/PentaclesZoneStatus'
 import PentacleSkyMap from '@/components/staking/PentacleSkyMap'
 import { PentacleZoneAgents } from '@/components/staking/PentacleZoneAgents'
 import { groupPentaclesZoneAgents } from '@/lib/pentacles/agent-map-roster'
+import type { AgentMapPlacement } from '@/lib/pentacles/agent-map-zones'
 
 const roster = [
   {
@@ -78,6 +79,78 @@ describe('Pentacles map agent previews', () => {
       'href',
       '/pentacles?zone=0#pentacles-map'
     )
+  })
+
+  it('uses the same alias resolution for badges and map occupants', () => {
+    const placements = new Map<string, AgentMapPlacement>([
+      ['nikola-tesla', { handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
+      ['nikola tesla', { handle: 'Nikola Tesla', zoneId: 0, state: 'seated' }],
+    ])
+    const consistent = groupPentaclesZoneAgents(placements.values(), roster)
+    expect(consistent.get(0)?.seated).toEqual([{ handle: 'Nikola Tesla', agent: roster[0] }])
+
+    placements.set('nikola tesla', { handle: 'Nikola Tesla', zoneId: 5, state: 'queued' })
+    const conflicting = groupPentaclesZoneAgents(placements.values(), roster)
+    expect(conflicting.get(0)?.seated[0].agent).toBeUndefined()
+    expect(conflicting.get(5)?.queued[0].agent).toBeUndefined()
+    render(
+      <PentaclesZoneStatus
+        agentId={roster[0].id}
+        agentName={roster[0].name}
+        bestFitZoneId={8}
+        liveZones={{ state: 'ready', placements }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Best-fit zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=8#pentacles-map'
+    )
+    expect(screen.getByText('Conflicting live placements')).toBeVisible()
+    expect(screen.queryByRole('link', { name: /^Current zone/ })).toBeNull()
+  })
+
+  it('labels a placement while refreshing and offers a retry after a failed feed', () => {
+    const props = { agentId: roster[0].id, agentName: roster[0].name, bestFitZoneId: 8 }
+    const placements = new Map<string, AgentMapPlacement>([
+      ['nikola-tesla', { handle: 'nikola-tesla', zoneId: 0, state: 'seated' }],
+    ])
+    const retry = vi.fn()
+    const { rerender } = render(
+      <PentaclesZoneStatus
+        {...props}
+        liveZones={{ state: 'ready', placements, refreshing: true }}
+      />
+    )
+    expect(screen.getByRole('link', { name: /^Last confirmed zone/ })).toHaveAttribute(
+      'href',
+      '/pentacles?zone=0#pentacles-map'
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Checking live placement')
+    rerender(<PentaclesZoneStatus {...props} liveZones={{ state: 'unavailable', retry }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry live feed' }))
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a selected agent dialog open while other live placements refresh', () => {
+    const { rerender } = render(
+      <PentacleZoneAgents zones={zones} selectedZone={0} state="ready" onClear={() => {}} />
+    )
+    fireEvent.click(screen.getByText('Queued for this zone (1)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand portrait of Nikola Tesla' }))
+    const dialog = screen.getByRole('dialog', { name: 'Nikola Tesla' })
+    rerender(
+      <PentacleZoneAgents
+        zones={new Map(zones)}
+        selectedZone={0}
+        state="ready"
+        refreshing
+        onClear={() => {}}
+      />
+    )
+    expect(screen.getByRole('dialog', { name: 'Nikola Tesla' })).toBe(dialog)
+    expect(screen.getByText('Updating live agent placements…')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.getByText('Queued for this zone (1)').closest('details')).toHaveAttribute('open')
   })
 
   it('links the seated portrait to its canonical profile and expands the rest of the zone', () => {
@@ -194,5 +267,49 @@ describe('Pentacles map agent previews', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Expand portrait of Nikola Tesla' }))
     expect(screen.getByRole('dialog').querySelector('model-viewer')).toBeNull()
+  })
+
+  it('restores the portrait and lets the user retry a failed 3D model', async () => {
+    if (!customElements.get('model-viewer')) {
+      customElements.define('model-viewer', class extends HTMLElement {})
+    }
+    render(<AgentPortraitTrigger agent={roster[0]} className="h-12 w-12" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Expand portrait of Nikola Tesla' }))
+    const dialog = screen.getByRole('dialog', { name: 'Nikola Tesla' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '3D model' }))
+    await waitFor(() => expect(dialog.querySelector('model-viewer')).not.toBeNull())
+    const failed = dialog.querySelector('model-viewer')!
+    fireEvent.error(failed)
+    expect(dialog.querySelector('model-viewer')).toBeNull()
+    expect(within(dialog).getByRole('status')).toHaveTextContent('3D avatar could not load.')
+    expect(within(dialog).getByRole('img')).toHaveAttribute('src', '/avatars/tesla.png')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry 3D model' }))
+    await waitFor(() => expect(dialog.querySelector('model-viewer')).not.toBeNull())
+    const retried = dialog.querySelector('model-viewer')!
+    expect(retried).not.toBe(failed)
+    fireEvent.load(retried)
+    expect(within(dialog).queryByRole('status')).toBeNull()
+  })
+
+  it('times out a stalled viewer and releases its element', async () => {
+    if (!customElements.get('model-viewer')) {
+      customElements.define('model-viewer', class extends HTMLElement {})
+    }
+    vi.useFakeTimers()
+    try {
+      render(<AgentPortraitTrigger agent={roster[0]} className="h-12 w-12" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Expand portrait of Nikola Tesla' }))
+      const dialog = screen.getByRole('dialog', { name: 'Nikola Tesla' })
+      fireEvent.click(within(dialog).getByRole('button', { name: '3D model' }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(dialog.querySelector('model-viewer')).not.toBeNull()
+      act(() => vi.advanceTimersByTime(30_000))
+      expect(dialog.querySelector('model-viewer')).toBeNull()
+      expect(within(dialog).getByRole('button', { name: 'Retry 3D model' })).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

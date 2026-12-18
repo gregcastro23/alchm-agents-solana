@@ -13,12 +13,14 @@ export function PentacleZoneAgents({
   zones,
   selectedZone,
   state,
+  refreshing,
   onClear,
   onRetry,
 }: {
   zones: ReadonlyMap<number, ZoneAgentRoster>
   selectedZone: number | null
   state: 'loading' | 'unavailable' | 'ready'
+  refreshing?: boolean
   onClear: () => void
   onRetry?: () => void
 }) {
@@ -55,6 +57,12 @@ export function PentacleZoneAgents({
         )}
       </div>
 
+      {refreshing && (
+        <p role="status" className="mt-2 text-sm text-muted-text">
+          Updating live agent placements…
+        </p>
+      )}
+
       {state !== 'ready' ? (
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <p role="status" className="text-sm text-muted-text">
@@ -78,7 +86,9 @@ export function PentacleZoneAgents({
           {active?.seated.length ? (
             <OccupantList agents={active.seated} />
           ) : (
-            <p className="mt-2 text-sm text-muted-text">No agents are seated in this zone.</p>
+            !refreshing && (
+              <p className="mt-2 text-sm text-muted-text">No agents are seated in this zone.</p>
+            )
           )}
           {!!active?.queued.length && (
             <details className="group mt-3 border-t border-violet-300/15 pt-2">
@@ -98,7 +108,9 @@ export function PentacleZoneAgents({
           Select a zone to see its seated or queued agents.
         </p>
       ) : (
-        <p className="mt-2 text-sm text-muted-text">No agents are seated or queued right now.</p>
+        !refreshing && (
+          <p className="mt-2 text-sm text-muted-text">No agents are seated or queued right now.</p>
+        )
       )}
 
       {!!otherOccupied.length && (
@@ -138,7 +150,7 @@ function OccupantList({ agents }: { agents: ZoneOccupant[] }) {
         )
         return (
           <li
-            key={handle}
+            key={agent?.id ?? handle}
             className="flex items-center gap-1 rounded-lg border border-violet-300/15 bg-white/[0.035] pr-1 text-sm"
           >
             {agent ? (

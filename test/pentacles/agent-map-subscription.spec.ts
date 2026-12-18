@@ -101,4 +101,68 @@ describe('live Pentacles placement subscription', () => {
       vi.useRealTimers()
     }
   })
+
+  it('keeps confirmed placements while changing seat subscriptions and ignores obsolete callbacks', async () => {
+    const { db, subscriptions, snapshots, stop, active } = fixture()
+    const placements = new Map([['plato', { handle: 'Plato', zoneId: 5, state: 'seated' }]])
+    try {
+      subscriptions[0].apply()
+      await Promise.resolve()
+      subscriptions[1].apply()
+      await Promise.resolve()
+      expect(snapshots.at(-1)).toEqual({ state: 'ready', placements })
+
+      db.melee_table.update([active, { ...active, tableId: 92n }])
+      await Promise.resolve()
+      expect(subscriptions[1].unsubscribe).not.toHaveBeenCalled()
+      expect(snapshots.at(-1)).toEqual({ state: 'ready', placements, refreshing: true })
+
+      db.melee_table.update([active, { ...active, tableId: 93n }])
+      await Promise.resolve()
+      expect(subscriptions[2].unsubscribe).toHaveBeenCalledOnce()
+      expect(subscriptions[1].unsubscribe).not.toHaveBeenCalled()
+      subscriptions[2].apply()
+      await Promise.resolve()
+      expect(snapshots.at(-1)).toEqual({ state: 'ready', placements, refreshing: true })
+
+      subscriptions[3].apply()
+      await Promise.resolve()
+      expect(subscriptions[1].unsubscribe).toHaveBeenCalledOnce()
+      expect(snapshots.at(-1)).toEqual({ state: 'ready', placements })
+
+      const count = snapshots.length
+      db.melee_table.update([active, { ...active, tableId: 93n }])
+      await Promise.resolve()
+      expect(snapshots).toHaveLength(count)
+
+      db.melee_table.update([active])
+      await Promise.resolve()
+      expect(snapshots.at(-1)).toEqual({ state: 'ready', placements })
+      expect(subscriptions[3].unsubscribe).not.toHaveBeenCalled()
+      subscriptions[4].apply()
+      await Promise.resolve()
+      expect(subscriptions[3].unsubscribe).toHaveBeenCalledOnce()
+      expect(snapshots).toHaveLength(count)
+    } finally {
+      stop()
+    }
+  })
+
+  it('does not extend the subscription deadline when active tables keep changing', async () => {
+    vi.useFakeTimers()
+    const { db, subscriptions, snapshots, stop, active } = fixture()
+    try {
+      subscriptions[0].apply()
+      await Promise.resolve()
+      vi.advanceTimersByTime(10_000)
+      db.melee_table.update([{ ...active, tableId: 92n }])
+      await Promise.resolve()
+      vi.advanceTimersByTime(5_000)
+      expect(snapshots.at(-1)).toEqual({ state: 'unavailable' })
+      expect(subscriptions[2].unsubscribe).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+      vi.useRealTimers()
+    }
+  })
 })

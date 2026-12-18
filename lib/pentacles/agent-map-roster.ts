@@ -12,7 +12,23 @@ export interface ZoneAgentRoster {
 }
 
 export function getPentaclesAgentHandles(id: string, name: string): string[] {
-  return [name, id, id.replace(/-\d{3,4}$/, '')].map(normalizePentaclesHandle)
+  return [...new Set([name, id, id.replace(/-\d{3,4}$/, '')].map(normalizePentaclesHandle))]
+}
+
+export function resolvePentaclesAgentPlacement(
+  placements: ReadonlyMap<string, AgentMapPlacement>,
+  id: string,
+  name: string
+): { kind: 'matched'; placement: AgentMapPlacement } | { kind: 'none' | 'ambiguous' } {
+  const matches = getPentaclesAgentHandles(id, name)
+    .map(handle => placements.get(handle))
+    .filter((placement): placement is AgentMapPlacement => placement !== undefined)
+  const [first, ...others] = matches
+  if (!first) return { kind: 'none' }
+  if (others.some(match => match.zoneId !== first.zoneId || match.state !== first.state)) {
+    return { kind: 'ambiguous' }
+  }
+  return { kind: 'matched', placement: first }
 }
 
 export function groupPentaclesZoneAgents(
@@ -27,13 +43,20 @@ export function groupPentaclesZoneAgents(
     }
   }
 
+  const byPlacement = new Map(
+    Array.from(placements, placement => [normalizePentaclesHandle(placement.handle), placement])
+  )
   const grouped = new Map<number, ZoneAgentRoster>()
-  for (const { handle, zoneId, state } of placements) {
+  for (const placement of byPlacement.values()) {
+    const { handle, zoneId, state } = placement
+    let agent = byHandle.get(normalizePentaclesHandle(handle)) ?? undefined
+    if (agent) {
+      const match = resolvePentaclesAgentPlacement(byPlacement, agent.id, agent.name)
+      if (match.kind !== 'matched') agent = undefined
+      else if (match.placement !== placement) continue
+    }
     const zone = grouped.get(zoneId) ?? { seated: [], queued: [] }
-    zone[state].push({
-      handle,
-      agent: byHandle.get(normalizePentaclesHandle(handle)) ?? undefined,
-    })
+    zone[state].push({ handle, agent })
     if (!grouped.has(zoneId)) grouped.set(zoneId, zone)
   }
 
