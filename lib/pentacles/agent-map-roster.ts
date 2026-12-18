@@ -32,12 +32,12 @@ export function resolvePentaclesAgentPlacement(
   name: string,
   spacetimeIdentity?: string
 ): { kind: 'matched'; placement: AgentMapPlacement } | { kind: 'none' | 'ambiguous' } {
-  const expected = resolveExpectedIdentity(id, spacetimeIdentity)
-  if (expected) {
-    const direct = placements.get(expected)
+  const targetIdentity = resolveExpectedIdentity(id, spacetimeIdentity)
+  if (targetIdentity) {
+    const direct = placements.get(targetIdentity)
     if (direct) return { kind: 'matched', placement: direct }
     for (const placement of placements.values()) {
-      if (normalizeSpacetimeIdentity(placement.identity) === expected) {
+      if (normalizeSpacetimeIdentity(placement.identity) === targetIdentity) {
         return { kind: 'matched', placement }
       }
     }
@@ -72,8 +72,8 @@ export function groupPentaclesZoneAgents(
   const rosterByIdentity = new Map<string, AgentPreview>()
   const rosterByHandle = new Map<string, AgentPreview | null>()
   for (const agent of roster) {
-    const expected = resolveExpectedIdentity(agent.id, agent.spacetimeIdentity)
-    if (expected) rosterByIdentity.set(expected, agent)
+    const targetIdentity = resolveExpectedIdentity(agent.id, agent.spacetimeIdentity)
+    if (targetIdentity) rosterByIdentity.set(targetIdentity, agent)
     for (const handle of getPentaclesAgentHandles(agent.id, agent.name)) {
       const existing = rosterByHandle.get(handle)
       rosterByHandle.set(handle, existing === undefined || existing === agent ? agent : null)
