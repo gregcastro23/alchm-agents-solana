@@ -17,7 +17,7 @@ export function AgentConsciousnessDetails({
 }: AgentConsciousnessDetailsProps) {
   const radius = 40
   const circumference = 2 * Math.PI * radius
-  const progress = Math.min(1, Math.max(0, (monicaConstant ?? 0) / 10))
+  const progress = monicaConstant === null ? null : Math.min(1, Math.max(0, monicaConstant / 10))
 
   return (
     <>
@@ -31,17 +31,19 @@ export function AgentConsciousnessDetails({
             cx="50"
             cy="50"
           />
-          <circle
-            className="stroke-primary-gold"
-            strokeWidth="6"
-            strokeLinecap="round"
-            fill="none"
-            r={radius}
-            cx="50"
-            cy="50"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - progress)}
-          />
+          {progress !== null && (
+            <circle
+              className="stroke-primary-gold"
+              strokeWidth="6"
+              strokeLinecap="round"
+              fill="none"
+              r={radius}
+              cx="50"
+              cy="50"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - progress)}
+            />
+          )}
         </svg>
         <div className="absolute flex flex-col items-center gap-1">
           <span className="font-mono-data text-2xl font-bold text-bright-gold">
