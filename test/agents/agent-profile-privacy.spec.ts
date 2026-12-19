@@ -20,7 +20,8 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { notFound } from 'next/navigation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getHistoricalAgent } from '@/lib/agents/historical'
+import { getHistoricalAgent, HISTORICAL_AGENTS } from '@/lib/agents/historical'
+import { getHistoricalProfileCopy } from '@/lib/agents/historical/profile-copy'
 
 const H = vi.hoisted(() => ({
   rows: new Map<string, any>(),
@@ -550,14 +551,17 @@ describe.each([
     signInAs(session)
     const { props } = await renderProfile(PSTONE_ID)
     expect(props.find(p => p.name === 'AgentRatingCard')).toBeUndefined()
+    expect(props.find(p => p.name === 'AgentPentaclesZone')).toBeUndefined()
   })
 
   it('titles the page from public fields only', async () => {
     signInAs(session)
     const { meta } = await renderProfile(PSTONE_ID)
+    const copy = { title: 'Sealed Vessel — The Sealed', description: 'Sealed Vessel: Wisdom' }
     expect(meta).toEqual({
-      title: 'Sealed Vessel — The Sealed',
-      description: 'Sealed Vessel: Wisdom',
+      ...copy,
+      openGraph: { ...copy, type: 'profile' },
+      twitter: { ...copy, card: 'summary' },
     })
   })
 })
@@ -709,6 +713,15 @@ describe('fail closed', () => {
 // ── Public figures are untouched, and never cost a session read ─────────────
 
 describe('canonical roster agent', () => {
+  it('covers the roster with bios and three distinct chat starters each', () => {
+    for (const agent of HISTORICAL_AGENTS) {
+      const copy = getHistoricalProfileCopy(agent.id)
+      expect(copy?.summary, agent.id).toBeTruthy()
+      expect(copy?.detail, agent.id).toBeTruthy()
+      expect(new Set(copy?.starters).size, agent.id).toBe(3)
+    }
+  })
+
   it('renders its whole chart to an anonymous visitor, without reading the session', async () => {
     const einstein = getHistoricalAgent('albert-einstein')!
     const sun = einstein.consciousness.natalChart.planets.Sun
@@ -721,6 +734,19 @@ describe('canonical roster agent', () => {
     expect(flat).toContain('Lunar Receptivity')
     expect(flat).not.toContain('creator only')
     expect(H.authCalls).toBe(0)
+
+    const overviewStart = flat.indexOf('Agent overview')
+    const chartStart = flat.indexOf('Natal Chart Placements')
+    expect(overviewStart).toBeGreaterThan(-1)
+    expect(overviewStart).toBeLessThan(chartStart)
+    const overview = flat.slice(overviewStart, chartStart)
+    expect(overview).toContain(einstein.specialization)
+    expect(overview).toContain(einstein.abilities.teachingStyle)
+    expect(overview).toContain(einstein.abilities.wisdomDomains[0])
+    expect(overview).toContain('Physicist who developed relativity')
+    expect(flat).toContain('Conversation starters')
+    expect(page.html).toContain('/gallery/chat/albert-einstein?starter=2#chat-composer')
+    expect(page.props.find(p => p.name === 'AgentPentaclesZone')).toBeDefined()
 
     const card = page.props.find(p => p.name === 'AgentRatingCard')
     expect(card && JSON.parse(card.props)).toEqual({ agentId: 'albert-einstein' })
@@ -751,15 +777,15 @@ describe('canonical roster agent', () => {
   })
 })
 
-// ── What the client components are given ────────────────────────────────────
+// ── What the activity components are given ──────────────────────────────────
 
-describe('activity handed to the client components', () => {
+describe('activity shown on the profile', () => {
   it('is the agent’s own events reduced to what the components render', async () => {
     signInAs(STRANGER)
     const page = await renderProfile(PSTONE_ID)
     const activity = page.props.find(p => p.name === 'AgentActivity')
-    const stitch = page.props.find(p => p.name === 'StitchProfileClient')
-    expect(activity && stitch).toBeTruthy()
+    const consciousnessDetails = page.props.find(p => p.name === 'AgentConsciousnessDetails')
+    expect(activity && consciousnessDetails).toBeTruthy()
 
     const { actions, artifacts, interactions, discoursesWithheld } = JSON.parse(activity!.props)
     expect(interactions).toEqual([])
@@ -774,8 +800,8 @@ describe('activity handed to the client components', () => {
       },
     ])
     expect(artifacts.map((a: any) => a.title)).toEqual(['Moon Soup'])
-    expect(JSON.parse(stitch!.props).actions).toEqual(actions)
-    expect(JSON.parse(stitch!.props).interactions).toEqual([])
+    expect(JSON.parse(consciousnessDetails!.props).actions).toEqual(actions)
+    expect(JSON.parse(consciousnessDetails!.props).interactions).toBeUndefined()
   })
 })
 

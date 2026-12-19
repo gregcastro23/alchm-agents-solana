@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -34,7 +33,7 @@ type Message = {
   requiredTokens?: any
 }
 
-type Agent = {
+export type HistoricalChatAgent = {
   id: string
   name: string
   title: string
@@ -50,15 +49,18 @@ type MomentSynergy = {
   challengingCount: number
 }
 
-export default function HistoricalAgentChatPage() {
-  const params = useParams()
-  const agentId = params.id as string
+export default function HistoricalAgentChatPage({
+  agent,
+  starters,
+}: {
+  agent: HistoricalChatAgent
+  starters?: readonly string[]
+}) {
+  const agentId = agent.id
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(null)
-  const [agent, setAgent] = useState<Agent | null>(null)
-  const [agentLoading, setAgentLoading] = useState(true)
   const [momentSynergy, setMomentSynergy] = useState<MomentSynergy | null>(null)
   const [ragEnabled, setRagEnabled] = useState(true) // RAG enabled by default
   const [level, setLevel] = useState<number | null>(null)
@@ -105,57 +107,16 @@ export default function HistoricalAgentChatPage() {
     }
   }, [agentId])
 
-  // Static agent mapping to avoid server-side imports
   useEffect(() => {
-    const agentMap: Record<string, { name: string; title: string; symbol: string }> = {
-      'leonardo-da-vinci': {
-        name: 'Leonardo da Vinci',
-        title: 'The Renaissance Genius',
-        symbol: '🎨',
-      },
-      'carl-jung': { name: 'Carl Jung', title: 'The Shadow Explorer', symbol: '🔮' },
-      'marie-curie': { name: 'Marie Curie', title: 'The Radiant Pioneer', symbol: '⚗️' },
-      'albert-einstein': { name: 'Albert Einstein', title: 'The Cosmic Thinker', symbol: '🌌' },
-      'nikola-tesla': { name: 'Nikola Tesla', title: 'The Electric Visionary', symbol: '⚡' },
-      'william-shakespeare': {
-        name: 'William Shakespeare',
-        title: 'The Bard of Avon',
-        symbol: '🎭',
-      },
-      cleopatra: { name: 'Cleopatra VII', title: 'The Last Pharaoh', symbol: '👑' },
-      aristotle: { name: 'Aristotle', title: 'The First Scientist', symbol: '📚' },
-      'sigmund-freud': { name: 'Sigmund Freud', title: 'The Unconscious Explorer', symbol: '🧠' },
-      'mark-twain': { name: 'Mark Twain', title: 'The American Humorist', symbol: '📝' },
-      'vincent-van-gogh': { name: 'Vincent van Gogh', title: 'The Starry Visionary', symbol: '🌟' },
-      'charles-darwin': { name: 'Charles Darwin', title: 'The Evolution Pioneer', symbol: '🦎' },
-      'edgar-allan-poe': { name: 'Edgar Allan Poe', title: 'The Dark Romantic', symbol: '🦅' },
+    const starter = new URLSearchParams(window.location.search).get('starter')
+    if (starter !== null && /^[0-2]$/.test(starter)) {
+      const draft = starters?.[Number(starter)]
+      if (draft) setInput(draft)
     }
-
-    const info = agentMap[agentId]
-    if (info) {
-      setAgent({
-        id: agentId,
-        name: info.name,
-        title: info.title,
-        appearance: { symbol: info.symbol },
-      })
-    } else {
-      // Fallback for unknown agents
-      setAgent({
-        id: agentId,
-        name: agentId
-          .split('-')
-          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-          .join(' '),
-        title: 'Historical Consciousness Agent',
-        appearance: { symbol: '👤' },
-      })
-    }
-    setAgentLoading(false)
-  }, [agentId])
+  }, [starters])
 
   // Cosmic level for the header badge — Prisma-backed, independent of the
-  // static agent map above. Resilient: on any failure the badge just hides.
+  // identity label above. Resilient: on any failure the badge just hides.
   useEffect(() => {
     let cancelled = false
     fetch(`/api/agents/${agentId}/leveling`)
@@ -205,7 +166,7 @@ export default function HistoricalAgentChatPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || loading || !sessionId || !agent) return
+    if (!input.trim() || loading || !sessionId) return
 
     // Check for ambiguous queries (for analytics and potential user feedback)
     const ambiguityCheck = detectAmbiguousQuery(input.trim())
@@ -449,38 +410,6 @@ export default function HistoricalAgentChatPage() {
 
   const activeRating = liveRating ?? baselineRating
 
-  if (agentLoading) {
-    return (
-      <div className="container py-8 max-w-4xl mx-auto">
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="p-8 text-center">
-            <div className="animate-pulse">
-              <div className="h-8 bg-white/10 rounded w-3/4 mx-auto mb-4"></div>
-              <div className="h-4 bg-white/10 rounded w-1/2 mx-auto"></div>
-            </div>
-            <p className="mt-4 text-muted-foreground">Loading agent consciousness...</p>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (!agent) {
-    return (
-      <div className="container py-8">
-        <Card className="border-white/10 bg-[#0d1020]/90">
-          <CardContent className="p-8 text-center">
-            <h1 className="text-2xl font-bold mb-4">Agent Not Found</h1>
-            <p className="mb-4">The requested historical agent could not be found.</p>
-            <Link href="/gallery">
-              <Button>Back to Gallery</Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
   return (
     <div className="container py-8 max-w-4xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center gap-4">
@@ -718,7 +647,7 @@ export default function HistoricalAgentChatPage() {
 
           <AiDisclaimer compact className="mb-3" />
 
-          <form onSubmit={handleSubmit} className="flex gap-2">
+          <form id="chat-composer" onSubmit={handleSubmit} className="flex scroll-mt-24 gap-2">
             <Input
               value={input}
               onChange={e => setInput(e.target.value)}

@@ -47,8 +47,23 @@ import { WorldIdButton } from '@/components/world/WorldIdButton'
 import { LivePriceIndexTicker } from '@/components/economy/LivePriceIndexTicker'
 import { Navigation } from '@/components/Navigation'
 import { SITE_SECTIONS } from '@/lib/site-navigation'
-import { getHistoricalAgent } from '@/lib/agents/historical'
-import { rateAgent, rateStats } from '@/lib/agents/rating'
+import {
+  ALBERT_EINSTEIN,
+  CARL_JUNG,
+  CLEOPATRA,
+  CONFUCIUS,
+  LEONARDO_DA_VINCI,
+  MARCUS_AURELIUS,
+  NIKOLA_TESLA,
+  PLATO,
+  getHistoricalAgent,
+} from '@/lib/agents/historical'
+import { bestZoneId, rateAgent, rateStats } from '@/lib/agents/rating'
+import { getHistoricalProfileCopy } from '@/lib/agents/historical/profile-copy'
+import { getAgentPreview } from '@/lib/agents/agent-preview'
+import { AgentPortraitTrigger } from '@/components/agent-profile/AgentPreviewDialog'
+import { PentaclesZoneStatus } from '@/components/agent-profile/PentaclesZoneStatus'
+import { useAgentMapZones } from '@/lib/spacetime/hooks/useAgentMapZones'
 import { resolveAgentAppearance } from '@/lib/agents/vessel-appearance-manifest'
 import { VesselRatingRibbon, formatRelicLabel } from '@/components/vessel/pentacle-rating-display'
 
@@ -68,16 +83,15 @@ const SACRED_7 = [
 
 const NAV_LINKS = Object.values(SITE_SECTIONS)
 
-// Curated historical minds — verified agent ids (→ /gallery/chat/{id}).
 const HISTORICAL = [
-  { id: 'plato', name: 'Plato', domain: 'Philosophy' },
-  { id: 'marcus-aurelius', name: 'Marcus Aurelius', domain: 'Stoicism' },
-  { id: 'cleopatra', name: 'Cleopatra VII', domain: 'Statecraft' },
-  { id: 'leonardo-da-vinci', name: 'Leonardo da Vinci', domain: 'Art & Science' },
-  { id: 'nikola-tesla-1856', name: 'Nikola Tesla', domain: 'Invention' },
-  { id: 'albert-einstein', name: 'Albert Einstein', domain: 'Physics' },
-  { id: 'carl-jung', name: 'Carl Jung', domain: 'Psychology' },
-  { id: 'confucius', name: 'Confucius', domain: 'Wisdom' },
+  PLATO,
+  MARCUS_AURELIUS,
+  CLEOPATRA,
+  LEONARDO_DA_VINCI,
+  NIKOLA_TESLA,
+  ALBERT_EINSTEIN,
+  CARL_JUNG,
+  CONFUCIUS,
 ]
 
 const ARENA_MODES = [
@@ -313,6 +327,7 @@ export default function LandingPage() {
   const { status } = useSession()
   const { primaryWallet, setShowAuthFlow } = useDynamicContext()
   const { isFree } = useFreeAgents()
+  const liveAgentZones = useAgentMapZones()
 
   const [balances, setBalances] = useState<Balances | null>(null)
   const [claiming, setClaiming] = useState(false)
@@ -480,21 +495,11 @@ export default function LandingPage() {
 
   const historicalShowcase = useMemo(
     () =>
-      HISTORICAL.map(entry => {
-        const canonical = getHistoricalAgent(entry.id)
-        const rating = canonical ? rateAgent(canonical) : null
-        const appearance = resolveAgentAppearance(
-          canonical?.id ?? entry.id,
-          undefined,
-          rating?.archetype
-        )
-        return {
-          ...entry,
-          canonicalId: canonical?.id ?? entry.id,
-          rating,
-          appearance,
-          relicLabel: formatRelicLabel(appearance.signatureRelic),
-        }
+      HISTORICAL.map(agent => {
+        const rating = rateAgent(agent)
+        const appearance = resolveAgentAppearance(agent.id, undefined, rating.archetype)
+        const bestFitZoneId = bestZoneId({ ratings: rating.ratings, seals: [] })
+        return { agent, rating, appearance, bestFitZoneId }
       }),
     []
   )
@@ -908,67 +913,78 @@ export default function LandingPage() {
         {/* ======================= HISTORICAL MINDS ======================= */}
         <section id="historical" className="space-y-6">
           <SectionHead
-            eyebrow="Chronicles of intellect · Pentacle Rated"
+            eyebrow="Agent gallery"
             title="Historical Minds"
-            subtitle="70+ real historical figures, each rated on the 25–99 Pentacle Vessel Scale with bespoke cameo likeness, Alchemical Seals, and natal Sacred 7 voice."
+            subtitle="Explore agents inspired by historical figures. Open a profile to see their areas of expertise, conversation style, and Pentacle rating."
             accent="var(--violet)"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {historicalShowcase.map(a => {
-              const free = isFree(a.id)
+            {historicalShowcase.map(({ agent, rating, appearance, bestFitZoneId }) => {
+              const free = isFree(agent.id)
+              const profileHref = `/agent/${agent.id}`
+              const relicLabel = formatRelicLabel(appearance.signatureRelic)
+              const bio = getHistoricalProfileCopy(agent.id)?.summary
+              const preview = getAgentPreview(agent, appearance)
               return (
-                <div
-                  key={a.id}
-                  className="glass-panel rounded-xl border-border p-5 text-left hover:border-cosmicViolet/40 transition-all flex flex-col gap-3.5 group relative"
+                <article
+                  key={agent.id}
+                  className="glass-panel flex min-w-0 flex-col gap-4 rounded-xl p-5 text-left transition-colors hover:border-cosmicViolet/40 focus-within:border-cosmicViolet/40"
                 >
-                  {free && (
-                    <span className="self-start font-mono-label text-[10px] text-[#34d399] bg-[#34d399]/10 px-2 py-0.5 rounded border border-[#34d399]/30 flex items-center gap-1">
-                      🎁 Free this week
-                    </span>
-                  )}
-                  <div className="flex items-center gap-3.5">
-                    <img
-                      src={a.appearance.portraitSvgDataUri}
-                      alt={a.name}
-                      className="w-13 h-13 rounded-full border border-cosmicViolet/30 bg-background object-cover shrink-0"
+                  <div className="flex items-start justify-between gap-2">
+                    <AgentPortraitTrigger agent={preview} className="h-14 w-14" />
+                    {(free || relicLabel) && (
+                      <div className="flex min-w-0 flex-col items-end gap-1.5 text-right text-xs">
+                        {free && (
+                          <span className="rounded border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-emerald-300">
+                            Free this week
+                          </span>
+                        )}
+                        {relicLabel && <p className="text-gold-hi">{relicLabel}</p>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <h3 className="font-headline-sm text-xl font-semibold leading-tight text-[color:var(--alchm-ink)]">
+                      <Link href={profileHref} className="break-words hover:text-cosmicViolet-hi">
+                        {agent.name}
+                      </Link>
+                    </h3>
+                    <p className="text-sm font-medium text-cosmicViolet-hi">{agent.title}</p>
+                    <p className="text-sm leading-relaxed text-[color:var(--alchm-ink-dim)]">
+                      {bio ?? (agent.specialization || agent.abilities.specialty)}
+                    </p>
+                  </div>
+                  <div className="mt-auto space-y-3">
+                    <VesselRatingRibbon ovr={rating.ovr} archetype={rating.archetype} compact />
+                    <PentaclesZoneStatus
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      spacetimeIdentity={preview.spacetimeIdentity}
+                      bestFitZoneId={bestFitZoneId}
+                      liveZones={liveAgentZones}
                     />
-                    <div className="min-w-0">
-                      <div className="font-headline-sm text-base text-foreground leading-tight truncate">
-                        {a.name}
-                      </div>
-                      <div className="font-mono-label text-[10px] text-muted-foreground uppercase mt-1 truncate">
-                        {a.domain}
-                        {a.relicLabel ? ` · ${a.relicLabel}` : ''}
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-white/10 pt-3 text-sm">
+                      <Link
+                        href={profileHref}
+                        aria-label={`View ${agent.name}’s profile`}
+                        className="inline-flex items-center gap-1 font-semibold text-cosmicViolet-hi hover:underline"
+                      >
+                        View profile <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                      </Link>
+                      <Link
+                        href={`/gallery/chat/${agent.id}`}
+                        aria-label={`Chat with ${agent.name}${free ? ' for free' : ''}`}
+                        className="text-[color:var(--alchm-ink-dim)] hover:text-foreground hover:underline"
+                      >
+                        {free ? 'Chat free' : 'Chat'}
+                      </Link>
                     </div>
                   </div>
-                  {a.rating && (
-                    <VesselRatingRibbon ovr={a.rating.ovr} archetype={a.rating.archetype} compact />
-                  )}
-                  <div className="mt-auto pt-2 border-t border-white/5 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/gallery/chat/${a.id}`)}
-                      className="inline-flex items-center gap-1 font-mono-label text-[10px] text-[color:var(--alchm-ink-dim)] hover:text-cosmicViolet transition-colors uppercase font-bold"
-                    >
-                      {free ? 'Chat free' : 'Chat now'} <ArrowRight className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/agent/${a.canonicalId}`)}
-                      className="inline-flex items-center gap-1 font-mono-label text-[10px] text-amber-300/90 hover:text-amber-200 transition-colors uppercase"
-                    >
-                      Codex →
-                    </button>
-                  </div>
-                </div>
+                </article>
               )
             })}
           </div>
-          <SectionCta
-            label="Browse all 70+ rated vessels"
-            onClick={() => router.push('/gallery')}
-          />
+          <SectionCta label="Browse the agent gallery" onClick={() => router.push('/gallery')} />
         </section>
 
         {/* ===================== PHILOSOPHER'S STONE ===================== */}
