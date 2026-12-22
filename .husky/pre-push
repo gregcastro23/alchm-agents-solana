@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+# managed-by: alchm-crucible
+# Ensure non-interactive git clients (IDE UI, Codex, Antigravity, Husky) find bun & global alchm.
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Clear git hook env vars so alchm witness temp-repos and receipt checks never touch the parent .git/config.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+HOOK_DIR="$(dirname "$0")"
+
+if [ -x "$HOOK_DIR/pre-push.legacy" ]; then
+  "$HOOK_DIR/pre-push.legacy" "$@" || exit $?
+fi
+
+if command -v alchm >/dev/null 2>&1; then
+  ALCHM_AGENT=1 alchm verify --pre-push --agent --repo "$REPO_ROOT"
+  exit $?
+fi
+
+if [ -f "$REPO_ROOT/bin/alchm.ts" ] && command -v bun >/dev/null 2>&1; then
+  ALCHM_AGENT=1 bun "$REPO_ROOT/bin/alchm.ts" verify --pre-push --agent --repo "$REPO_ROOT"
+  exit $?
+fi
+
+echo "alchm CLI not found on PATH ($PATH); run 'bun link' in AlchmHackStation." >&2
+exit 1

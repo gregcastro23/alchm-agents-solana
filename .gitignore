@@ -86,7 +86,6 @@ scratch/
 test-import.ts
 .dev_server*
 .tmp-test-*
-AGENTS.md
 
 backend/node_modules/
 .env*.local
@@ -111,3 +110,8 @@ lib/agents/private-local/
 desktop-shell/private-agents*.json
 public/avatars/_backup-*/
 desktop-shell/dist/avatars/_backup-*/
+
+# Alchm Crucible ephemeral run artifacts, caches & local workspace registry
+.alchm/runs/
+.alchm/cache/
+.alchm/workspaces.json

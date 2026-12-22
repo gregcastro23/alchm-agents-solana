@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "engine": "alchm-crucible",
+  "repoName": "alchm-agents-solana",
+  "headSha": "745e9a4ff6ba612ca7d7163844b763e6c6991853",
+  "branch": "main",
+  "updatedAt": "2026-12-22T17:57:31.352Z",
+  "sealSha256": "721cd5581ff8dfe07ea26acfe2a168a95354d1979d2a64a0069a0eeb93d0d9b0",
+  "health": {
+    "overall": 49,
+    "typeSafety": 0,
+    "lintHygiene": 100,
+    "boundarySafety": 0,
+    "architecture": 96,
+    "gitReadiness": 100
+  },
+  "metrics": {
+    "asAnyProduction": 1910,
+    "asAnyTest": 834,
+    "asUnknownAsProduction": 54,
+    "asUnknownAsTest": 136,
+    "singleAsProduction": 1696,
+    "singleAsTest": 679,
+    "asConstInfo": 657,
+    "nonNullBangProduction": 179,
+    "nonNullBangTest": 583,
+    "wireJsonCastsProduction": 65,
+    "wireJsonCastsTest": 28,
+    "jsonParseCastsProduction": 15,
+    "jsonParseCastsTest": 16,
+    "unvalidatedRequestBodies": 89,
+    "deadModules": 1,
+    "untrackedSourceFiles": 0,
+    "migrationCollisions": 0,
+    "tscErrors": 0,
+    "tscErrorsByCode": {},
+    "eslintErrors": 0,
+    "eslintWarnings": 0,
+    "eslintByRule": {}
+  },
+  "zeroGates": [
+    "eslintErrors",
+    "eslintWarnings",
+    "migrationCollisions",
+    "tscErrors",
+    "untrackedSourceFiles"
+  ]
+}
