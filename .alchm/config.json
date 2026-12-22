@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "maxLowRiskLines": 150,
+  "highRiskGlobs": [
+    "Anchor.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "programs/**",
+    "lib/vessel/contract.ts",
+    "lib/vessel/**",
+    "lib/solana/**",
+    "lib/spacetime/**",
+    "app/api/**",
+    "backend/**",
+    "scripts/**",
+    "contracts/**",
+    "deployments/**",
+    "**/*.sql",
+    ".env*",
+    "src/crucible/**"
+  ],
+  "highRiskDiffPatterns": [
+    "\\b(?:ESMS_RAW_SCALE|ExtraAccountMetaList|redeem_for_esms|set_service_authorities|sol_transfer|burn_and_mint)\\b",
+    "\\b(?:INTERNAL_API_SECRET|ALCHM_KITCHEN_SYNC_SECRET|AWS_KMS_KEY_ID)\\b"
+  ]
+}

@@ -1,0 +1,6 @@
+<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="1">
+    <track id="solana-mainnet-readiness" name="Solana Mainnet Pre-Flight Remediation (Gates 1-7)">
+      <item>Remediated all pre-flight launch blockers: AWS KMS HSM Ed25519 signer (@aws-sdk/client-kms), dynamic prioritization fees, compute budget injection, and unified network truth in lib/solana/network-config.ts pinned to Mainnet genesis 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d.</item>
+      <item>Shipped hardened dual-rail storefront, detached Ed25519 redeem_for_esms flow, deployment/reconciliation tooling (scripts/deploy/deploy-mainnet.sh, scripts/deploy/init-mainnet.ts, scripts/reconciliation/reconcile-solana-state.ts, deployments/solana-mainnet.json), 196 Solana Vitest unit tests + 42 Anchor Rust tests passing, and docs/SOLANA_MAINNET_MIGRATION_ROADMAP.md v3.0.0-PRODUCTION-READY.</item>
+    </track>
+</completed_tracks_archive>
