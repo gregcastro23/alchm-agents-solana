@@ -65,7 +65,8 @@ const HistoricalCouncilChat = dynamic(() => import('@/components/misc/historical
     </div>
   ),
 })
-import { useLiveConsciousness, type BirthChartData } from '@/hooks/useLiveConsciousness'
+import { useLiveConsciousness } from '@/hooks/useLiveConsciousness'
+import { buildComputedBirthChartRequests } from '@/lib/consciousness/agent-birth-chart'
 import SignVectorGraphic, {
   calculateSignVectorFromChart,
   SignVectorRune,
@@ -223,23 +224,14 @@ function GalleryPageContent() {
   )
 
   // Prepare birth chart data for batch live consciousness calculation (memoized to prevent update loops)
-  const agentBirthCharts: BirthChartData[] = useMemo(
-    () =>
-      agents.map(agent => ({
-        name: agent.name,
-        birthDate: agent.birthDate || '1970-01-01', // Fallback date
-        birthTime: agent.birthTime || '12:00', // Fallback time
-        latitude: agent.birthLocation?.latitude || 0,
-        longitude: agent.birthLocation?.longitude || 0,
-      })),
-    [agents]
-  )
+  const agentBirthCharts = useMemo(() => buildComputedBirthChartRequests(agents), [agents])
 
   // Use batch live consciousness hook for all agents
   const {
     multiAgentData: liveConsciousnessData,
     loading: liveLoading,
     error: liveError,
+    lastUpdated: liveUpdatedAt,
   } = useLiveConsciousness(
     undefined, // No single birth chart
     {
@@ -784,6 +776,11 @@ function GalleryPageContent() {
         </section>
 
         {/* Live Consciousness Statistics */}
+        {!Object.keys(liveConsciousnessData ?? {}).length && (liveError || liveLoading) && (
+          <p role="status" className="text-sm text-muted-text font-mono-label">
+            {liveLoading ? 'Calculating live consciousness…' : 'Live consciousness is unavailable.'}
+          </p>
+        )}
         {liveConsciousnessData && Object.keys(liveConsciousnessData).length > 0 && (
           <div className="bg-[#12141f]/60 backdrop-blur-md border border-border-gold/30 rounded-lg p-lg shadow-[0_0_30px_rgba(216,180,106,0.02)] relative z-10">
             <h3 className="flex items-center gap-2 text-headline-sm font-headline-sm text-bright-gold mb-md">
@@ -855,7 +852,7 @@ function GalleryPageContent() {
             <div className="mt-3 text-xs text-muted-text font-mono-label text-right">
               {liveLoading
                 ? 'Calculating live consciousness...'
-                : `Updated ${new Date().toLocaleTimeString()} · ${Object.keys(liveConsciousnessData).length} agents analyzed`}
+                : `Updated ${liveUpdatedAt?.toLocaleTimeString() ?? '—'} · ${Object.keys(liveConsciousnessData).length} of ${agents.length} agents computed`}
             </div>
           </div>
         )}
