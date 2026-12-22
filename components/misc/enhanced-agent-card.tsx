@@ -52,7 +52,8 @@ import SignVectorGraphic, {
 } from '@/components/charts/sign-vector-graphic'
 
 import { getAgentKineticProfile } from '@/lib/agents/kinetic-profiles'
-import { useLiveConsciousness, type BirthChartData } from '@/hooks/useLiveConsciousness'
+import { useLiveConsciousness } from '@/hooks/useLiveConsciousness'
+import { buildComputedBirthChartRequests } from '@/lib/consciousness/agent-birth-chart'
 import { getAgentAlchemicalProperties, calculateKalchm } from '@/lib/agents/alchemical-profiles'
 import { calculateSevenSacredStats } from '@/lib/agents/sacred-stats'
 import {
@@ -309,22 +310,7 @@ export function EnhancedAgentCard({
   const { toast } = useToast()
 
   // Create birth chart data for live consciousness calculation (memoized to prevent effect loops)
-  const agentBirthData: BirthChartData = useMemo(
-    () => ({
-      name: agent.name,
-      birthDate: agent.birthDate || '1970-01-01',
-      birthTime: agent.birthTime || '12:00',
-      latitude: agent.birthLocation?.latitude || 0,
-      longitude: agent.birthLocation?.longitude || 0,
-    }),
-    [
-      agent.name,
-      agent.birthDate,
-      agent.birthTime,
-      agent.birthLocation?.latitude,
-      agent.birthLocation?.longitude,
-    ]
-  )
+  const agentBirthData = useMemo(() => buildComputedBirthChartRequests([agent])[0], [agent])
 
   // Use live consciousness hook
   const {

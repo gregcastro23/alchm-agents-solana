@@ -15,7 +15,8 @@ import {
   CompactAspectsIndicator,
 } from '@/components/charts/dynamic-aspects-indicators'
 import { usePowerLevelIndicator } from '@/lib/hooks/use-power-monitoring'
-import { useLiveConsciousness, type BirthChartData } from '@/hooks/useLiveConsciousness'
+import { useLiveConsciousness } from '@/hooks/useLiveConsciousness'
+import { buildComputedBirthChartRequests } from '@/lib/consciousness/agent-birth-chart'
 import { averageFiniteMonica } from '@/lib/monica/nullable'
 
 type Message = {
@@ -57,13 +58,7 @@ export function GalleryGroupChat({ selectedAgents, isOpen, onClose }: GalleryGro
   const { powerIndicator, percentage } = usePowerLevelIndicator(userLocation)
 
   // Prepare birth chart data for batch live consciousness calculation
-  const agentBirthCharts: BirthChartData[] = selectedAgents.map((agent: any) => ({
-    name: agent.name,
-    birthDate: agent.birthDate || '1970-01-01',
-    birthTime: agent.birthTime || '12:00',
-    latitude: agent.birthLocation?.latitude || 0,
-    longitude: agent.birthLocation?.longitude || 0,
-  }))
+  const agentBirthCharts = buildComputedBirthChartRequests(selectedAgents)
 
   // Use batch live consciousness for all group agents
   const {
@@ -399,12 +394,14 @@ export function GalleryGroupChat({ selectedAgents, isOpen, onClose }: GalleryGro
                               className={`font-medium ${liveConsciousnessData[agent.name].mcChange > 0 ? 'text-green-600' : liveConsciousnessData[agent.name].mcChange < 0 ? 'text-red-600' : ''}`}
                             >
                               {liveConsciousnessData[agent.name].liveMC.toFixed(3)}
-                              {liveConsciousnessData[agent.name].mcChange !== 0 && (
-                                <span className="ml-1">
-                                  ({liveConsciousnessData[agent.name].mcChange > 0 ? '+' : ''}
-                                  {liveConsciousnessData[agent.name].mcPercentChange.toFixed(1)}%)
-                                </span>
-                              )}
+                              {liveConsciousnessData[agent.name].mcChange !== 0 &&
+                                liveConsciousnessData[agent.name].mcPercentChange !== null && (
+                                  <span className="ml-1">
+                                    ({liveConsciousnessData[agent.name].mcChange > 0 ? '+' : ''}
+                                    {liveConsciousnessData[agent.name].mcPercentChange?.toFixed(1)}
+                                    %)
+                                  </span>
+                                )}
                             </span>
                           </div>
 
