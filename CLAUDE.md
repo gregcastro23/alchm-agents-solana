@@ -1,13 +1,14 @@
-<claude_operating_protocol repo="AlchmAgentsSolana" engine="alchm-crucible" version="1.1.0">
+<claude_operating_protocol repo="alchm-agents-solana" engine="alchm-crucible" version="1.1.0" package="@alchm/crucible@0.1.1" source_commit="8dc783e">
 <delegation>Follow `AGENTS.md` in the repository root as the canonical operating contract for Alchm Crucible v1.1.</delegation>
 <quick_commands>
 <cmd order="1">`alchm brief --task &lt;ID&gt;` — Compact &lt;1,200-token session brief with live hygiene, hard invariants, and symbol snippets.</cmd>
 <cmd order="2">`alchm check --agent` — Fast change-aware inner loop with tree-hash receipts.</cmd>
 <cmd order="3">`alchm crosscheck --agent` — Risk-gated blind adversarial verification.</cmd>
 <cmd order="4">`alchm seal --agent` — Atomic full verify + monotonic ratchet + XML handoff compile + clean HEAD receipt.</cmd>
-<cmd order="5">`alchm hooks install` — Installs managed `pre-push` hook with `PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"`.</cmd>
+<cmd order="5">`alchm hooks install` — Installs the managed pre-push gate. Ensure PATH resolves the Crucible package (`alchm --version` reports `@alchm/crucible v0.1.1`).</cmd>
+<cmd order="6">`alchm verify --no-cache --agent`, `alchm check --agent`, `ALCHM_AGENT=1 alchm verify --pre-push --agent`, `alchm --agent` — Prove a full clean-HEAD receipt, warm pre-push reuse, and a clean Git tree with no in-tree cache.</cmd>
 </quick_commands>
-<verify_gates>`alchm handoff verify`, `alchm check --agent`, `alchm seal --agent`, `alchm verify --pre-push --agent`.</verify_gates>
+<verify_gates>`alchm handoff verify`, `alchm check --agent`, `alchm seal --agent`, `alchm verify --no-cache --agent`, `alchm verify --pre-push --agent`. Also run the full application lint, Solana TypeScript check, and backend Ruff/pytest for the polyglot boundaries described in AGENTS.md.</verify_gates>
 </claude_operating_protocol>
 
 # CLAUDE.md
