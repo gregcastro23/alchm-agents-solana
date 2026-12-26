@@ -14,3 +14,7 @@ contracts/**
 probe*-readonly-tmp.mjs
 design/**
 public/mockServiceWorker.js
+
+# Crucible owns the sealed baseline and XML handoff formatting.
+.alchm/baselines/
+NEXT_SESSION_PROMPT.md

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "maxLowRiskLines": 150,
   "highRiskGlobs": [
+    ".alchm/**",
     "Anchor.toml",
     "Cargo.toml",
     "Cargo.lock",
@@ -22,5 +23,6 @@
   "highRiskDiffPatterns": [
     "\\b(?:ESMS_RAW_SCALE|ExtraAccountMetaList|redeem_for_esms|set_service_authorities|sol_transfer|burn_and_mint)\\b",
     "\\b(?:INTERNAL_API_SECRET|ALCHM_KITCHEN_SYNC_SECRET|AWS_KMS_KEY_ID)\\b"
-  ]
+  ],
+  "repoName": "alchm-agents-solana"
 }

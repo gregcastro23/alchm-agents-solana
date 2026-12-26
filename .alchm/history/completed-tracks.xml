@@ -1,6 +1,11 @@
-<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="1">
+<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="2">
     <track id="solana-mainnet-readiness" name="Solana Mainnet Pre-Flight Remediation (Gates 1-7)">
       <item>Remediated all pre-flight launch blockers: AWS KMS HSM Ed25519 signer (@aws-sdk/client-kms), dynamic prioritization fees, compute budget injection, and unified network truth in lib/solana/network-config.ts pinned to Mainnet genesis 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d.</item>
       <item>Shipped hardened dual-rail storefront, detached Ed25519 redeem_for_esms flow, deployment/reconciliation tooling (scripts/deploy/deploy-mainnet.sh, scripts/deploy/init-mainnet.ts, scripts/reconciliation/reconcile-solana-state.ts, deployments/solana-mainnet.json), 196 Solana Vitest unit tests + 42 Anchor Rust tests passing, and docs/SOLANA_MAINNET_MIGRATION_ROADMAP.md v3.0.0-PRODUCTION-READY.</item>
     </track>
+    <track id="pr-118-historical-profiles-3d" name="PR #118: Historical Agent Profiles and Inline 3D Court Previews">
+<item>Squash-merged to main at 05fa10ac1a4d9dddc8e34e2ce5d374c3f556770b (Dec 19, 2026) with all four CI jobs passing.</item>
+<item>Delivered historical bios, conversation starters populating editable drafts, expandable 2D portraits/cameos, on-demand inline 3D Court previews for all 71 Court agents (`public/avatars/court/*.glb`, 30s timeout + portrait fallback + retry), Pentacles map live seated/queued agents and expandable zone rosters, permanent SpacetimeDB identities (Identity::from_claims("pentacles:agent", agentId)) for all 71 Court agents + greg-castro-1991, Monica gauge null-vs-zero rendering fix, and 309 focused tests passing.</item>
+
+</track>
 </completed_tracks_archive>

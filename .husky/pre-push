@@ -1,27 +1,26 @@
 #!/usr/bin/env sh
 # managed-by: alchm-crucible
-# Ensure non-interactive git clients (IDE UI, Codex, Antigravity, Husky) find bun & global alchm.
-export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Preserve a caller-selected Crucible executable and support a clone-local installation.
+export PATH="$PATH:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin"
 
 # Clear git hook env vars so alchm witness temp-repos and receipt checks never touch the parent .git/config.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 HOOK_DIR="$(dirname "$0")"
+CRUCIBLE_BIN="$(git rev-parse --path-format=absolute --git-path crucible-bin 2>/dev/null)"
+if [ -n "$CRUCIBLE_BIN" ] && [ -d "$CRUCIBLE_BIN" ]; then
+  export PATH="$CRUCIBLE_BIN:$PATH"
+fi
 
 if [ -x "$HOOK_DIR/pre-push.legacy" ]; then
   "$HOOK_DIR/pre-push.legacy" "$@" || exit $?
 fi
 
-if command -v alchm >/dev/null 2>&1; then
+if command -v alchm >/dev/null 2>&1 && [ "$(alchm --version 2>/dev/null)" = "@alchm/crucible v0.1.1" ]; then
   ALCHM_AGENT=1 alchm verify --pre-push --agent --repo "$REPO_ROOT"
   exit $?
 fi
 
-if [ -f "$REPO_ROOT/bin/alchm.ts" ] && command -v bun >/dev/null 2>&1; then
-  ALCHM_AGENT=1 bun "$REPO_ROOT/bin/alchm.ts" verify --pre-push --agent --repo "$REPO_ROOT"
-  exit $?
-fi
-
-echo "alchm CLI not found on PATH ($PATH); run 'bun link' in AlchmHackStation." >&2
+echo "Pre-push requires @alchm/crucible v0.1.1 (HackStation 8dc783e) on PATH or in the Git-local crucible-bin directory." >&2
 exit 1
