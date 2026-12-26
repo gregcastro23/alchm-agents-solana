@@ -9,15 +9,7 @@ import { useLiveConsciousness, type BirthChartData } from '@/hooks/useLiveConsci
 import { ConsciousnessVectorDisplay } from '@/components/temporal/consciousness-vector-display'
 
 interface LiveConsciousnessDisplayProps {
-  birthInfo: {
-    year: number
-    month: number
-    day: number
-    hour: number
-    minute: number
-    latitude?: number
-    longitude?: number
-  }
+  utcBirthIso?: string
   userName?: string
   birthAlchm?: {
     spirit: number
@@ -33,7 +25,7 @@ interface LiveConsciousnessDisplayProps {
 }
 
 export function LiveConsciousnessDisplay({
-  birthInfo,
+  utcBirthIso,
   userName = 'You',
   birthAlchm,
   birthMC = null,
@@ -41,15 +33,13 @@ export function LiveConsciousnessDisplay({
   const [sparklineData, setSparklineData] = useState<number[]>([])
   const [sparklineLabels, setSparklineLabels] = useState<string[]>([])
 
-  // Prepare birth chart data for live consciousness calculation
-  const birthChartData: BirthChartData = {
-    name: userName,
-    // birthInfo.month is 0-based (0 = Jan, 11 = Dec); BirthChartData expects 1-based YYYY-MM-DD.
-    birthDate: `${birthInfo.year}-${String(birthInfo.month + 1).padStart(2, '0')}-${String(birthInfo.day).padStart(2, '0')}`,
-    birthTime: `${String(birthInfo.hour).padStart(2, '0')}:${String(birthInfo.minute).padStart(2, '0')}`,
-    latitude: birthInfo.latitude || 0,
-    longitude: birthInfo.longitude || 0,
-  }
+  // The profile already resolves the local birth time to its UTC instant.
+  const birthInstant = utcBirthIso ? new Date(utcBirthIso) : null
+  const utc =
+    birthInstant && Number.isFinite(birthInstant.getTime()) ? birthInstant.toISOString() : null
+  const birthChartData: BirthChartData | undefined = utc
+    ? { name: userName, birthDate: utc.slice(0, 10), birthTime: utc.slice(11, 19) }
+    : undefined
 
   // Use live consciousness hook
   const {
@@ -73,23 +63,24 @@ export function LiveConsciousnessDisplay({
   }, [liveConsciousness, loading])
 
   // Format change display
-  const formatChange = (change: number, percent: number) => {
+  const formatChange = (change: number, percent: number | null) => {
+    const percentText = percent === null ? '' : ` (${percent.toFixed(1)}%)`
     if (Math.abs(change) < 0.01)
       return { icon: <Minus className="w-4 h-4" />, text: 'Stable', color: 'text-slate-500' }
     if (change > 0)
       return {
         icon: <TrendingUp className="w-4 h-4" />,
-        text: `+${change.toFixed(3)} (${percent.toFixed(1)}%)`,
+        text: `+${change.toFixed(3)}${percentText}`,
         color: 'text-green-500',
       }
     return {
       icon: <TrendingDown className="w-4 h-4" />,
-      text: `${change.toFixed(3)} (${percent.toFixed(1)}%)`,
+      text: `${change.toFixed(3)}${percentText}`,
       color: 'text-red-500',
     }
   }
 
-  if (error) {
+  if (error || !birthChartData) {
     return (
       <Card>
         <CardHeader>

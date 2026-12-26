@@ -1434,7 +1434,7 @@ export function MeClient({
 
           {/* Live Consciousness */}
           <LiveConsciousnessDisplay
-            birthInfo={birthInfo}
+            utcBirthIso={utcBirthIso}
             userName={user.name || 'You'}
             birthAlchm={{
               spirit,

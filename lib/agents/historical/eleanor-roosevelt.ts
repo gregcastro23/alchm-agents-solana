@@ -64,7 +64,7 @@ export const ELEANOR_ROOSEVELT: HistoricalCraftedAgent = {
     natalChart: {
       provenance: 'computed',
       provenanceNote:
-        'COMPUTED with Swiss Ephemeris (pyswisseph 2.10.03, Moshier SEFLG_MOSEPH) for 1884-10-11 15:60 UT, corresponding to 11:00 at New York, NY (40.7128, -74.006). Source: Birth certificate quoted in Astro-Databank (Rodden AA). Placidus house cusps. Sanity checks pass: Sun in Libra, Mercury <= 28 deg, Venus <= 47 deg elongation.',
+        'COMPUTED with Swiss Ephemeris (pyswisseph 2.10.03, Moshier SEFLG_MOSEPH) for 1884-10-11 16:00 UT, corresponding to 11:00 at New York, NY (40.7128, -74.006). Source: Birth certificate quoted in Astro-Databank (Rodden AA). Placidus house cusps. Sanity checks pass: Sun in Libra, Mercury <= 28 deg, Venus <= 47 deg elongation.',
       planets: {
         Sun: { sign: 'Libra', degree: 18.74, retrograde: false, house: 10 },
         Moon: { sign: 'Cancer', degree: 19.56, retrograde: false, house: 7 },

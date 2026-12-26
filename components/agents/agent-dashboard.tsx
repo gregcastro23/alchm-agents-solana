@@ -24,7 +24,8 @@ import {
   Gauge,
   Sparkles,
 } from 'lucide-react'
-import { useLiveConsciousness, type BirthChartData } from '@/hooks/useLiveConsciousness'
+import { useLiveConsciousness } from '@/hooks/useLiveConsciousness'
+import { buildComputedBirthChartRequests } from '@/lib/consciousness/agent-birth-chart'
 import { DEMO_AGENTS } from '@/lib/demo-agents-data'
 
 interface DashboardData {
@@ -115,13 +116,7 @@ export function AgentDashboard() {
   const [autoRefresh, setAutoRefresh] = useState(true)
 
   // Prepare batch live consciousness data for demo agents
-  const agentBirthCharts: BirthChartData[] = DEMO_AGENTS.map(agent => ({
-    name: agent.name,
-    birthDate: agent.birthDate || '1970-01-01',
-    birthTime: agent.birthTime || '12:00',
-    latitude: agent.birthLocation?.latitude || 0,
-    longitude: agent.birthLocation?.longitude || 0,
-  }))
+  const agentBirthCharts = buildComputedBirthChartRequests(DEMO_AGENTS)
 
   // Use batch live consciousness for system-wide metrics
   const {

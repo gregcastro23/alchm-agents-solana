@@ -57,6 +57,8 @@ const nextConfig = {
     webpackBuildWorker: true,
     // Trades a little build time for a lower webpack peak (Next 15+).
     webpackMemoryOptimizations: true,
+    // Give the incremental development graph a bounded native-memory target.
+    ...(process.env.NODE_ENV !== 'production' ? { turbopackMemoryLimit: 3 * 1024 ** 3 } : {}),
     // Note: entries match import specifiers literally — globs are not expanded.
     optimizePackageImports: ['lucide-react', 'recharts', 'react-hook-form', 'd3', '@ai-sdk/openai'],
     // Server actions configuration
@@ -72,7 +74,6 @@ const nextConfig = {
       // Fix react-remove-scroll module resolution issue
       'react-remove-scroll-bar/constants': 'react-remove-scroll-bar/dist/es2015/constants',
     },
-    resolveExtensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
   },
 
   async redirects() {

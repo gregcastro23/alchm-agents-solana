@@ -22,6 +22,7 @@ import schemas
 import crud
 import database
 import utils
+import consciousness_live
 import prompts
 import rag
 import providers
@@ -848,6 +849,72 @@ def _planetary_positions_for(dt: datetime) -> Dict[str, Dict[str, Any]]:
         }
 
     return positions
+
+
+def _consciousness_agent_name(chart: Any) -> str:
+    name = chart.get("name") if isinstance(chart, dict) else None
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise HTTPException(status_code=422, detail="Each chart requires a non-empty agent name.")
+    return name
+
+
+def _consciousness_alchemy(dt: datetime) -> Dict[str, Any]:
+    return utils.alchemize(_planetary_positions_for(dt), dt=dt)
+
+
+@app.post("/api/consciousness/live")
+def live_consciousness(chart: Dict[str, Any]):
+    _consciousness_agent_name(chart)
+    try:
+        birth = consciousness_live.birth_instant(chart)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return consciousness_live.calculate_live_consciousness(
+            _consciousness_alchemy(birth), _consciousness_alchemy(now), now.isoformat() + "Z"
+        )
+    except consciousness_live.InvalidBirthChart as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except consciousness_live.UncomputedConsciousness as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/consciousness/batch")
+def batch_consciousness(request: Dict[str, Any]):
+    agents = request.get("agents")
+    if not isinstance(agents, list) or not 1 <= len(agents) <= 100:
+        raise HTTPException(status_code=422, detail="Expected 1 to 100 agent charts.")
+    names = [_consciousness_agent_name(agent) for agent in agents]
+    if len(set(names)) != len(names):
+        raise HTTPException(status_code=422, detail="Agent names must be unique within a batch.")
+
+    started = time.monotonic()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    timestamp = now.isoformat() + "Z"
+    sky = _consciousness_alchemy(now)
+    natal_cache: Dict[datetime, Dict[str, Any]] = {}
+    results = {}
+    for name, chart in zip(names, agents):
+        try:
+            birth = consciousness_live.birth_instant(chart)
+            if birth not in natal_cache:
+                natal_cache[birth] = _consciousness_alchemy(birth)
+            results[name] = consciousness_live.calculate_live_consciousness(
+                natal_cache[birth], sky, timestamp
+            )
+        except consciousness_live.InvalidBirthChart as exc:
+            results[name] = {"error": str(exc), "code": "INVALID_BIRTH_CHART"}
+        except consciousness_live.UncomputedConsciousness as exc:
+            results[name] = {"error": str(exc), "code": "CONSCIOUSNESS_NOT_COMPUTED"}
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            results[name] = {"error": exc.detail, "code": "INVALID_BIRTH_CHART"}
+
+    return {
+        "results": results,
+        "timestamp": timestamp,
+        "agentCount": len(agents),
+        "calculationTime": round((time.monotonic() - started) * 1000),
+    }
 
 
 def _require_complete_chart(custom_planets: Dict[str, Any]) -> Dict[str, Any]:

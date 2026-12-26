@@ -1,6 +1,15 @@
 import { NextResponse } from 'next/server'
 import { backend, BackendError } from '@/lib/backend'
 
+export function currentMomentBirthChart() {
+  const instant = new Date().toISOString()
+  return {
+    name: 'Current Moment',
+    birthDate: instant.slice(0, 10),
+    birthTime: instant.slice(11, 19),
+  }
+}
+
 export async function proxyConsciousnessRoute(
   kind: 'live' | 'batch',
   body: unknown

@@ -53,7 +53,7 @@ type Props = {
     birthMC: number
     liveMC: number
     mcChange: number
-    mcPercentChange: number
+    mcPercentChange: number | null
     liveKalchm: {
       spirit: number
       essence: number
@@ -330,7 +330,7 @@ export function ConsciousnessVectorDisplay({
                 <>
                   <div className="text-3xl font-bold text-primary">
                     {currentMonica.toFixed(3)}
-                    {liveData.mcChange !== 0 && (
+                    {liveData.mcChange !== 0 && liveData.mcPercentChange !== null && (
                       <span
                         className={`text-sm ml-2 ${liveData.mcChange > 0 ? 'text-green-500' : 'text-red-500'}`}
                       >

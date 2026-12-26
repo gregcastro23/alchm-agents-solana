@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --bun next dev",
+    "dev": "bun scripts/next-dev.mjs",
     "dev:desktop-shell": "vite --config desktop-shell/vite.config.ts --host 127.0.0.1",
     "build:desktop-shell": "vite build --config desktop-shell/vite.config.ts",
     "build:sidecar": "bash scripts/build-sidecar.sh",

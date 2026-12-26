@@ -2,7 +2,7 @@
 // Provides real-time Monica Constant and alchemical data with current transits
 // Uses backend API for complex calculations
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 
 // Global cooldown to avoid hammering backend when unavailable
 let backendDownUntilTs: number = 0
@@ -27,8 +27,8 @@ function logBackendUnavailableOnce() {
 
 export interface BirthChartData {
   name: string
-  birthDate: string
-  birthTime: string
+  birthDate: string // UTC calendar date
+  birthTime: string // UTC time
   birthLocation?: string
   latitude?: number
   longitude?: number
@@ -66,7 +66,7 @@ export interface LiveConsciousnessResult {
 
   // Change indicators
   mcChange: number
-  mcPercentChange: number
+  mcPercentChange: number | null
   dominantTransitEffect: string
 
   // Interpretations
@@ -132,8 +132,17 @@ export function useLiveConsciousness(
     error: null,
     lastUpdated: null,
   })
+  const requestKey = JSON.stringify({ birthChart, agents })
+  const hasCharts = Boolean(birthChart || agents.length > 0)
+  const activeRequest = useRef<AbortController | null>(null)
 
   const calculateLive = useCallback(async () => {
+    const requested: { birthChart?: BirthChartData; agents: BirthChartData[] } =
+      JSON.parse(requestKey)
+    if (!requested.birthChart && requested.agents.length === 0) return
+    activeRequest.current?.abort()
+    const controller = new AbortController()
+    activeRequest.current = controller
     setState(prev => ({ ...prev, loading: true, error: null }))
 
     try {
@@ -145,17 +154,18 @@ export function useLiveConsciousness(
         logBackendUnavailableOnce()
         throw new Error('Live consciousness has not been computed')
       } else {
-        if (birthChart) {
+        if (requested.birthChart) {
           // Calculate for single agent using backend API
-          data = await fetchLiveConsciousness(birthChart)
+          data = await fetchLiveConsciousness(requested.birthChart, controller.signal)
         }
 
-        if (agents.length > 0) {
+        if (requested.agents.length > 0) {
           // Calculate for multiple agents using backend API
-          multiAgentData = await fetchBatchLiveConsciousness(agents)
+          multiAgentData = await fetchBatchLiveConsciousness(requested.agents, controller.signal)
         }
       }
 
+      if (controller.signal.aborted) return
       setState({
         data,
         multiAgentData,
@@ -164,27 +174,33 @@ export function useLiveConsciousness(
         lastUpdated: new Date(),
       })
     } catch (error) {
-      // Keep the result absent during the cooldown.
-      setBackendDownCooldown(5)
-      logBackendUnavailableOnce()
+      if (controller.signal.aborted) return
       setState(prev => ({
         ...prev,
         loading: false,
         error: error instanceof Error ? error.message : 'Backend calculation error',
       }))
     }
-  }, [birthChart ? JSON.stringify(birthChart) : '', agents.map(a => a.name).join('|')])
+  }, [requestKey])
 
   // Initial calculation
   useEffect(() => {
-    if (birthChart || agents.length > 0) {
+    setState({
+      data: null,
+      multiAgentData: null,
+      loading: hasCharts,
+      error: null,
+      lastUpdated: null,
+    })
+    if (hasCharts) {
       calculateLive()
     }
-  }, [birthChart ? JSON.stringify(birthChart) : '', agents.map(a => a.name).join('|')])
+    return () => activeRequest.current?.abort()
+  }, [calculateLive, hasCharts])
 
   // Auto-refresh functionality
   useEffect(() => {
-    if (!autoRefresh || (!birthChart && agents.length === 0)) return
+    if (!autoRefresh || !hasCharts) return
 
     const interval = setInterval(() => {
       if (isBackendDown()) {
@@ -196,7 +212,7 @@ export function useLiveConsciousness(
       }
     }, refreshInterval)
     return () => clearInterval(interval)
-  }, [calculateLive, autoRefresh, refreshInterval])
+  }, [calculateLive, autoRefresh, refreshInterval, hasCharts])
 
   // Manual refresh function
   const refresh = useCallback(() => {
@@ -277,15 +293,13 @@ export function useConsciousnessHistory(
 // Utility function to format MC change for display
 export function formatMCChange(
   change: number,
-  percentChange: number
+  percentChange: number | null
 ): {
   text: string
   color: string
   icon: string
 } {
   const absChange = Math.abs(change)
-  const absPercent = Math.abs(percentChange)
-
   if (absChange < 0.1) {
     return {
       text: 'Stable',
@@ -293,6 +307,16 @@ export function formatMCChange(
       icon: '⚖️',
     }
   }
+
+  if (percentChange === null) {
+    return {
+      text: `${change > 0 ? '+' : ''}${change.toFixed(3)}`,
+      color: change > 0 ? 'text-emerald-400' : 'text-red-500',
+      icon: change > 0 ? '📈' : '📉',
+    }
+  }
+
+  const absPercent = Math.abs(percentChange)
 
   if (change > 0) {
     if (absPercent > 20) {
@@ -358,77 +382,88 @@ export function getConsciousnessColor(level: string): string {
 }
 
 // API functions using frontend proxy
-async function fetchLiveConsciousness(
-  birthChart: BirthChartData
-): Promise<LiveConsciousnessResult> {
+async function requestConsciousness(kind: 'live' | 'batch', body: unknown, signal: AbortSignal) {
+  let response: Response
   try {
-    if (isBackendDown()) {
-      logBackendUnavailableOnce()
-      throw new Error('Live consciousness has not been computed')
-    }
-    const response = await fetch('/api/consciousness/live', {
+    response = await fetch(`/api/consciousness/${kind}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(birthChart),
+      body: JSON.stringify(body),
+      signal,
     })
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-
-      if (response.status === 503 || errorData.code === 'BACKEND_DISABLED') {
-        setBackendDownCooldown(5)
-        logBackendUnavailableOnce()
-      }
-
-      throw new Error(errorData.error || `API error: ${response.status}`)
-    }
-
-    const result = await response.json()
-    // API returns {success: true, data: {...}}, unwrap the data
-    return result.data || result
   } catch (error) {
-    setBackendDownCooldown(5)
-    logBackendUnavailableOnce()
+    if (!signal.aborted) {
+      setBackendDownCooldown(5)
+      logBackendUnavailableOnce()
+    }
     throw error
   }
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}))
+    if (response.status >= 500 || errorData.code === 'BACKEND_DISABLED') {
+      setBackendDownCooldown(5)
+      logBackendUnavailableOnce()
+    }
+    throw new Error(errorData.error || `API error: ${response.status}`)
+  }
+
+  const result = await response.json()
+  return result.data ?? result
 }
 
+function isComputedResult(value: unknown): value is LiveConsciousnessResult {
+  if (!value || typeof value !== 'object') return false
+  const result = value as Partial<LiveConsciousnessResult>
+  const isFiniteNumber = (metric: unknown) => typeof metric === 'number' && Number.isFinite(metric)
+  const validAxes = (axes: LiveConsciousnessResult['birthKalchm'] | undefined) =>
+    axes &&
+    [axes.spirit, axes.essence, axes.matter, axes.substance, axes.aNumber].every(isFiniteNumber)
+  return Boolean(
+    [result.birthMC, result.liveMC, result.mcChange].every(isFiniteNumber) &&
+    (result.mcPercentChange === null || isFiniteNumber(result.mcPercentChange)) &&
+    validAxes(result.birthKalchm) &&
+    validAxes(result.liveKalchm) &&
+    typeof result.consciousnessLevel === 'string' &&
+    typeof result.liveConsciousnessLevel === 'string' &&
+    typeof result.dominantTransitEffect === 'string' &&
+    typeof result.timestamp === 'string' &&
+    result.interpretations &&
+    [
+      result.interpretations.mcChange,
+      result.interpretations.transitInfluence,
+      result.interpretations.cosmicWeather,
+    ].every(text => typeof text === 'string')
+  )
+}
+
+async function fetchLiveConsciousness(
+  birthChart: BirthChartData,
+  signal: AbortSignal
+): Promise<LiveConsciousnessResult> {
+  const result = await requestConsciousness('live', birthChart, signal)
+  if (!isComputedResult(result)) throw new Error('Live consciousness has not been computed')
+  return result
+}
+
+const MAX_CONSCIOUSNESS_BATCH = 100
+
 async function fetchBatchLiveConsciousness(
-  agents: BirthChartData[]
+  agents: BirthChartData[],
+  signal: AbortSignal
 ): Promise<Record<string, LiveConsciousnessResult>> {
-  const results: Record<string, LiveConsciousnessResult> = {}
-
-  try {
-    const response = await fetch('/api/consciousness/batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agents }),
-    })
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      if (response.status === 503 || errorData.code === 'BACKEND_DISABLED') {
-        setBackendDownCooldown(5)
-        logBackendUnavailableOnce()
-      }
-
-      throw new Error(errorData.error || `API error: ${response.status}`)
+  const results = new Map<string, LiveConsciousnessResult>()
+  for (let i = 0; i < agents.length; i += MAX_CONSCIOUSNESS_BATCH) {
+    const batch = agents.slice(i, i + MAX_CONSCIOUSNESS_BATCH)
+    const payload = await requestConsciousness('batch', { agents: batch }, signal)
+    const batchResults = payload.results ?? {}
+    for (const agent of batch) {
+      if (!Object.hasOwn(batchResults, agent.name)) continue
+      const result: unknown = batchResults[agent.name]
+      if (isComputedResult(result)) results.set(agent.name, result)
     }
-
-    const payload = await response.json()
-    const batchResults = payload.data?.results || payload.results || {}
-
-    for (const agent of agents) {
-      const result = batchResults[agent.name]
-      if (result && !result.error) results[agent.name] = result
-    }
-
-    return results
-  } catch (error) {
-    setBackendDownCooldown(5)
-    logBackendUnavailableOnce()
-    throw error
   }
+  return Object.fromEntries(results)
 }
