@@ -165,6 +165,45 @@ describe('Gateway model IDs and AI SDK v5 maxOutputTokens (SITE-1)', () => {
     expect(mocks.google).toHaveBeenCalledWith('google/gemini-2.5-flash')
   })
 
+  it.each([
+    { agents: [null], question: 'Read the sky' },
+    {
+      agents: [{ planet: 'Mars', sign: { sign: 'Aries' }, degree: '10' }],
+      question: 'Read the sky',
+    },
+    { agents: [{ planet: 'Mars', sign: 'Aries', degree: 'NaN' }], question: 'Read the sky' },
+    {
+      agents: [{ planet: 'Mars', sign: 'Aries', degree: '10' }],
+      question: 'Read the sky',
+      sessionId: {},
+    },
+    {
+      agents: [{ planet: 'Mars', sign: 'Aries', degree: '10' }],
+      question: 'Read the sky',
+      partnerAgentIds: [false],
+    },
+  ])('rejects an invalid council request before model calls (%j)', async body => {
+    const response = await postMultiAgent(
+      new NextRequest('http://localhost/api/multi-agent', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    )
+    expect(response.status).toBe(400)
+    expect(mocks.generateText).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed council JSON before model calls', async () => {
+    const response = await postMultiAgent(
+      new NextRequest('http://localhost/api/multi-agent', {
+        method: 'POST',
+        body: '{',
+      })
+    )
+    expect(response.status).toBe(400)
+    expect(mocks.generateText).not.toHaveBeenCalled()
+  })
+
   it('POST /api/multi-agent passes maxOutputTokens (never maxTokens) across provider fallback', async () => {
     mocks.gatewayEnabled = true
     mocks.generateText
@@ -178,6 +217,7 @@ describe('Gateway model IDs and AI SDK v5 maxOutputTokens (SITE-1)', () => {
       body: JSON.stringify({
         agents: [{ planet: 'Mars', sign: 'Aries', degree: '10' }],
         question: 'How should we act today?',
+        sessionId: null,
       }),
     })
 

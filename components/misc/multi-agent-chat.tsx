@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Slider } from '@/components/ui/slider'
 import { usePlanetaryPositions } from '@/hooks/usePlanetaryPositions'
+import { CouncilErrorSchema, CouncilResponseSchema } from '@/lib/agents/planetary-council-contract'
 import {
   getPlanetaryDignity,
   getSignElement,
@@ -44,15 +45,6 @@ type AgentConfig = {
   moonPhase?: MoonPhase
   moonPersonality?: string
   moonDegree?: number
-}
-
-interface AgentResponse {
-  agent: string
-  response: string
-}
-
-interface MultiAgentApiResponse {
-  responses: AgentResponse[]
 }
 
 const PLANET_SYMBOLS: Record<string, string> = {
@@ -308,27 +300,21 @@ export default function MultiAgentChat({
         }),
       })
 
-      const data = await response.json()
-
-      if (response.ok) {
-        // Add responses from each agent
-        if (data.responses && Array.isArray(data.responses)) {
-          const agentMessages = data.responses.map((resp: AgentResponse) => ({
-            role: 'agent' as const,
-            content: resp.response,
-            agent: resp.agent,
-            timestamp: new Date(),
-          }))
-          setMessages(prev => [...prev, ...agentMessages])
-        }
-
-        // Store session ID for subsequent requests
-        if (data.sessionId && !sessionId) {
-          setSessionId(data.sessionId)
-        }
-      } else {
-        throw new Error(data.error || 'Failed to get response')
+      const raw: unknown = await response.json()
+      const parsed = CouncilResponseSchema.safeParse(raw)
+      if (!response.ok || !parsed.success) {
+        const error = CouncilErrorSchema.safeParse(raw)
+        throw new Error(error.success ? error.data.error : 'Failed to get response')
       }
+      const data = parsed.data
+      const agentMessages = data.responses.map(resp => ({
+        role: 'agent' as const,
+        content: resp.response,
+        agent: resp.agent,
+        timestamp: new Date(),
+      }))
+      setMessages(prev => [...prev, ...agentMessages])
+      if (data.sessionId && !sessionId) setSessionId(data.sessionId)
     } catch (error) {
       console.error('Error:', error)
       const errorMessage: Message = {

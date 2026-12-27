@@ -1,4 +1,4 @@
-<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="2">
+<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="3">
     <track id="solana-mainnet-readiness" name="Solana Mainnet Pre-Flight Remediation (Gates 1-7)">
       <item>Remediated all pre-flight launch blockers: AWS KMS HSM Ed25519 signer (@aws-sdk/client-kms), dynamic prioritization fees, compute budget injection, and unified network truth in lib/solana/network-config.ts pinned to Mainnet genesis 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d.</item>
       <item>Shipped hardened dual-rail storefront, detached Ed25519 redeem_for_esms flow, deployment/reconciliation tooling (scripts/deploy/deploy-mainnet.sh, scripts/deploy/init-mainnet.ts, scripts/reconciliation/reconcile-solana-state.ts, deployments/solana-mainnet.json), 196 Solana Vitest unit tests + 42 Anchor Rust tests passing, and docs/SOLANA_MAINNET_MIGRATION_ROADMAP.md v3.0.0-PRODUCTION-READY.</item>
@@ -7,5 +7,11 @@
 <item>Squash-merged to main at 05fa10ac1a4d9dddc8e34e2ce5d374c3f556770b (Dec 19, 2026) with all four CI jobs passing.</item>
 <item>Delivered historical bios, conversation starters populating editable drafts, expandable 2D portraits/cameos, on-demand inline 3D Court previews for all 71 Court agents (`public/avatars/court/*.glb`, 30s timeout + portrait fallback + retry), Pentacles map live seated/queued agents and expandable zone rosters, permanent SpacetimeDB identities (Identity::from_claims("pentacles:agent", agentId)) for all 71 Court agents + greg-castro-1991, Monica gauge null-vs-zero rendering fix, and 309 focused tests passing.</item>
 
+</track>
+    <track id="dec-22-production-checkpoint" name="Dec 22 Production Checkpoint &amp; Loopback Verification">
+<item>PR #118 merged into main at 05fa10a. Historical agent bios, conversation starters, profile links, zone occupancy, and on-demand 2D and 3D previews are implemented across the homepage, full gallery, agent profiles, and Pentacles map.</item>
+<item>Production deployment dpl_CmNUrtgAmMSeuDg9m5cniBPgQb2T verified READY on https://agents.alchm.kitchen (HTTP 200 for /, /gallery, /agent/nikola-tesla-1856, /pentacles, Tesla GLB; /api/agents returning 72 canonical historical agents; Leonardo search, portrait, and GLB preview verified).</item>
+<item>Fallback loopback SpacetimeDB 2.10.0 verification passed 72/72 permanent identities, 11 seated records across 10 zones, impostor isolation, and rename resilience.</item>
+<item>SpacetimeDB Maincloud (https://maincloud.spacetimedb.com/v1/database/cookingwithcastrollc/sql) returned HTTP 503 (database is paused); live Maincloud verification explicitly deferred until credits are restored.</item>
 </track>
 </completed_tracks_archive>

@@ -1,10 +1,21 @@
 import { generateText } from 'ai'
 import { openai } from '@ai-sdk/openai'
 import { NextResponse } from 'next/server'
+import { ChartInterpretationRequestSchema } from '@/lib/astrology/chart-contract'
 
 export async function POST(req: Request) {
   try {
-    const { chartData } = await req.json()
+    let rawBody: unknown
+    try {
+      rawBody = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    const parsed = ChartInterpretationRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid chart data' }, { status: 400 })
+    }
+    const { chartData } = parsed.data
 
     const systemPrompt = `You are an expert astrologer specializing in natal chart interpretation.
 Analyze the provided chart data and give insightful interpretations based on:
@@ -16,7 +27,7 @@ Your analysis should be thorough but accessible to someone with basic astrologic
     const { text } = await generateText({
       model: openai('gpt-4o'),
       system: systemPrompt,
-      prompt: `Please interpret this natal chart data: ${JSON.stringify(chartData || {})}`,
+      prompt: `Please interpret this natal chart data: ${JSON.stringify(chartData)}`,
     })
 
     return NextResponse.json({ interpretation: text })
