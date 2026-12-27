@@ -140,6 +140,41 @@ describe('Personalized AI Chat API Integration', () => {
     } as never)
   })
 
+  it.each([
+    { message: {} },
+    { trainingFocus: 'unknown' },
+    { feedbackData: { rating: 6, feedbackType: 'positive', explicit: true } },
+    { context: { previousInteractions: 'many' } },
+    { cosmicTokenBalance: '10' },
+    { unlockTranscendentTier: 'true' },
+  ])('rejects malformed chat input before provider or database calls (%j)', async invalid => {
+    const request = new NextRequest('http://localhost/api/personalized-ai-chat', {
+      method: 'POST',
+      headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Hello',
+        personalityId: 'sage-1',
+        userId: 'user-1',
+        ...invalid,
+      }),
+    })
+    const response = await POST(request)
+    expect(response.status).toBe(400)
+    expect(createClaudeMessage).not.toHaveBeenCalled()
+    expect(prisma.aIPersonality.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 for malformed JSON before model or database calls', async () => {
+    const request = new NextRequest('http://localhost/api/personalized-ai-chat', {
+      method: 'POST',
+      headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+      body: '{',
+    })
+    expect((await POST(request)).status).toBe(400)
+    expect(createClaudeMessage).not.toHaveBeenCalled()
+    expect(prisma.aIPersonality.findUnique).not.toHaveBeenCalled()
+  })
+
   it('returns a non-empty personalized agent response', async () => {
     const request = new NextRequest('http://localhost/api/personalized-ai-chat', {
       method: 'POST',
@@ -175,6 +210,7 @@ describe('Personalized AI Chat API Integration', () => {
       headers: { origin: 'http://localhost', 'content-type': 'application/json' },
       body: JSON.stringify({
         message: 'Are you still there?',
+        trainingFocus: null,
         personalityId: 'sage-1',
         userId: 'user-1',
       }),

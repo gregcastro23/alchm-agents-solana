@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   Activity,
@@ -19,6 +19,8 @@ import {
   Users,
 } from 'lucide-react'
 import { usePentaclesWarState } from '@/lib/spacetime/hooks/usePentaclesWarState'
+import { executeControllerAction, fetchControllerStatus } from '@/lib/pentacles/controller-client'
+import type { ControllerStatus, PentaclesOperatorAction } from '@/lib/pentacles/controller-contract'
 import ConnectNav from '../connect/ConnectNav'
 import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { WarTableSquadSimulator } from '@/components/war/WarTableSquadSimulator'
@@ -56,30 +58,6 @@ const FACTION_TONE: Record<string, string> = {
   Uranus: '#2dd4bf',
   Neptune: '#60a5fa',
   Pluto: '#c084fc',
-}
-
-interface ControllerIntent {
-  intentId: string
-  action: string
-  agentKey: string
-  rationale: string
-}
-
-interface ControllerStatus {
-  enabled: boolean
-  active: boolean
-  paused: boolean
-  dryRun: boolean
-  writable: boolean
-  distributedLock: boolean
-  intervalMs: number
-  lastRun: null | {
-    finishedAt: string
-    rosterSeen: number
-    executed: number
-    failed: number
-    intents: ControllerIntent[]
-  }
 }
 
 function zoneName(zoneId: number): string {
@@ -122,19 +100,17 @@ export default function PentaclesWarClient() {
   const [operatorError, setOperatorError] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
 
+  const refreshSequence = useRef(0)
   const refreshController = useCallback(async () => {
+    const sequence = ++refreshSequence.current
     try {
-      const response = await fetch('/api/admin/pentacles-agents', { cache: 'no-store' })
-      const payload = (await response.json()) as {
-        success?: boolean
-        scheduler?: ControllerStatus
-        error?: string
-      }
-      if (!response.ok || !payload.scheduler)
-        throw new Error(payload.error || 'Controller unavailable')
-      setController(payload.scheduler)
+      const scheduler = await fetchControllerStatus()
+      if (sequence !== refreshSequence.current) return
+      setController(scheduler)
       setOperatorError(null)
     } catch (error) {
+      if (sequence !== refreshSequence.current) return
+      setController(null)
       setOperatorError(error instanceof Error ? error.message : String(error))
     }
   }, [])
@@ -142,26 +118,25 @@ export default function PentaclesWarClient() {
   useEffect(() => {
     void refreshController()
     const timer = setInterval(() => void refreshController(), 10_000)
-    return () => clearInterval(timer)
+    return () => {
+      refreshSequence.current++
+      clearInterval(timer)
+    }
   }, [refreshController])
 
-  const operate = async (action: 'control' | 'evaluate' | 'preview', body = {}) => {
-    setPending(action)
+  const operate = async (action: PentaclesOperatorAction) => {
+    if (!controller || pending) return
+    refreshSequence.current++
+    setPending(action.action)
     try {
-      const response = await fetch('/api/admin/pentacles-agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ...body }),
-      })
-      const payload = (await response.json()) as {
-        success?: boolean
-        scheduler?: ControllerStatus
-        error?: string
-      }
-      if (!response.ok) throw new Error(payload.error || 'Operator action failed')
-      if (payload.scheduler) setController(payload.scheduler)
+      const scheduler = await executeControllerAction(action)
+      if (scheduler) setController(scheduler)
       await refreshController()
     } catch (error) {
+      // The mutation may have been applied upstream. Require a fresh scheduler
+      // before allowing another operator action on uncertain state.
+      refreshSequence.current++
+      setController(null)
       setOperatorError(error instanceof Error ? error.message : String(error))
     } finally {
       setPending(null)
@@ -278,7 +253,15 @@ export default function PentaclesWarClient() {
           />
           <Metric
             label="Controller"
-            value={controller?.paused ? 'PAUSED' : controller?.dryRun ? 'DRY' : 'ARMED'}
+            value={
+              controller
+                ? controller.paused
+                  ? 'PAUSED'
+                  : controller.dryRun
+                    ? 'DRY'
+                    : 'ARMED'
+                : 'UNAVAILABLE'
+            }
             detail={
               controller?.lastRun
                 ? `last sweep ${timeAgo(controller.lastRun.finishedAt)}`
@@ -583,7 +566,7 @@ export default function PentaclesWarClient() {
                 <button
                   type="button"
                   disabled={!controller || Boolean(pending)}
-                  onClick={() => void operate('control', { paused: !controller?.paused })}
+                  onClick={() => void operate({ action: 'control', paused: !controller?.paused })}
                   className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs text-slate-300 transition hover:bg-white/[0.07] disabled:opacity-40"
                 >
                   {controller?.paused ? (
@@ -596,7 +579,7 @@ export default function PentaclesWarClient() {
                 <button
                   type="button"
                   disabled={!controller || Boolean(pending)}
-                  onClick={() => void operate('control', { dryRun: !controller?.dryRun })}
+                  onClick={() => void operate({ action: 'control', dryRun: !controller?.dryRun })}
                   className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs text-slate-300 transition hover:bg-white/[0.07] disabled:opacity-40"
                 >
                   <FlaskConical className="h-4 w-4" />
@@ -605,7 +588,7 @@ export default function PentaclesWarClient() {
                 <button
                   type="button"
                   disabled={!controller || Boolean(pending)}
-                  onClick={() => void operate('preview')}
+                  onClick={() => void operate({ action: 'preview' })}
                   className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs text-slate-300 transition hover:bg-white/[0.07] disabled:opacity-40"
                 >
                   <Target className="h-4 w-4" /> Preview
@@ -613,7 +596,7 @@ export default function PentaclesWarClient() {
                 <button
                   type="button"
                   disabled={!controller || Boolean(pending)}
-                  onClick={() => void operate('evaluate')}
+                  onClick={() => void operate({ action: 'evaluate' })}
                   className="flex items-center justify-center gap-2 rounded-xl bg-amber-300 px-3 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-200 disabled:opacity-40"
                 >
                   <RefreshCw
@@ -652,7 +635,9 @@ export default function PentaclesWarClient() {
                 </div>
                 <div className="flex justify-between text-slate-500">
                   <span>Mode</span>
-                  <span className="text-slate-300">{controller?.dryRun ? 'dry run' : 'live'}</span>
+                  <span className="text-slate-300">
+                    {controller ? (controller.dryRun ? 'dry run' : 'live') : '—'}
+                  </span>
                 </div>
                 <div className="flex justify-between text-slate-500">
                   <span>Roster</span>

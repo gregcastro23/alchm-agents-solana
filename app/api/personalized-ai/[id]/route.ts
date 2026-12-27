@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { calculateLevel } from '@/lib/personalized-ai/level-system'
+import { PersonalizedAIUpdateSchema } from '@/lib/personalized-ai/request-schemas'
 import type { PersonalizedAIConfig } from '@/lib/types/personalized-ai'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -74,18 +75,37 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const resolvedParams = await params
     const personalityId = resolvedParams.id
-    const body = await request.json()
+    if (!personalityId) {
+      return NextResponse.json(
+        { success: false, message: 'Personality ID is required' },
+        { status: 400 }
+      )
+    }
+    let rawBody: unknown
+    try {
+      rawBody = await request.json()
+    } catch {
+      return NextResponse.json({ success: false, message: 'Invalid JSON body' }, { status: 400 })
+    }
+    const parsed = PersonalizedAIUpdateSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid AI personality update' },
+        { status: 400 }
+      )
+    }
+    const body = parsed.data
 
     // Update in database
-    const updated = await prisma.aIPersonality.update({
+    await prisma.aIPersonality.update({
       where: { personalityId },
       data: {
-        ...(body.trainingScores && { trainingScores: body.trainingScores as any }),
+        ...(body.trainingScores && { trainingScores: body.trainingScores }),
         ...(body.totalXp !== undefined && {
           totalXp: body.totalXp,
           level: calculateLevel(body.totalXp),
         }),
-        ...(body.currentMomentChart && { currentMomentChart: body.currentMomentChart as any }),
+        ...(body.currentMomentChart && { currentMomentChart: body.currentMomentChart }),
       },
     })
 

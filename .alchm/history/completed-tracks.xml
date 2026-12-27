@@ -1,4 +1,4 @@
-<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="3">
+<completed_tracks_archive schema_version="1" repo="alchm-agents-solana" track_count="4">
     <track id="solana-mainnet-readiness" name="Solana Mainnet Pre-Flight Remediation (Gates 1-7)">
       <item>Remediated all pre-flight launch blockers: AWS KMS HSM Ed25519 signer (@aws-sdk/client-kms), dynamic prioritization fees, compute budget injection, and unified network truth in lib/solana/network-config.ts pinned to Mainnet genesis 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d.</item>
       <item>Shipped hardened dual-rail storefront, detached Ed25519 redeem_for_esms flow, deployment/reconciliation tooling (scripts/deploy/deploy-mainnet.sh, scripts/deploy/init-mainnet.ts, scripts/reconciliation/reconcile-solana-state.ts, deployments/solana-mainnet.json), 196 Solana Vitest unit tests + 42 Anchor Rust tests passing, and docs/SOLANA_MAINNET_MIGRATION_ROADMAP.md v3.0.0-PRODUCTION-READY.</item>
@@ -13,5 +13,13 @@
 <item>Production deployment dpl_CmNUrtgAmMSeuDg9m5cniBPgQb2T verified READY on https://agents.alchm.kitchen (HTTP 200 for /, /gallery, /agent/nikola-tesla-1856, /pentacles, Tesla GLB; /api/agents returning 72 canonical historical agents; Leonardo search, portrait, and GLB preview verified).</item>
 <item>Fallback loopback SpacetimeDB 2.10.0 verification passed 72/72 permanent identities, 11 seated records across 10 zones, impostor isolation, and rename resilience.</item>
 <item>SpacetimeDB Maincloud (https://maincloud.spacetimedb.com/v1/database/cookingwithcastrollc/sql) returned HTTP 503 (database is paused); live Maincloud verification explicitly deferred until credits are restored.</item>
+</track>
+    <track id="asol-crucible-rollout" name="PRs #119 and #121: Crucible v1.1 Workflow and Desktop Gate 4 Parity">
+<item>PR #119 merged at 64f0b88 and introduced the Crucible baseline, XML operating protocol, archived handoff, high-risk policy, cache exclusions, and managed pre-push gate.</item>
+<item>PR #121 merged into main at 20834f7 after all four CI jobs passed (run 52014426154). Refreshed the sealed baseline with @alchm/crucible@0.1.1 from AlchmHackStation 8dc783e, including the Git-backed file inventory fix. The seal was captured after PR #120 at 6fcab33. Removed nine tracked Python bytecode files and verified the specified portability audit returned zero matches. The remote rollout branch and standalone rollout clone were deleted after merge.</item>
+<item>Desktop main fast-forwarded to 20834f7 and matches origin/main. Removed the three authorized iCloud Git duplicate files, materialized remaining .git placeholders, and reran git fsck --no-dangling successfully. An iCloud-dataless tracked report was restored from its exact HEAD blob, with no content change. The requested duplicate audit is clear.</item>
+<item>Desktop Gate 4 parity passed on Crucible v0.1.1: cold full verify 9995ms, incremental check 59ms, warm pre-push 57ms, scan health=49, files=3032, blockers=2, deps=ok. The OS-cache receipt stayed tier=full and treeKind=clean_head with seal a6f002d7448dc1038bfb7b69316cdf8d6155ace0da8ab66e57481d43e8c250bd. Git status was empty and no in-tree .alchm/cache existed.</item>
+<item>External council review was authorized and attempted with Google Gemini CLI but returned ProjectIdError (auth-error, ESCALATE). The deterministic fallback passed the local gates with zero blocking findings. External review remains pending a configured, authorized Google Cloud project; the operator approved proceeding with local verification.</item>
+<item>Previous Desktop working changes (one modified prompt and seven untracked files) are preserved byte-for-byte in local stash ecb7d9a8c788402b07093c8aaf3ec09bedafde6b on codex/fix-dev-consciousness. Keep the stash until its contents are intentionally needed.</item>
 </track>
 </completed_tracks_archive>

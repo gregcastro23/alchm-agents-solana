@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma, StreakTracker } from '@/lib/db'
 import { anthropic, createClaudeMessage } from '@/lib/anthropic-client'
 import { requireUserOrService, resolveScopedUserId } from '@/lib/security/privileged-api-auth'
+import { PersonalizedAIChatRequestSchema } from '@/lib/personalized-ai/request-schemas'
 import { calculateXP, calculateInteractionQuality } from '@/lib/personalized-ai/xp-system'
 import { calculateLevel, checkLevelUp } from '@/lib/personalized-ai/level-system'
 import { checkAchievements, ACHIEVEMENT_DEFINITIONS } from '@/lib/personalized-ai/achievements'
@@ -14,7 +15,6 @@ import {
   getAIInteractionStyle,
 } from '@/lib/personalized-ai/tarot-training-gamification'
 import type {
-  PersonalizedAIChatRequest,
   PersonalizedAIChatResponse,
   TrainingCategory,
   UserFeedback,
@@ -28,15 +28,27 @@ export async function POST(request: NextRequest) {
   if (!access.ok) return access.response
 
   try {
-    const body: PersonalizedAIChatRequest = await request.json()
-
-    // Validate required fields
-    if (!body.message || !body.personalityId) {
+    let rawBody: unknown
+    try {
+      rawBody = await request.json()
+    } catch {
+      return NextResponse.json({ success: false, message: 'Invalid JSON body' }, { status: 400 })
+    }
+    const parsed = PersonalizedAIChatRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      const missing = parsed.error.issues[0]?.path[0]
       return NextResponse.json(
-        { success: false, message: 'Missing required fields: message and personalityId' },
+        {
+          success: false,
+          message:
+            missing === 'message' || missing === 'personalityId'
+              ? 'Missing required fields: message and personalityId'
+              : 'Invalid personalized AI request',
+        },
         { status: 400 }
       )
     }
+    const body = parsed.data
 
     const scoped = resolveScopedUserId(access, body.userId)
     if (!scoped.ok) return scoped.response
@@ -177,7 +189,7 @@ export async function POST(request: NextRequest) {
           personalityId,
           userMessage: message,
           aiResponse: aiResponseText,
-          userFeedback: feedbackData as any,
+          userFeedback: feedbackData,
           xpGained: xpCalculation.totalXP,
           trainingFocus: normalizedTrainingFocus,
         },
