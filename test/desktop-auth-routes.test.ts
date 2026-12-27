@@ -15,15 +15,13 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/services/economyService', () => ({
   EconomyService: { getBalances: vi.fn() },
 }))
-vi.mock('@/lib/profile-yield', () => ({
-  buildProfileYieldStateFromBalances: vi.fn(balances => ({ balances, accounts: [] })),
-}))
 
 import { GET as getDesktopSession } from '@/app/api/desktop/session/route'
 import { POST as linkDesktopSession } from '@/app/api/desktop/session/link/route'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { EconomyService } from '@/lib/services/economyService'
+import { DesktopYieldSessionSchema, DesktopLinkResponseSchema } from '@/lib/desktop-yield-contract'
 
 const balances = {
   spirit: 10,
@@ -54,6 +52,7 @@ describe('desktop unified auth routes', () => {
 
     expect(response.status).toBe(200)
     expect(body).toMatchObject({ mode: 'authenticated', userId: 'user-1', apiKey: null })
+    expect(DesktopYieldSessionSchema.safeParse(body).success).toBe(true)
     expect(prisma.desktopApiKey.updateMany).not.toHaveBeenCalled()
     expect(prisma.desktopApiKey.create).not.toHaveBeenCalled()
   })
@@ -68,6 +67,7 @@ describe('desktop unified auth routes', () => {
     const deepLink = new URL(body.deepLink)
 
     expect(response.status).toBe(200)
+    expect(DesktopLinkResponseSchema.safeParse(body).success).toBe(true)
     expect(deepLink.protocol).toBe('alchm:')
     expect(deepLink.hostname).toBe('link-account')
     expect(deepLink.searchParams.get('userId')).toBe('user-1')

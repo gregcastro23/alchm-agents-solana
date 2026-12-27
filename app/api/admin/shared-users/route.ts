@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { adminErrorResponse, requireAdmin } from '@/lib/admin-auth'
 import { prisma } from '@/lib/db'
 import { loadAlchmSyncConfig } from '@/lib/alchmSyncConfig'
 
 export const dynamic = 'force-dynamic'
+
+const SharedUsersResponseSchema = z.object({
+  success: z.literal(true),
+  sharedEmails: z.array(z.string().email()),
+})
 
 export async function GET(_req: NextRequest) {
   try {
@@ -58,9 +64,13 @@ export async function GET(_req: NextRequest) {
         })
 
         if (response.ok) {
-          const data = (await response.json()) as { success?: boolean; sharedEmails?: string[] }
-          if (data.success && Array.isArray(data.sharedEmails)) {
-            sharedEmailsSet = new Set(data.sharedEmails.map(e => e.toLowerCase()))
+          const body: unknown = await response.json()
+          const parsed = SharedUsersResponseSchema.safeParse(body)
+          if (parsed.success) {
+            sharedEmailsSet = new Set(parsed.data.sharedEmails.map(email => email.toLowerCase()))
+          } else {
+            console.warn('[shared-users] Invalid WTEN response')
+            degraded = true
           }
         } else {
           console.error(`[shared-users] WTEN API returned status ${response.status}`)
