@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -17,6 +17,15 @@ import {
 import { buildLocalSignInHref } from '@/lib/kitchen-signin'
 import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { rateStats, evaluateSeals, earnedSeals, type CoreStats } from '@/lib/agents/rating'
+import {
+  DesktopYieldSessionSchema,
+  YieldClaimResponseSchema,
+  DesktopLinkResponseSchema,
+  YieldErrorResponseSchema,
+  type DesktopYieldSession,
+  type DesktopYieldAccount,
+  type DesktopYieldSite,
+} from '@/lib/desktop-yield-contract'
 
 interface YieldUser {
   id?: string
@@ -24,36 +33,8 @@ interface YieldUser {
   email: string | null
 }
 
-interface Balances {
-  spirit: number
-  essence: number
-  matter: number
-  substance: number
-}
-
-type SiteKey = 'agents' | 'kitchen'
-
-interface SiteAccount {
-  site: SiteKey
-  label: string
-  homeUrl: string
-  balances: Balances
-  canClaimDaily: boolean
-  streak: number
-  lastDailyClaimAt: string | null
-  status: 'linked' | 'local-dev'
-}
-
-interface DesktopSessionResponse {
-  mode: 'authenticated' | 'local-dev'
-  userId: string
-  apiKey: string | null
-  balances: Balances
-  accounts: SiteAccount[]
-}
-
 interface ClaimStatus {
-  site: SiteKey
+  site: DesktopYieldSite
   kind: 'success' | 'error' | 'cooldown'
   message: string
 }
@@ -72,7 +53,7 @@ function formatRelative(value: string | null): string {
   })
 }
 
-function siteCopy(site: SiteKey) {
+function siteCopy(site: DesktopYieldSite) {
   if (site === 'agents') {
     return {
       title: 'Alchm Agents Treasury',
@@ -97,43 +78,57 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
   const searchParams = useSearchParams()
   const cameFromDesktop = searchParams.get('link') === 'true'
 
-  const [session, setSession] = useState<DesktopSessionResponse | null>(null)
+  const [session, setSession] = useState<DesktopYieldSession | null>(null)
   const [loadingSession, setLoadingSession] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [claiming, setClaiming] = useState<SiteKey | null>(null)
+  const [claiming, setClaiming] = useState<DesktopYieldSite | null>(null)
   const [claimStatuses, setClaimStatuses] = useState<ClaimStatus[]>([])
   const [linking, setLinking] = useState(false)
   const [linkMessage, setLinkMessage] = useState<string | null>(null)
 
   const signedIn = Boolean(user?.id)
+  const refreshSequence = useRef(0)
 
   const refreshSession = useCallback(async () => {
+    const sequence = ++refreshSequence.current
     setLoadingSession(true)
     setError(null)
     try {
       const res = await fetch('/api/desktop/session', { cache: 'no-store' })
       if (!res.ok) throw new Error(`session ${res.status}`)
-      const data = (await res.json()) as DesktopSessionResponse
-      setSession(data)
+      const body: unknown = await res.json().catch(() => null)
+      const parsed = DesktopYieldSessionSchema.safeParse(body)
+      if (
+        !parsed.success ||
+        (user?.id && (parsed.data.mode !== 'authenticated' || parsed.data.userId !== user.id))
+      ) {
+        throw new Error('Unable to load alchemical balances. Try again in a moment.')
+      }
+      if (sequence === refreshSequence.current) setSession(parsed.data)
     } catch (err) {
+      if (sequence !== refreshSequence.current) return
+      setSession(null)
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to load alchemical balances. Try again in a moment.'
       )
     } finally {
-      setLoadingSession(false)
+      if (sequence === refreshSequence.current) setLoadingSession(false)
     }
-  }, [])
+  }, [user?.id])
 
   useEffect(() => {
     void refreshSession()
+    return () => {
+      refreshSequence.current++
+    }
   }, [refreshSession])
 
   const handleClaim = useCallback(
-    async (site: SiteKey) => {
-      if (!signedIn || !session) return
-      if (session.mode !== 'authenticated') return
+    async (site: DesktopYieldSite) => {
+      if (!signedIn || !session || loadingSession || claiming) return
+      if (session.mode !== 'authenticated' || session.userId !== user?.id) return
 
       setClaiming(site)
       setClaimStatuses(prev => prev.filter(status => status.site !== site))
@@ -144,7 +139,7 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ site }),
         })
-        const data = await res.json().catch(() => ({}))
+        const body: unknown = await res.json().catch(() => null)
 
         if (res.status === 409) {
           setClaimStatuses(prev => [
@@ -156,19 +151,22 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
             },
           ])
         } else if (!res.ok) {
-          throw new Error(data.error || `Daily ESMS Yield claim failed (${res.status})`)
+          const error = YieldErrorResponseSchema.safeParse(body)
+          throw new Error(
+            error.success ? error.data.error : `Daily ESMS Yield claim failed (${res.status})`
+          )
         } else {
-          const dist = data.distribution || {}
-          const sp = Number(dist.spirit ?? dist.Spirit ?? 0).toFixed(2)
-          const es = Number(dist.essence ?? dist.Essence ?? 0).toFixed(2)
-          const ma = Number(dist.matter ?? dist.Matter ?? 0).toFixed(2)
-          const su = Number(dist.substance ?? dist.Substance ?? 0).toFixed(2)
+          const parsed = YieldClaimResponseSchema.safeParse(body)
+          if (!parsed.success || parsed.data.site !== site) {
+            throw new Error('Daily ESMS Yield claim response was invalid.')
+          }
+          const { spirit, essence, matter, substance } = parsed.data.distribution
           setClaimStatuses(prev => [
             ...prev,
             {
               site,
               kind: 'success',
-              message: `Yield harvested (12.00 ESMS): +${sp} Spirit, +${es} Essence, +${ma} Matter, +${su} Substance.`,
+              message: `Yield harvested (12.00 ESMS): +${spirit.toFixed(2)} Spirit, +${essence.toFixed(2)} Essence, +${matter.toFixed(2)} Matter, +${substance.toFixed(2)} Substance.`,
             },
           ])
         }
@@ -187,11 +185,17 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
         void refreshSession()
       }
     },
-    [signedIn, session, refreshSession]
+    [signedIn, session, user?.id, loadingSession, claiming, refreshSession]
   )
 
   const handleLinkDesktop = useCallback(async () => {
-    if (!signedIn) return
+    if (
+      !signedIn ||
+      session?.mode !== 'authenticated' ||
+      session.userId !== user?.id ||
+      loadingSession
+    )
+      return
     setLinking(true)
     setLinkMessage(null)
     try {
@@ -203,13 +207,13 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
       if (!res.ok) {
         throw new Error(`link ${res.status}`)
       }
-      const data = await res.json()
-      if (data?.deepLink) {
-        window.location.href = data.deepLink as string
-        setLinkMessage('Returning to Alchm Desktop…')
-      } else {
-        setLinkMessage('Linking succeeded, but no deep link was returned.')
+      const body: unknown = await res.json().catch(() => null)
+      const parsed = DesktopLinkResponseSchema.safeParse(body)
+      if (!parsed.success) {
+        throw new Error('Desktop link response was invalid.')
       }
+      window.location.href = parsed.data.deepLink
+      setLinkMessage('Returning to Alchm Desktop…')
     } catch (err) {
       setLinkMessage(
         err instanceof Error ? err.message : 'Could not link to Alchm Desktop. Try again.'
@@ -217,42 +221,17 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
     } finally {
       setLinking(false)
     }
-  }, [signedIn])
+  }, [signedIn, session, user?.id, loadingSession])
 
-  const accounts = useMemo<SiteAccount[]>(() => {
-    if (session?.accounts?.length) return session.accounts
-    // Fallback: render placeholder cards so users see the layout while signed out.
-    const empty: Balances = { spirit: 0, essence: 0, matter: 0, substance: 0 }
-    return [
-      {
-        site: 'agents',
-        label: 'Alchm Agents',
-        homeUrl: 'https://agents.alchm.kitchen',
-        balances: empty,
-        canClaimDaily: false,
-        streak: 0,
-        lastDailyClaimAt: null,
-        status: 'local-dev',
-      },
-      {
-        site: 'kitchen',
-        label: 'Alchm Kitchen',
-        homeUrl: 'https://alchm.kitchen',
-        balances: empty,
-        canClaimDaily: false,
-        streak: 0,
-        lastDailyClaimAt: null,
-        status: 'local-dev',
-      },
-    ]
-  }, [session])
+  const accounts = useMemo(() => {
+    if (!session || (signedIn && session.userId !== user?.id)) return []
+    return session.accounts
+  }, [session, signedIn, user?.id])
 
   const yieldHubRating = useMemo(() => {
-    const sp = Number(session?.balances?.spirit ?? 28)
-    const es = Number(session?.balances?.essence ?? 28)
-    const ma = Number(session?.balances?.matter ?? 28)
-    const su = Number(session?.balances?.substance ?? 28)
-    const totalStreak = accounts.reduce((acc, item) => acc + (item.streak || 0), 0)
+    if (!session || accounts.length === 0) return null
+    const { spirit: sp, essence: es, matter: ma, substance: su } = session.balances
+    const totalStreak = accounts.reduce((acc, item) => acc + item.streak, 0)
     const stats: CoreStats = {
       power: Math.min(99, Math.max(66, Math.round(64 + Math.min(30, sp * 0.45) + totalStreak))),
       resonance: Math.min(99, Math.max(66, Math.round(64 + Math.min(30, es * 0.45) + totalStreak))),
@@ -281,7 +260,7 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
     }
   }, [session, accounts, signedIn])
 
-  const getSitePvr = useCallback((account: SiteAccount) => {
+  const getSitePvr = useCallback((account: DesktopYieldAccount) => {
     const total =
       Number(account.balances.spirit || 0) +
       Number(account.balances.essence || 0) +
@@ -355,14 +334,16 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
               Pentacle Star Vaults
             </Link>
           </div>
-          <div className="pt-2">
-            <VesselRatingRibbon
-              ovr={yieldHubRating.ovr}
-              archetype={yieldHubRating.archetype}
-              seals={yieldHubRating.seals}
-              compact
-            />
-          </div>
+          {yieldHubRating && (
+            <div className="pt-2">
+              <VesselRatingRibbon
+                ovr={yieldHubRating.ovr}
+                archetype={yieldHubRating.archetype}
+                seals={yieldHubRating.seals}
+                compact
+              />
+            </div>
+          )}
           {cameFromDesktop && (
             <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-purple-200">
               <Link2 className="w-3.5 h-3.5" />
@@ -424,7 +405,11 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
                 const status = claimStatuses.find(item => item.site === account.site)
                 const isClaiming = claiming === account.site
                 const isClaimable =
-                  account.status === 'linked' && account.canClaimDaily && !isClaiming
+                  session?.mode === 'authenticated' &&
+                  !loadingSession &&
+                  account.status === 'linked' &&
+                  account.canClaimDaily &&
+                  !claiming
 
                 return (
                   <article
@@ -580,7 +565,12 @@ export default function YieldHub({ user }: { user: YieldUser | null }) {
                 </div>
                 <button
                   onClick={() => void handleLinkDesktop()}
-                  disabled={linking || session?.mode !== 'authenticated'}
+                  disabled={
+                    linking ||
+                    loadingSession ||
+                    session?.mode !== 'authenticated' ||
+                    session.userId !== user?.id
+                  }
                   className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-[0_0_20px_rgba(139,92,246,0.3)] hover:brightness-110 disabled:opacity-50"
                 >
                   <Link2 className="w-4 h-4" />

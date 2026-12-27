@@ -3,6 +3,7 @@ import { agentCache } from '@/lib/agent-cache-system'
 import { ApiResilienceSystem } from '@/lib/api-resilience-system'
 import { agentOptimizer } from '@/lib/agent-performance-optimizer'
 import { HISTORICAL_AGENTS } from '@/lib/agents/historical'
+import { DashboardActionSchema } from '@/lib/agents/dashboard-evolution-contract'
 /**
  * Comprehensive Agent Consciousness Dashboard API
  * Unified monitoring endpoint for all agent systems
@@ -114,10 +115,17 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { action, parameters } = body
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = DashboardActionSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid dashboard action or parameters' },
+        { status: 400 }
+      )
+    }
+    const action = parsed.data
 
-    switch (action) {
+    switch (action.action) {
       case 'clear_all_caches':
         // Clear all agent caches
         console.log('🧹 Clearing all caches...')
@@ -138,22 +146,13 @@ export async function POST(request: NextRequest) {
         })
 
       case 'update_performance_config':
-        if (parameters) {
-          agentOptimizer.updateConfig(parameters)
-          return NextResponse.json({
-            success: true,
-            message: 'Performance configuration updated',
-            newConfig: parameters,
-            timestamp: new Date().toISOString(),
-          })
-        }
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Parameters required for config update',
-          },
-          { status: 400 }
-        )
+        agentOptimizer.updateConfig(action.parameters)
+        return NextResponse.json({
+          success: true,
+          message: 'Performance configuration updated',
+          newConfig: action.parameters,
+          timestamp: new Date().toISOString(),
+        })
 
       case 'preload_agents':
         await agentOptimizer.preloadPopularAgents()
@@ -162,16 +161,6 @@ export async function POST(request: NextRequest) {
           message: 'Popular agents preloaded',
           timestamp: new Date().toISOString(),
         })
-
-      default:
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              'Invalid action. Supported: clear_all_caches, reset_metrics, update_performance_config, preload_agents',
-          },
-          { status: 400 }
-        )
     }
   } catch (error) {
     console.error('Error executing dashboard action:', error)

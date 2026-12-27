@@ -9,7 +9,12 @@ import { routeTask } from '@/lib/agents/router'
 import { agentKineticProfiles } from '@/lib/agents/kinetic-profiles'
 import { consciousnessPersistence } from '@/lib/consciousness-persistence'
 import { getCurrentUser, getUserIdFromRequest } from '@/lib/auth-helpers'
-import { backend, getAlchemicalQuantitiesLegacy } from '@/lib/backend'
+import { backend } from '@/lib/backend'
+import {
+  EvolutionPostSchema,
+  EvolutionPutSchema,
+  EvolutionPatchSchema,
+} from '@/lib/agents/dashboard-evolution-contract'
 import { ConsciousnessMemorySystem } from '@/lib/agents/consciousness-memory'
 
 function getCurrentPlanetaryHour(): string {
@@ -28,7 +33,7 @@ export async function GET(request: NextRequest) {
 
     // Get current user or use anonymous
     const user = await getCurrentUser(request)
-    const userId = (user as any)?.id || getUserIdFromRequest(request)
+    const userId = user?.id || getUserIdFromRequest(request)
 
     if (!agentId) {
       return NextResponse.json({ error: 'agentId required' }, { status: 400 })
@@ -127,41 +132,25 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    let body: any
-    try {
-      body = await request.json()
-    } catch (jsonError) {
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = EvolutionPostSchema.safeParse(body)
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Invalid JSON in request body', details: 'Request body must be valid JSON' },
+        { error: 'Invalid evolution action or request body' },
         { status: 400 }
       )
     }
+    const action = parsed.data
 
-    const { agentId, sessionId, userMessage, agentResponse, location, action = 'record' } = body
-
-    // Get current user or use anonymous
-    const user = await getCurrentUser(request)
-    const userId = (user as any)?.id || getUserIdFromRequest(request)
-
-    if (!agentId) {
-      return NextResponse.json({ error: 'agentId required' }, { status: 400 })
-    }
-
-    switch (action) {
+    switch (action.action) {
       case 'record': {
-        // Record new interaction for consciousness evolution
-        if (!userMessage || !agentResponse) {
-          return NextResponse.json(
-            {
-              error: 'userMessage and agentResponse required for recording',
-            },
-            { status: 400 }
-          )
-        }
+        const { agentId, sessionId, userMessage, agentResponse, location } = action
+        const user = await getCurrentUser(request)
+        const userId = user?.id || getUserIdFromRequest(request)
 
         // Calculate power gained based on actual response quality
-        const messageLength = userMessage?.length || 50
-        const responseLength = agentResponse?.length || 100
+        const messageLength = userMessage.length
+        const responseLength = agentResponse.length
         const qualityFactor = Math.min(responseLength / 200, 1.0) // Response quality based on depth
         const engagementFactor = Math.min(messageLength / 100, 1.0) // User engagement factor
 
@@ -173,8 +162,8 @@ export async function POST(request: NextRequest) {
         // force-magnitude analog (replaces the old Fire/Water/Air/Earth derivative path).
         let forceMagnitude = 0
         try {
-          const targetLat = location?.lat || 37.7749
-          const targetLon = location?.lon || -122.4194
+          const targetLat = location?.lat ?? 37.7749
+          const targetLon = location?.lon ?? -122.4194
 
           const alchm = await backend.alchemy.defaultQuantities(new Date(), targetLat, targetLon)
           forceMagnitude = Number(alchm?.kinetic_val ?? 0)
@@ -225,9 +214,10 @@ export async function POST(request: NextRequest) {
       }
 
       case 'evolution_rate': {
+        const { agentId, location } = action
         // Calculate evolution rate for agent
         const interactions =
-          (await ConsciousnessMemorySystem.getAgentMemory(agentId)?.totalInteractions) || 0
+          ConsciousnessMemorySystem.getAgentMemory(agentId)?.totalInteractions || 0
         const evolutionResult = await routeTask({
           kind: 'evolution_rate',
           payload: { agentId, interactions, location },
@@ -241,13 +231,7 @@ export async function POST(request: NextRequest) {
 
       case 'consciousness_velocity': {
         // Get consciousness velocity for multiple agents
-        const { agentIds } = body
-        if (!agentIds || !Array.isArray(agentIds)) {
-          return NextResponse.json(
-            { error: 'agentIds array required for consciousness velocity' },
-            { status: 400 }
-          )
-        }
+        const { agentIds, location } = action
 
         const velocityResult = await routeTask({
           kind: 'consciousness_velocity',
@@ -258,12 +242,6 @@ export async function POST(request: NextRequest) {
           consciousnessVelocity: velocityResult.output,
         })
       }
-
-      default:
-        return NextResponse.json(
-          { error: 'Invalid action. Use: record, evolution_rate, consciousness_velocity' },
-          { status: 400 }
-        )
     }
   } catch (error) {
     console.error('Agent evolution POST error:', error)
@@ -276,20 +254,21 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { agentId, action, data } = body
-
-    if (!agentId) {
-      return NextResponse.json({ error: 'agentId required' }, { status: 400 })
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = EvolutionPutSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid evolution update request' }, { status: 400 })
     }
+    const action = parsed.data
 
-    switch (action) {
-      case 'reset_evolution':
+    switch (action.action) {
+      case 'reset_evolution': {
+        const { agentId } = action
         // Reset agent's evolution data (for testing/admin purposes)
         try {
           // Get current user
           const user = await getCurrentUser(request)
-          const userId = (user as any)?.id || getUserIdFromRequest(request)
+          const userId = user?.id || getUserIdFromRequest(request)
 
           // Reset in database
           const freshState = await consciousnessPersistence.resetAgentEvolution(userId, agentId)
@@ -325,8 +304,10 @@ export async function PUT(request: NextRequest) {
             { status: 500 }
           )
         }
+      }
 
       case 'update_profile': {
+        const { agentId } = action
         // Update agent's kinetic profile (admin functionality)
         const profile = agentKineticProfiles[agentId]
         if (!profile) {
@@ -343,13 +324,7 @@ export async function PUT(request: NextRequest) {
 
       case 'batch_update': {
         // Batch update multiple agents (for system-wide consciousness updates)
-        const { agentIds, updateData } = data
-        if (!agentIds || !Array.isArray(agentIds)) {
-          return NextResponse.json(
-            { error: 'agentIds array required for batch update' },
-            { status: 400 }
-          )
-        }
+        const { agentIds } = action.data
 
         const results = []
         for (const id of agentIds) {
@@ -367,12 +342,6 @@ export async function PUT(request: NextRequest) {
           results,
         })
       }
-
-      default:
-        return NextResponse.json(
-          { error: 'Invalid action. Use: reset_evolution, update_profile, batch_update' },
-          { status: 400 }
-        )
     }
   } catch (error) {
     console.error('Agent evolution PUT error:', error)
@@ -383,12 +352,15 @@ export async function PUT(request: NextRequest) {
 // Additional helper endpoint for bulk consciousness analysis
 export async function PATCH(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { agentIds, location, analysisType = 'full' } = body
-
-    if (!agentIds || !Array.isArray(agentIds)) {
-      return NextResponse.json({ error: 'agentIds array required' }, { status: 400 })
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = EvolutionPatchSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid bulk consciousness analysis request' },
+        { status: 400 }
+      )
     }
+    const { agentIds, location, analysisType } = parsed.data
 
     const defaultLocation = { lat: 37.7749, lon: -122.4194 }
     const targetLocation = location || defaultLocation
