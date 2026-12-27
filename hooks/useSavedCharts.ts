@@ -2,18 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react'
 
-export interface SavedChart {
-  id: string
-  name: string
-  birthDate: string
-  birthTime: string
-  birthPlace: string
-  latitude?: number
-  longitude?: number
-  chartType: 'birth' | 'current' | 'synastry'
-  createdAt: string
-  planets: Record<string, { sign: string; degree: number; house: number }>
-}
+import {
+  SavedChartSchema,
+  SavedChartsSchema,
+  type SavedChart,
+} from '@/lib/astrology/chart-contract'
+export type { SavedChart } from '@/lib/astrology/chart-contract'
 
 interface UseSavedChartsReturn {
   savedCharts: SavedChart[]
@@ -54,8 +48,9 @@ export function useSavedCharts(): UseSavedChartsReturn {
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
       if (stored) {
-        const charts = JSON.parse(stored) as SavedChart[]
-        setSavedCharts(charts)
+        const parsed = SavedChartsSchema.safeParse(JSON.parse(stored))
+        if (!parsed.success) throw new Error('Invalid saved chart data')
+        setSavedCharts(parsed.data)
       }
     } catch (error) {
       console.error('Error loading saved charts:', error)
@@ -79,14 +74,15 @@ export function useSavedCharts(): UseSavedChartsReturn {
       if (!isStorage) return false
 
       try {
-        const newChart: SavedChart = {
+        const parsed = SavedChartSchema.safeParse({
           ...chart,
           id: `chart-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
           createdAt: new Date().toISOString(),
-        }
+        })
+        if (!parsed.success) return false
 
         setSavedCharts(prev => {
-          const updated = [newChart, ...prev]
+          const updated = [parsed.data, ...prev]
           // Keep only the latest MAX_CHARTS
           return updated.slice(0, MAX_CHARTS)
         })
@@ -159,17 +155,17 @@ export function useSavedCharts(): UseSavedChartsReturn {
       if (!isStorage) return false
 
       try {
-        const importedCharts = JSON.parse(jsonData) as SavedChart[]
-
-        // Validate imported data
-        if (!Array.isArray(importedCharts)) {
-          throw new Error('Invalid data format')
-        }
+        const parsed = SavedChartsSchema.safeParse(JSON.parse(jsonData))
+        if (!parsed.success) throw new Error('Invalid imported chart data')
 
         // Merge with existing charts, avoiding duplicates
         setSavedCharts(prev => {
           const existingIds = new Set(prev.map(c => c.id))
-          const newCharts = importedCharts.filter(c => !existingIds.has(c.id))
+          const newCharts = parsed.data.filter(chart => {
+            if (existingIds.has(chart.id)) return false
+            existingIds.add(chart.id)
+            return true
+          })
           const merged = [...prev, ...newCharts]
 
           // Sort by creation date (newest first) and limit

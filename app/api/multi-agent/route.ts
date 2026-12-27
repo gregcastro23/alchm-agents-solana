@@ -1,5 +1,4 @@
 import { generateText } from 'ai'
-import { openai } from '@ai-sdk/openai'
 import { resolveOpenAIModel, resolveGroqModel, resolveGoogleModel } from '@/lib/models/registry'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyApiKeys } from '../secure-config'
@@ -21,23 +20,24 @@ import { backend, getAlchemicalQuantitiesLegacy } from '@/lib/backend'
 import { ANumberCalculator } from '@/lib/core-energy-rules'
 import { getLunarDegreePersonality, getMoonDegree } from '@/lib/moon-phase-calculator'
 import { PlanetaryHourCalculator, SEPHIROTIC_PRIORITY } from '@/lib/planetary-hour'
+import {
+  CouncilRequestSchema,
+  type CouncilAgentConfig as AgentConfig,
+} from '@/lib/agents/planetary-council-contract'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
-type AgentConfig = {
-  planet: string
-  sign: string
-  degree: string
-  moonPhase?: string
-  moonPersonality?: string
-  moonDegree?: number
-}
-
 type AgentResponse = {
   agent: string
   response: string
-  elementalInfo?: any
+  elementalInfo: {
+    signElement: string
+    planetElement: string
+    elementalAffinity: number
+    isDiurnal: boolean
+    dignity: string
+  }
 }
 
 async function generateAgentResponse(
@@ -160,7 +160,7 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
       system: systemPrompt,
       prompt: question,
       maxOutputTokens: 300,
-    } as any)
+    })
     responseText = text
   } catch (openAiError) {
     console.warn(`OpenAI failed for ${agent.planet}, attempting Groq fallback:`, openAiError)
@@ -172,7 +172,7 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
         system: systemPrompt,
         prompt: question,
         maxOutputTokens: 300,
-      } as any)
+      })
       responseText = text
     } catch (groqError) {
       console.warn(`Groq failed for ${agent.planet}, attempting Gemini fallback:`, groqError)
@@ -184,7 +184,7 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
           system: systemPrompt,
           prompt: question,
           maxOutputTokens: 300,
-        } as any)
+        })
         responseText = text
       } catch (geminiError) {
         console.error(`All LLM providers failed for ${agent.planet}:`, geminiError)
@@ -223,6 +223,31 @@ Keep your response concise and distinctive to your planetary nature. Speak in fi
 
 export async function POST(req: NextRequest) {
   try {
+    let rawBody: unknown
+    try {
+      rawBody = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    const parsed = CouncilRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      if (issue?.path[0] === 'question') {
+        return NextResponse.json(
+          {
+            error: 'Question is required and must be a non-empty string',
+            response: 'Please provide a valid question for the agents to respond to.',
+          },
+          { status: 400 }
+        )
+      }
+      if (issue?.path[0] === 'agents' && issue.path.length === 1) {
+        return NextResponse.json({ error: 'No agents selected' }, { status: 400 })
+      }
+      return NextResponse.json({ error: 'Invalid multi-agent request' }, { status: 400 })
+    }
+    const { agents, question, sessionId, trainerAgentId, partnerAgentIds } = parsed.data
+
     // Verify API keys are available
     if (!verifyApiKeys()) {
       console.error('API keys not configured.')
@@ -232,29 +257,6 @@ export async function POST(req: NextRequest) {
           error: 'API_KEY_MISSING',
         },
         { status: 200 }
-      )
-    }
-
-    const { agents, question, sessionId, trainerAgentId, partnerAgentIds } = await req.json()
-
-    // Validate question parameter
-    if (!question || typeof question !== 'string' || question.trim() === '') {
-      return NextResponse.json(
-        {
-          error: 'Question is required and must be a non-empty string',
-          response: 'Please provide a valid question for the agents to respond to.',
-        },
-        { status: 400 }
-      )
-    }
-
-    // Validate agents array
-    if (!agents || !Array.isArray(agents) || agents.length === 0) {
-      return NextResponse.json(
-        {
-          error: 'No agents selected',
-        },
-        { status: 400 }
       )
     }
 
@@ -415,7 +417,7 @@ export async function POST(req: NextRequest) {
         messageCount: responses.length || 1,
       }).catch(err => console.warn('multi-agent awardXp failed:', err))
 
-      const partners: string[] = Array.isArray(partnerAgentIds) ? partnerAgentIds : []
+      const partners = partnerAgentIds ?? []
       for (const partnerId of partners) {
         if (partnerId && partnerId !== trainerAgentId) {
           HistoricalAgentsService.awardEvs(trainerAgentId, partnerId).catch(err =>

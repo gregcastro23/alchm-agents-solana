@@ -31,7 +31,9 @@ import QuickChartInput from '@/components/charts/quick-chart-input'
 import SavedChartsManager from '@/components/charts/saved-charts-manager'
 import AspectGrid from '@/components/charts/aspect-grid'
 import { usePlanetaryPositions } from '@/hooks/usePlanetaryPositions'
-import { SavedChart } from '@/hooks/useSavedCharts'
+import type { SavedChart } from '@/hooks/useSavedCharts'
+import type { ChartData } from '@/lib/astrology/chart-contract'
+import { requestChartInterpretation } from '@/lib/astrology/chart-interpretation-client'
 import { getPlanetaryAgentStats } from '@/lib/agents/planetary-agent-stats'
 import {
   rateStats,
@@ -58,27 +60,6 @@ interface ParsedChartData {
   birthPlace?: string
   latitude?: number
   longitude?: number
-}
-
-interface AgentResponse {
-  agent: string
-  response: string
-}
-
-interface MultiAgentApiResponse {
-  responses: AgentResponse[]
-  error?: string
-}
-
-interface ChartData {
-  name: string
-  birthDate: string
-  birthTime: string
-  birthPlace: string
-  latitude?: number
-  longitude?: number
-  chartType: ChartType
-  planets: Record<string, { sign: string; degree: number; house: number }>
 }
 
 function formatSynastryAgentLabel(agentId: string) {
@@ -189,14 +170,20 @@ export default function ChartInterpreterPage() {
     }))
   }
 
-  const handlePlanetChange = (planet: string, field: string, value: string) => {
+  const handlePlanetChange = (
+    planet: string,
+    field: 'sign' | 'degree' | 'house',
+    value: string
+  ) => {
+    const numericValue = Number(value)
+    if (field !== 'sign' && (!value.trim() || !Number.isFinite(numericValue))) return
     setChartData(prev => ({
       ...prev,
       planets: {
         ...prev.planets,
         [planet]: {
-          ...prev.planets[planet as keyof typeof prev.planets],
-          [field]: value,
+          ...prev.planets[planet],
+          [field]: field === 'sign' ? value : numericValue,
         },
       },
     }))
@@ -218,46 +205,17 @@ export default function ChartInterpreterPage() {
         }))
 
       const question = selectedPlanet
-        ? `Please provide detailed interpretation for ${selectedPlanet.charAt(0).toUpperCase() + selectedPlanet.slice(1)} in ${chartData.planets[selectedPlanet as keyof typeof chartData.planets]?.sign} in house ${chartData.planets[selectedPlanet as keyof typeof chartData.planets]?.house}. How does this placement affect personality, relationships, and life path?`
+        ? `Please provide detailed interpretation for ${selectedPlanet.charAt(0).toUpperCase() + selectedPlanet.slice(1)} in ${chartData.planets[selectedPlanet]?.sign} in house ${chartData.planets[selectedPlanet]?.house}. How does this placement affect personality, relationships, and life path?`
         : `Please provide a comprehensive interpretation of this ${chartData.chartType} chart. Focus on the overall personality, key themes, strengths, and areas for growth. Consider the planetary dignities and elemental balance.`
 
-      // Use multi-agent planetary council for interpretation
-      const response = await fetch('/api/multi-agent', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      setInterpretation(
+        await requestChartInterpretation({
           agents,
           question,
           sessionId: `chart-interpretation-${Date.now()}`,
-        }),
-      })
-
-      const data = (await response.json()) as MultiAgentApiResponse
-
-      if (response.ok && data.responses) {
-        // Format multi-agent responses
-        const formattedInterpretation = data.responses
-          .map((r: AgentResponse) => `**${r.agent}**: ${r.response}`)
-          .join('\n\n')
-
-        setInterpretation(formattedInterpretation)
-      } else {
-        // Fallback to basic interpretation
-        const fallbackResponse = await fetch('/api/chart-interpreter', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ chartData }),
+          chartData,
         })
-
-        const fallbackData = await fallbackResponse.json()
-        setInterpretation(
-          fallbackData.interpretation || `Error: ${data.error || 'Failed to interpret chart'}`
-        )
-      }
+      )
     } catch (error) {
       console.error('Error:', error)
       setInterpretation('Failed to connect to the API. Please try again.')
@@ -285,23 +243,20 @@ export default function ChartInterpreterPage() {
   // Effect to populate current moment data when chart type is 'current'
   useEffect(() => {
     if (chartData.chartType === 'current' && planetaryPositions.length > 0) {
-      const currentPlanets = planetaryPositions.reduce(
-        (acc, pos) => {
-          const planetKey = pos.planet.toLowerCase() as keyof typeof chartData.planets
-          if (planetKey in chartData.planets) {
-            acc[planetKey] = {
-              sign: pos.sign,
-              degree: Math.round(pos.degree),
-              // A current-moment request has no ascendant without an observer
-              // location. Use a stable whole-sign sector instead of inventing a
-              // different house on every refresh.
-              house: Math.max(1, ZODIAC_SIGNS.indexOf(pos.sign) + 1),
-            }
+      const currentPlanets = planetaryPositions.reduce<ChartData['planets']>((acc, pos) => {
+        const planetKey = pos.planet.toLowerCase()
+        if (planetKey in chartData.planets) {
+          acc[planetKey] = {
+            sign: pos.sign,
+            degree: Math.round(pos.degree),
+            // A current-moment request has no ascendant without an observer
+            // location. Use a stable whole-sign sector instead of inventing a
+            // different house on every refresh.
+            house: Math.max(1, ZODIAC_SIGNS.indexOf(pos.sign) + 1),
           }
-          return acc
-        },
-        {} as typeof chartData.planets
-      )
+        }
+        return acc
+      }, {})
 
       setChartData(prev => ({
         ...prev,
@@ -531,10 +486,7 @@ export default function ChartInterpreterPage() {
                               </Label>
                               <select
                                 id={`${planet}-sign`}
-                                value={
-                                  chartData.planets[planet as keyof typeof chartData.planets]
-                                    ?.sign || 'Aries'
-                                }
+                                value={chartData.planets[planet]?.sign || 'Aries'}
                                 onChange={e => handlePlanetChange(planet, 'sign', e.target.value)}
                                 className="w-full p-2 border rounded mt-1"
                               >
@@ -552,10 +504,7 @@ export default function ChartInterpreterPage() {
                                 type="number"
                                 min="0"
                                 max="29"
-                                value={
-                                  chartData.planets[planet as keyof typeof chartData.planets]
-                                    ?.degree || 0
-                                }
+                                value={chartData.planets[planet]?.degree || 0}
                                 onChange={e => handlePlanetChange(planet, 'degree', e.target.value)}
                               />
                             </div>
@@ -563,10 +512,7 @@ export default function ChartInterpreterPage() {
                               <Label htmlFor={`${planet}-house`}>House</Label>
                               <select
                                 id={`${planet}-house`}
-                                value={
-                                  chartData.planets[planet as keyof typeof chartData.planets]
-                                    ?.house || 1
-                                }
+                                value={chartData.planets[planet]?.house || 1}
                                 onChange={e => handlePlanetChange(planet, 'house', e.target.value)}
                                 className="w-full p-2 border rounded mt-1"
                               >
