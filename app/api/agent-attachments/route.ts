@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server'
 import { AgentAttachmentsService } from '@/lib/agent-attachments-service'
+import {
+  CreateAgentAttachmentSchema,
+  UpdateAgentAttachmentSchema,
+} from '@/lib/agents/agent-attachment-contract'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -45,111 +49,49 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json()
+    let rawBody: unknown
+    try {
+      rawBody = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    const parsed = CreateAgentAttachmentSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid attachment data' }, { status: 400 })
+    }
+    const body = parsed.data
     const { agentId, type, name, description } = body
-
-    if (!agentId) {
-      return NextResponse.json(
-        {
-          error: 'agentId is required',
-        },
-        { status: 400 }
-      )
-    }
-
-    if (!type) {
-      return NextResponse.json(
-        {
-          error: 'type is required (birth_chart, moment_chart, rune, or custom)',
-        },
-        { status: 400 }
-      )
-    }
-
     let attachment
 
-    switch (type) {
-      case 'birth_chart': {
-        const { birthDate, birthTime, birthLocation } = body
-        if (!birthDate || !birthLocation) {
-          return NextResponse.json(
-            {
-              error: 'birthDate and birthLocation are required for birth charts',
-            },
-            { status: 400 }
-          )
-        }
-
+    switch (body.type) {
+      case 'birth_chart':
         attachment = await AgentAttachmentsService.addBirthChart(
           agentId,
-          {
-            date: new Date(birthDate),
-            time: birthTime,
-            location: birthLocation,
-            name,
-          },
+          { date: body.birthDate, time: body.birthTime, location: body.birthLocation, name },
           description
         )
         break
-      }
-
-      case 'moment_chart': {
-        const { momentDate, momentTime, momentLocation, momentName } = body
-        if (!momentDate || !momentLocation || !momentName) {
-          return NextResponse.json(
-            {
-              error: 'momentDate, momentLocation, and momentName are required for moment charts',
-            },
-            { status: 400 }
-          )
-        }
-
+      case 'moment_chart':
         attachment = await AgentAttachmentsService.addMomentChart(
           agentId,
-          {
-            date: new Date(momentDate),
-            time: momentTime,
-            location: momentLocation,
-            name,
-          },
-          momentName,
+          { date: body.momentDate, time: body.momentTime, location: body.momentLocation, name },
+          body.momentName,
           description
         )
         break
-      }
-
-      case 'rune': {
-        const { runeType, runePower, runeEffects, runeCost } = body
-        if (!runeType || !runePower || !runeEffects) {
-          return NextResponse.json(
-            {
-              error: 'runeType, runePower, and runeEffects are required for runes',
-            },
-            { status: 400 }
-          )
-        }
-
+      case 'rune':
         attachment = await AgentAttachmentsService.addRune(
           agentId,
           {
-            runeType,
-            runePower: parseFloat(runePower),
-            runeEffects: Array.isArray(runeEffects) ? runeEffects : [runeEffects],
-            runeCost: runeCost || { spirit: 0, essence: 0, matter: 0, substance: 0 },
+            runeType: body.runeType,
+            runePower: body.runePower,
+            runeEffects: body.runeEffects,
+            runeCost: body.runeCost,
           },
-          name || `${runeType} Rune`,
+          name || `${body.runeType} Rune`,
           description
         )
         break
-      }
-
-      default:
-        return NextResponse.json(
-          {
-            error: `Unsupported attachment type: ${type}`,
-          },
-          { status: 400 }
-        )
     }
 
     return NextResponse.json({
@@ -171,17 +113,17 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const body = await req.json()
-    const { attachmentId, ...updates } = body
-
-    if (!attachmentId) {
-      return NextResponse.json(
-        {
-          error: 'attachmentId is required',
-        },
-        { status: 400 }
-      )
+    let rawBody: unknown
+    try {
+      rawBody = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
+    const parsed = UpdateAgentAttachmentSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid attachment update' }, { status: 400 })
+    }
+    const { attachmentId, ...updates } = parsed.data
 
     const attachment = await AgentAttachmentsService.updateAttachment(attachmentId, updates)
 

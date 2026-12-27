@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { z } from 'zod'
+import { PentaclesActionSchema } from '@/lib/pentacles/controller-contract'
 import { adminErrorResponse, requireAdmin } from '@/lib/admin-auth'
 import { recordAdminAction } from '@/lib/admin/audit'
 import { requireAdminRequest } from '@/lib/security/privileged-api-auth'
@@ -20,31 +20,6 @@ function getBackendUrl() {
 function getInternalApiSecret() {
   return process.env.INTERNAL_API_SECRET || ''
 }
-
-const PentaclesActionSchema = z.discriminatedUnion('action', [
-  z
-    .object({
-      action: z.literal('control'),
-      paused: z.boolean().optional(),
-      dryRun: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('evaluate'),
-      dryRun: z.boolean().optional(),
-      maxAgents: z.number().int().min(1).max(500).optional(),
-      maxActions: z.number().int().min(1).max(500).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('preview'),
-      maxAgents: z.number().int().min(1).max(500).optional(),
-      maxActions: z.number().int().min(1).max(500).optional(),
-    })
-    .strict(),
-])
 
 async function proxy(path: string, init?: RequestInit): Promise<NextResponse> {
   const internalSecret = getInternalApiSecret()

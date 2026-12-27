@@ -11,7 +11,7 @@ export const ZodiacSignSchema = z
   .transform(normalizeSign)
 
 // Numeric inputs were historically stored as strings by the chart form.
-const FiniteChartNumberSchema = z
+export const FiniteChartNumberSchema = z
   .union([z.number(), z.string().trim().min(1)])
   .transform(Number)
   .pipe(z.number().finite())

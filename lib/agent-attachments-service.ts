@@ -155,7 +155,7 @@ export class AgentAttachmentsService {
     attachmentId: string,
     updates: {
       name?: string
-      description?: string
+      description?: string | null
       priority?: number
       isActive?: boolean
       tags?: string[]
