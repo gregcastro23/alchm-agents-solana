@@ -1,9 +1,9 @@
-<session_handoff version="2.7.0" date="2026-12-27" engine="alchm-crucible">
+<session_handoff version="2.8.0" date="2026-12-28" engine="alchm-crucible">
 
   <metadata>
     <repository>alchm-agents-solana</repository>
-    <base_branch commit="d3961f9f94491a6e3f8ab867a0605a06a1818b4e">main</base_branch>
-    <baseline_seal sha256="de3ef144f175f458d4c2b6baa05b1a1a186ecd9fd07493fcc3cbe98089608fb3" health="49" />
+    <base_branch commit="5178792ba66d80f3356936e36e0b4aadc8136147">main</base_branch>
+    <baseline_seal sha256="be4786725fabc6690dab747167dda174eaa3d451e0a0693a665d438543b88cc6" health="49" />
     <hardware_profile>Apple Silicon / 16 GB Unified Memory</hardware_profile>
     <runtime_policy>Bun-strict (bun run ..., bunx ..., bun --bun run dev). Never invoke npm or npx. CLI: @alchm/crucible@0.1.1 (HackStation 8dc783e). Ports monitored: 3000 8000 8001.</runtime_policy>
   </metadata>
@@ -12,14 +12,14 @@
 <step order="1" name="process_hygiene">Inspect active listeners (lsof -ti:3000 -ti:8000 -ti:8001; exit 1 means clean) and check git status -sb, git branch --show-current, and git worktree list.</step>
 <step order="2" name="isolated_worktree">Use a fresh standalone clone outside ~/Desktop under ~/alchm-work/alchm-agents-solana/ from latest origin/main. Confirm alchm --version reports @alchm/crucible v0.1.1. The Desktop checkout has a Git-local Crucible executable in .git/crucible-bin; add that directory to PATH when running Crucible commands there.</step>
 <step order="3" name="boot_brief">Run alchm brief --task &lt;ID&gt; instead of reading cold archives in .alchm/history/completed-tracks.xml.</step>
-<step order="4" name="no_reaudit_rule">Do NOT re-audit or rewrite settled modules recorded inside completed_state (including merged PRs #118–#123, the verified production consciousness API, and Desktop Gate 4 parity) unless broken by new work. Keep SpacetimeDB Maincloud verification deferred until credits are restored.</step>
+<step order="4" name="no_reaudit_rule">Do NOT re-audit or rewrite settled modules recorded inside completed_state (including merged PRs #118–#124, the verified production consciousness API, and Desktop Gate 4 parity) unless broken by new work. Keep SpacetimeDB Maincloud verification deferred until credits are restored.</step>
 <step order="5" name="teardown_listeners">Terminate any spawned dev server or loopback SpacetimeDB instance before finishing so zero background listeners remain.</step>
 </boot_sequence>
 
   <hard_invariants>
-    <invariant id="static_ratchets" mandatory="true" tscErrors="0" eslintErrors="0" eslintWarnings="0" asAnyProduction="1898" asUnknownAsProduction="54" singleAsProduction="1681" nonNullBangProduction="179" wireJsonCastsProduction="59" jsonParseCastsProduction="14" unvalidatedRequestBodies="79" deadModules="1" untrackedSourceFiles="0">
-      Committed baseline .alchm/baselines/crucible-baseline.json is machine-owned truth (seal de3ef144f175f458...). Never hand-edit it; lock improvements exclusively via alchm crucible ratchet.
-      Live baseline snapshot: health=49/100, tscErrors=0, eslintErrors=0, eslintWarnings=0, asAnyProd=1898, asUnknownAsProd=54, singleAsProd=1681, nonNullBangProd=179, wireJsonProd=59, jsonParseProd=14, unvalidatedReqBodies=79, deadModules=1, untrackedSource=0.
+    <invariant id="static_ratchets" mandatory="true" tscErrors="0" eslintErrors="0" eslintWarnings="0" asAnyProduction="1892" asUnknownAsProduction="53" singleAsProduction="1672" nonNullBangProduction="179" wireJsonCastsProduction="49" jsonParseCastsProduction="14" unvalidatedRequestBodies="76" deadModules="1" untrackedSourceFiles="0">
+      Committed baseline .alchm/baselines/crucible-baseline.json is machine-owned truth (seal be4786725fabc669...). Never hand-edit it; lock improvements exclusively via alchm crucible ratchet.
+      Live baseline snapshot: health=49/100, tscErrors=0, eslintErrors=0, eslintWarnings=0, asAnyProd=1892, asUnknownAsProd=53, singleAsProd=1672, nonNullBangProd=179, wireJsonProd=49, jsonParseProd=14, unvalidatedReqBodies=76, deadModules=1, untrackedSource=0.
     </invariant>
     <invariant id="vessel_contract_stability" mandatory="true">Keep lib/vessel/contract.ts additive-only and preserve Vessel/Pentacles separation invariants (I1-I7: Pentacles balances live only in Pentacles SpacetimeDB; no Pentacles ledger in ASOL).</invariant>
     <invariant id="high_risk_solana_escalation" mandatory="true">.alchm/config.json forces external council review on `Anchor.toml`, `Cargo.toml`, `programs/**`, `lib/vessel/contract.ts`, `app/api/**`, `backend/**`, `**/*.sql`, `.env*`, and `src/crucible/**`.</invariant>
@@ -29,14 +29,7 @@
   </hard_invariants>
 
   <completed_state do_not_reaudit="true">
-    <cold_archive path=".alchm/history/completed-tracks.xml" track_count="5" sha256="ce439d1883ccb0d356e76e5d8f8cbf24ba38f4a54ac60aa23e5a02e59ad3ab41" />
-    <track id="static-boundaries-chart-council" name="Crucible Static Debt Slice 1: Chart Interpreter, Council and Saved Charts">
-<item>PR #122 merged into main at 58fdffc after all four CI jobs passed (run 52165181268); the feature branch was deleted.</item>
-<item>Added typed Zod wire contracts to the chart interpreter and planetary council routes. Invalid JSON, malformed planetary placements, invalid agent/session fields, and malformed chart imports are rejected before model calls. Valid current and previously stored numeric form values are normalized. The chart interpreter and council chat validate received response shapes, and the chart interpreter falls back safely when the council body is invalid.</item>
-<item>Crucible measured unvalidated request bodies 89 to 87, response JSON casts 65 to 64, JSON.parse casts 16 to 14, production as-any assertions 1909 to 1905, and single production assertions 1697 to 1686. Health remains 49/100, with zero new diff violations and zero TypeScript, ESLint, migration or untracked-source findings. The full inventory contains 3037 files.</item>
-<item>Regression tests reproduced 17 failures before the fixes. All 29 focused tests passed afterward; the full application suite passed 5877 tests (31 skipped), Solana unit tests passed 273 (1 skipped), and full TypeScript, ESLint, Monica and Kalchm checks passed.</item>
-<item>The local Crucible heuristic review returned PASS, risk=high, local-only, zero blockers. Authenticated external review remains pending the operator-approved Google Cloud setup. Maincloud verification remains deferred until credits are restored.</item>
-</track>
+    <cold_archive path=".alchm/history/completed-tracks.xml" track_count="6" sha256="3a84c1fdb0fc256413f5c5f557a231693f349a6f32e949c81d8ab812304fa653" />
     <track id="static-boundaries-pentacles-api" name="Crucible Static Debt Slice 2: Pentacles War, Attachments and Personalized AI">
 <item>PR #123 merged into main at d3961f9 after all four CI jobs passed (run 52174005407); the feature branch was deleted.</item>
 <item>Pentacles War status, control, sweep evaluation, and preview responses are validated at the controller client. Malformed or unavailable responses mark the controller unavailable and disable its operations; stale polling responses cannot overwrite newer state. The administrative controller route shares the typed action contract.</item>
@@ -46,11 +39,20 @@
 <item>The local Crucible heuristic review returned PASS, risk=high, local-only, zero blockers. Authenticated external review remains pending the operator-approved Google Cloud setup. Maincloud verification remains deferred until credits are restored.</item>
 </track>
     <track id="static-boundaries-yield-agents" name="Crucible Static Debt Slice 3: YieldHub, Shared Users, Dashboard and Evolution">
+<item>PR #124 merged into main at 5178792 after all four CI jobs passed (run 52176602180); the feature branch was deleted.</item>
 <item>YieldHub validates desktop session identity, modes, both site account snapshots, balance amounts, claim acknowledgements, and signed-link response shape. It clears unavailable balances and disables controls on failed refreshes, rejects stale refresh results, preserves genuine zero amounts and cooldown messages, and validates the existing session and signed-link producer outputs. The shared-users route validates the remote success envelope and every email, marking an invalid response degraded.</item>
 <item>Dashboard performance updates accept only valid partial optimizer configurations, including positive integer concurrency. Evolution POST, PUT and PATCH validate action-specific inputs, nonblank messages, session IDs, lists of agent IDs and bounded coordinates before persistence or router work. Zero latitude and longitude are preserved. Bulk velocity and batch requests accept their required agent ID lists without a redundant singleton ID; existing full and named summary analyses remain supported.</item>
 <item>Crucible measured unvalidated request bodies 83 to 79, response JSON casts 61 to 59, JSON.parse casts unchanged at 14, production as-any assertions 1902 to 1898, and single production assertions 1684 to 1681. Health remains 49/100, with zero new diff violations and zero TypeScript, ESLint, migration or untracked-source findings. The full inventory contains 3048 files.</item>
 <item>Regression tests reproduced 52 failures before the fixes. All 99 focused tests passed afterward; the full application suite passed 5998 tests (31 skipped), Solana unit tests passed 273 (1 skipped), and application and Solana TypeScript, ESLint, Monica and Kalchm checks passed.</item>
 <item>The local Crucible heuristic review returned PASS, risk=high, local-only, zero blockers. Authenticated external review remains pending the operator-approved Google Cloud setup. Maincloud verification remains deferred until credits are restored.</item>
+</track>
+    <track id="static-boundaries-planetary-desktop-agents" name="Crucible Static Debt Slice 4: Planetary Client, Desktop and Unified Agent APIs">
+<item>All five planetary API client data responses now have Zod runtime parsers; single positions use the existing /api/planets/positions raw Swiss Ephemeris envelope. Batch positions must match the original ordered timestamps and requested planets, preserving nullable unsupported positions. The client validates finite ephemeris, houses, consciousness and available planet values. Local FastAPI TestClient requests returned HTTP 200 from all five actual ephemeris producers; the TypeScript client parsed all five captured bodies successfully using the real Swiss Ephemeris outputs.</item>
+<item>Desktop reuses the shared yield-session schema, accepts the actual nullable web session token, removes the fabricated credential and balances on errors, marks missing sessions unavailable and gates premium unlocks pending validated balances. Hardware telemetry, model catalog trust fields and model verification are validated, and stale telemetry cannot overwrite newer samples.</item>
+<item>Scrabble Arena validates distinct agent IDs, rounds within 1–20 and a safe integer seed, preserving zero and CORS on errors. Recommendation feedback accepts a nonblank message or nonempty structured object with a valid agent ID. Unified actions validate the actual FastAPI CRUD request shapes and chat inputs, preserve nested and legacy root precedence, verified identity, idempotency and existing admin/service authorization, and return 400 for bad requests before debits or provider calls.</item>
+<item>Crucible measured unvalidated request bodies 79 to 76, response JSON casts 59 to 49, JSON.parse casts unchanged at 14, production as-any assertions 1898 to 1892, chained production assertions 54 to 53, and single production assertions 1681 to 1672. Health remains 49/100, with zero new diff violations and zero TypeScript, ESLint, migration or untracked-source findings. The full inventory contains 3054 files.</item>
+<item>Regression tests reproduced 59 planetary and agent API failures and four desktop failures before the fixes. All 174 focused tests passed afterward; the full application suite passed 6075 tests (31 skipped), Solana unit tests passed 273 (1 skipped), and application and Solana TypeScript, ESLint, Monica and Kalchm checks passed.</item>
+<item>The local Crucible heuristic review returned PASS, risk=high, local-only, zero blockers. Authenticated external council review remains pending operator-approved Google Cloud setup. Maincloud verification remains deferred until credits are restored.</item>
 </track>
   </completed_state>
 
@@ -69,11 +71,12 @@ app/(app)/pentacles/pentacles-client.tsx
 
     <objective id="ASOL-STATIC-RATCHET" priority="P1" order="2" name="Burn Down Crucible Static Debt Monotonically">
       <target_files>
-        lib/planetary-api-client.ts
-        app/desktop/page.tsx
-        app/api/agents/scrabble-arena/route.ts
-        app/api/agent-recommendations/route.ts
-        app/api/agents/unified/route.ts
+        components/alchemy/OmnichainSealPanel.tsx
+        app/api/consciousness-survey/route.ts
+        app/api/feed/cast/route.ts
+        app/api/feedback/route.ts
+        app/api/auth/change-password/route.ts
+        app/api/notifications/route.ts
         lib/vessel/contract.ts
         app/api/
         components/
@@ -81,7 +84,7 @@ app/(app)/pentacles/pentacles-client.tsx
         src/handlers/agent-handler.ts
       </target_files>
       <worker_slice>static-debt-ratchet</worker_slice>
-      <specification>Progress this work while Maincloud is deferred. The ratcheted scan starts at health=49, 3048 files, 2 blocker categories: 79 flagged request bodies and 73 unsafe JSON casts (59 response casts plus 14 JSON.parse casts). There are 1898 production as-any assertions, 54 chained assertions, 1681 single assertions, 179 non-null assertions, and one flagged orphan module. The chart interpreter, planetary council, saved chart, Pentacles War controller, attachment, personalized AI, YieldHub, shared-users, dashboard and evolution boundaries are completed. Start the next small verified slice by inspecting the planetary API client and desktop session response casts, and the Scrabble Arena, agent recommendations and unified agent request bodies, prioritizing runtime guards over scanner changes. Reuse the desktop yield contract where the desktop page consumes the same producer. Review the BYOK, Privy and admin user findings against their existing runtime guards and malformed-object handling. Distinguish validated consciousness proxies and the hook's internally serialized request key from real wire risks; do not weaken or suppress the scanners. Preserve zero TypeScript, ESLint, migration, and untracked-source gates and keep the Vessel contract additive-only. The retired Bun backend has two existing missing-service imports in routes/alchemy.ts and routes/kinetics.ts; keep its compiler debt separate from the deployed FastAPI service. The requested portability audit is clear; 32 pre-existing historical documents and notebooks still contain local path references. Use alchm brief --fix boundaries, alchm check --agent and alchm seal --agent to ratchet improvements. For high-risk changes, obtain an authorized external council verifier when configured; the previous Gemini attempt returned ProjectIdError.</specification>
+      <specification>Progress this work while Maincloud is deferred. The ratcheted scan starts at health=49, 3054 files, 2 blocker categories: 76 flagged request bodies and 63 unsafe JSON casts (49 response casts plus 14 JSON.parse casts). There are 1892 production as-any assertions, 53 chained assertions, 1672 single assertions, 179 non-null assertions, and one flagged orphan module. The chart interpreter, planetary council, saved chart, Pentacles War controller, attachment, personalized AI, YieldHub, shared-users, dashboard, evolution, planetary API client, Desktop page, Scrabble Arena, recommendations and unified agent boundaries are completed. Start the next small verified slice by inspecting OmnichainSealPanel response casts and consciousness-survey, feed/cast, feedback and change-password request bodies, prioritizing runtime guards over scanner changes. Review notifications JSON.parse casts for actual serialization boundary risks. Review the BYOK, Privy and admin user findings against their existing runtime guards and malformed-object handling. Distinguish validated consciousness proxies and the hook's internally serialized request key from real wire risks; do not weaken or suppress the scanners. Preserve zero TypeScript, ESLint, migration, and untracked-source gates and keep the Vessel contract additive-only. The retired Bun backend has two existing missing-service imports in routes/alchemy.ts and routes/kinetics.ts; keep its compiler debt separate from the deployed FastAPI service. The requested portability audit is clear; 32 pre-existing historical documents and notebooks still contain local path references. Use alchm brief --fix boundaries, alchm check --agent and alchm seal --agent to ratchet improvements. For high-risk changes, obtain an authorized external council verifier when configured; the previous Gemini attempt returned ProjectIdError.</specification>
       <acceptance_command>alchm check --agent &amp;&amp; alchm seal --agent &amp;&amp; bun run check:no-fabricated-monica &amp;&amp; bun run check:no-stray-kalchm</acceptance_command>
     </objective>
 

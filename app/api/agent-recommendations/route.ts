@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { DEMO_AGENTS } from '@/lib/demo-agents-data'
@@ -221,13 +222,33 @@ export async function GET(_req: NextRequest) {
   }
 }
 
+const RecommendationRequestSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('refresh') }),
+  z.object({
+    action: z.literal('feedback'),
+    agentId: z.string().trim().min(1),
+    feedback: z.union([
+      z.string().trim().min(1),
+      z.record(z.unknown()).refine(value => Object.keys(value).length > 0),
+    ]),
+  }),
+])
+
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth()
-    const userId = session?.user?.id || 'anonymous'
-    const { action, agentId, feedback } = await req.json()
-
-    if (action === 'feedback') {
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = RecommendationRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid recommendation request' },
+        { status: 400 }
+      )
+    }
+    const action = parsed.data
+    if (action.action === 'feedback') {
+      const session = await auth()
+      const userId = session?.user?.id || 'anonymous'
+      const { agentId, feedback } = action
       // Store user feedback on recommendations for ML improvement
       // For now, just log it
       console.log(`User ${userId} feedback on agent ${agentId}:`, feedback)
@@ -238,18 +259,8 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    if (action === 'refresh') {
-      // Force refresh recommendations (clear any caching)
-      return await GET(req)
-    }
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Invalid action',
-      },
-      { status: 400 }
-    )
+    // Force refresh recommendations (clear any caching).
+    return await GET(req)
   } catch (error) {
     console.error('Agent recommendations POST error:', error)
     return NextResponse.json(

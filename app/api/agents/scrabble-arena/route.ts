@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import {
   listScrabbleArenaAgents,
@@ -14,6 +15,15 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
 }
+
+const ScrabbleMatchRequestSchema = z
+  .object({
+    agentAId: z.string().trim().min(1),
+    agentBId: z.string().trim().min(1),
+    rounds: z.number().int().min(1).max(20).optional(),
+    seed: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).optional(),
+  })
+  .refine(match => match.agentAId !== match.agentBId)
 
 type MatchDelegate = {
   findUnique: (args: { where: { id: string } }) => Promise<StoredScrabbleArenaMatch | null>
@@ -64,19 +74,18 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as Record<string, unknown>
-    const agentAId = typeof body.agentAId === 'string' ? body.agentAId.trim() : ''
-    const agentBId = typeof body.agentBId === 'string' ? body.agentBId.trim() : ''
-    if (!agentAId || !agentBId) {
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = ScrabbleMatchRequestSchema.safeParse(body)
+    if (!parsed.success) {
       return NextResponse.json(
-        { success: false, error: 'Choose two agents before simulating a match.' },
+        {
+          success: false,
+          error: 'Choose two different agents, 1–20 rounds and an integer seed if provided.',
+        },
         { status: 400, headers: CORS_HEADERS }
       )
     }
-
-    const rounds = typeof body.rounds === 'number' ? body.rounds : undefined
-    const seed = typeof body.seed === 'number' ? body.seed : undefined
-    const match = simulateScrabbleArenaMatch({ agentAId, agentBId, rounds, seed })
+    const match = simulateScrabbleArenaMatch(parsed.data)
     return NextResponse.json({ success: true, match }, { headers: CORS_HEADERS })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Scrabble simulation failed.'

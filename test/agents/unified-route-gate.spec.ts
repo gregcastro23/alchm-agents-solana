@@ -16,7 +16,7 @@ const GATED_POST: Array<{ action: string; parameters?: Record<string, unknown>; 
   [
     { action: 'list', parameters: { limit: 5 }, calls: ['list'] },
     { action: 'get', parameters: { agentId: 'agent-1' }, calls: ['get'] },
-    { action: 'create', parameters: { name: 'x' }, calls: ['create'] },
+    { action: 'create', parameters: { agentId: 'agent-2', name: 'x' }, calls: ['create'] },
     { action: 'update', parameters: { agentId: 'agent-1', name: 'y' }, calls: ['update'] },
     { action: 'delete', parameters: { agentId: 'agent-1' }, calls: ['delete'] },
     { action: 'stats', parameters: {}, calls: ['stats'] },
@@ -309,8 +309,8 @@ describe('what stays public on /api/agents/unified', () => {
     // chat and interact fail on their own validation (no agentId), after the point a gate would sit
     for (const action of ['chat', 'interact']) {
       const res = await route.POST(post({ action }))
-      expect(res.status).toBe(500)
-      expect((await res.json()).error).toBe('Missing agentId')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Invalid action parameters')
     }
 
     const evolve = await route.POST(post({ action: 'evolve', parameters: { agentId: 'x' } }))
