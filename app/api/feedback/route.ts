@@ -4,91 +4,88 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { auth } from '@/lib/auth'
 import { adminErrorResponse, requireAdmin } from '@/lib/admin-auth'
 import { withErrorHandling } from '@/lib/error-handling'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/structured-logger'
 
-interface FeedbackData {
-  rating?: number
-  category: string
-  message: string
-  userId?: string
-  userAgent?: string
-  url?: string
-  timestamp?: string
-}
+const CategorySchema = z.enum(['bug', 'feature', 'ui', 'performance', 'general'])
+const RouteSchema = z
+  .string()
+  .trim()
+  .refine(value => value.startsWith('/') && !value.startsWith('//') && !/[\\\r\n]/.test(value))
+const HttpUrlSchema = z.string().refine(value => {
+  try {
+    const url = new URL(value)
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
+  } catch {
+    return false
+  }
+})
+const FeedbackRequestSchema = z
+  .object({
+    category: CategorySchema.optional(),
+    message: z.string().trim().min(1),
+    rating: z
+      .number()
+      .int()
+      .min(0)
+      .max(5)
+      .nullish()
+      .transform(value => (value ? value : null)),
+    userId: z.string().optional(),
+    userAgent: z.string().optional(),
+    url: z.union([HttpUrlSchema, RouteSchema, z.literal('')]).optional(),
+    route: RouteSchema.optional(),
+    timestamp: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine(
+    feedback => feedback.category !== undefined || feedback.route !== undefined,
+    'Category or route is required'
+  )
 
 export async function POST(request: NextRequest) {
+  const body: unknown = await request.json().catch(() => null)
+  const parsed = FeedbackRequestSchema.safeParse(body)
+  if (!parsed.success)
+    return NextResponse.json({ success: false, error: 'Invalid feedback request' }, { status: 400 })
+
+  const feedback = parsed.data
   const result = await withErrorHandling(
     async () => {
-      const feedback: FeedbackData = await request.json()
-
-      // Validate required fields
-      if (!feedback.category || !feedback.message?.trim()) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Missing required fields: category and message are required',
-          },
-          { status: 400 }
-        )
-      }
-
-      // Validate category
-      const validCategories = ['bug', 'feature', 'ui', 'performance', 'general']
-      if (!validCategories.includes(feedback.category)) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Invalid category. Must be one of: ' + validCategories.join(', '),
-          },
-          { status: 400 }
-        )
-      }
-
-      // Validate rating (optional)
-      if (feedback.rating !== undefined && (feedback.rating < 1 || feedback.rating > 5)) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Rating must be between 1 and 5',
-          },
-          { status: 400 }
-        )
-      }
-
-      // Add timestamp and additional metadata
-      const feedbackEntry = {
-        ...feedback,
-        timestamp: feedback.timestamp || new Date().toISOString(),
-        ip: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown',
-        userAgent: feedback.userAgent || request.headers.get('user-agent') || 'unknown',
-      }
+      const session = await auth().catch(() => null)
+      const userId = session?.user?.id ?? null
+      const category = feedback.category ?? 'general'
+      const url = feedback.url || feedback.route || null
+      const ip =
+        request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown'
+      const userAgent = feedback.userAgent || request.headers.get('user-agent') || 'unknown'
 
       const savedFeedback = await prisma.feedback.create({
         data: {
-          userId: feedback.userId || null,
-          category: feedback.category,
-          rating: feedback.rating ?? null,
-          message: feedback.message.trim(),
-          url: feedback.url || null,
-          userAgent: feedbackEntry.userAgent,
-          ip: feedbackEntry.ip,
+          userId,
+          category,
+          rating: feedback.rating,
+          message: feedback.message,
+          url,
+          userAgent,
+          ip,
         },
       })
 
       logger.info('User feedback received', {
         system: 'feedback',
         operation: 'collect',
-        userId: feedback.userId,
+        userId: userId ?? undefined,
         metadata: {
           feedbackId: savedFeedback.id,
-          category: feedback.category,
+          category,
           rating: feedback.rating,
           messageLength: feedback.message.length,
-          hasUserId: !!feedback.userId,
-          url: feedback.url,
+          hasUserId: !!userId,
+          url,
         },
       })
 
@@ -105,7 +102,7 @@ export async function POST(request: NextRequest) {
     }
   )
 
-  if ('success' in result && result.success === false) {
+  if (!(result instanceof NextResponse)) {
     return NextResponse.json(
       {
         success: false,
@@ -115,7 +112,7 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
-  return result as NextResponse
+  return result
 }
 
 // GET endpoint to retrieve feedback statistics (admin only)
@@ -191,7 +188,7 @@ export async function GET(_request: NextRequest) {
     }
   )
 
-  if ('success' in result && result.success === false) {
+  if (!(result instanceof NextResponse)) {
     return NextResponse.json(
       {
         success: false,
@@ -201,7 +198,6 @@ export async function GET(_request: NextRequest) {
       { status: 500, headers: { 'Cache-Control': 'no-store' } }
     )
   }
-  const response = result as NextResponse
-  response.headers.set('Cache-Control', 'no-store')
-  return response
+  result.headers.set('Cache-Control', 'no-store')
+  return result
 }

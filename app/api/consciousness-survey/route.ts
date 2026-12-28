@@ -4,46 +4,35 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireUserOrService, resolveScopedUserId } from '@/lib/security/privileged-api-auth'
 import { processSurveyResponses } from '@/lib/consciousness-survey/survey-processor'
+import { ConsciousnessSurveyRequestSchema } from '@/lib/consciousness-survey/request-contract'
 import { initializeConsciousnessState } from '@/lib/consciousness-survey/consciousness-initializer'
 import { createDualChartSystem } from '@/lib/personalized-ai/dual-chart'
 import { calculateLevel } from '@/lib/personalized-ai/level-system'
 import type {
-  CreatePersonalizedAIRequest,
   CreatePersonalizedAIResponse,
   PersonalizedAIConfig,
+  BirthChartData,
+  TrainingScores,
 } from '@/lib/types/personalized-ai'
-import type { ConsciousnessSurvey, SurveyResponse } from '@/lib/types/consciousness-survey'
-
-interface ConsciousnessSurveyRequest {
-  userId: string
-  birthInfo: {
-    date: string
-    time: string
-    location: string
-    name: string
-  }
-  surveyResponses: SurveyResponse[]
-  timeSpent: number // seconds
-  horoscopeData?: any
-}
+import type { ConsciousnessSurvey, SurveyAnalysis } from '@/lib/types/consciousness-survey'
 
 export async function POST(request: NextRequest) {
   const access = await requireUserOrService(request)
   if (!access.ok) return access.response
 
   try {
-    const body: ConsciousnessSurveyRequest = await request.json()
-
-    // Validate required fields
-    if (!body.birthInfo || !body.surveyResponses) {
+    const rawBody: unknown = await request.json().catch(() => null)
+    const parsed = ConsciousnessSurveyRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Missing required fields: birthInfo and surveyResponses',
+          message: 'Invalid consciousness survey, birth information, or horoscope data',
         },
         { status: 400 }
       )
     }
+    const body = parsed.data
 
     const scoped = resolveScopedUserId(access, body.userId)
     if (!scoped.ok) return scoped.response
@@ -54,12 +43,15 @@ export async function POST(request: NextRequest) {
     console.log('Processing consciousness survey for user:', userId)
 
     try {
+      // Resolve the chart before any survey rows are written.
+      const dualChartSystem = await createDualChartSystem(birthInfo, horoscopeData)
+
       // 1. Save survey responses to database
       const survey = await prisma.consciousnessSurvey.create({
         data: {
           userId,
-          responses: surveyResponses as any,
-          timeSpent: timeSpent || 0,
+          responses: surveyResponses,
+          timeSpent,
           version: '1.0.0',
         },
       })
@@ -95,10 +87,6 @@ export async function POST(request: NextRequest) {
 
       console.log('Consciousness profile saved with ID:', consciousnessProfile.id)
 
-      // 4. Create dual chart system
-      console.log('Creating dual chart system...')
-      const dualChartSystem = await createDualChartSystem(birthInfo, horoscopeData)
-
       // 5. Initialize consciousness state (enhanced personality)
       console.log('Initializing consciousness state...')
       const consciousnessState = await initializeConsciousnessState(
@@ -112,6 +100,10 @@ export async function POST(request: NextRequest) {
 
       // 7. Create enhanced AI personality in database
       console.log('Creating enhanced AI personality...')
+      const trainingScores = generateEnhancedTrainingScores(
+        surveyAnalysis,
+        dualChartSystem.birthChart
+      )
       const aiPersonality = await prisma.aIPersonality.create({
         data: {
           userId,
@@ -119,10 +111,7 @@ export async function POST(request: NextRequest) {
           birthChartData: dualChartSystem.birthChart as any,
           currentMomentChart: dualChartSystem.currentChart as any,
           basePersonality: consciousnessState.enhanced_personality as any,
-          trainingScores: generateEnhancedTrainingScores(
-            surveyAnalysis,
-            dualChartSystem.birthChart
-          ) as any,
+          trainingScores: { ...trainingScores },
           totalXp: 0,
           level: 1,
           surveyId: survey.id,
@@ -151,10 +140,10 @@ export async function POST(request: NextRequest) {
       const aiConfig: PersonalizedAIConfig = {
         personalityId: aiPersonality.personalityId,
         userId: aiPersonality.userId,
-        birthChart: aiPersonality.birthChartData as any,
-        currentMomentChart: aiPersonality.currentMomentChart as any,
-        basePersonality: aiPersonality.basePersonality as any,
-        trainingScores: aiPersonality.trainingScores as any,
+        birthChart: dualChartSystem.birthChart,
+        currentMomentChart: dualChartSystem.currentChart,
+        basePersonality: consciousnessState.enhanced_personality,
+        trainingScores,
         totalXp: aiPersonality.totalXp,
         level: aiPersonality.level,
         achievements: [],
@@ -185,7 +174,7 @@ export async function POST(request: NextRequest) {
     } catch (dbError) {
       console.error('Database error:', dbError)
 
-      if ((dbError as any).code === 'P2002') {
+      if (dbError && typeof dbError === 'object' && 'code' in dbError && dbError.code === 'P2002') {
         return NextResponse.json(
           { success: false, message: 'A consciousness profile already exists for this user' },
           { status: 409 }
@@ -210,7 +199,10 @@ export async function POST(request: NextRequest) {
 /**
  * Generate enhanced training scores that incorporate both survey and astrological data
  */
-function generateEnhancedTrainingScores(surveyAnalysis: any, birthChart: any): any {
+function generateEnhancedTrainingScores(
+  surveyAnalysis: SurveyAnalysis,
+  birthChart: BirthChartData
+): TrainingScores {
   const surveyProfile = surveyAnalysis.profile
 
   // Start with consciousness-based scores

@@ -374,6 +374,16 @@ describe('Omnichain anchor security: confirm_wallet anti-spoofing, idempotency, 
       evmNetwork: 'arcTestnet',
       originUrl: 'https://alchm.example',
     })
+    const { WalletPreparationReceiptSchema, validateWalletPreparation } =
+      await import('@/lib/philosophers-stone/seal-response-contract')
+    await expect(
+      validateWalletPreparation(
+        WalletPreparationReceiptSchema.parse(prep),
+        crafted.id,
+        'arcTestnet',
+        ['solana', 'evm', 'walrus', 'ens']
+      )
+    ).resolves.toBeUndefined()
     const expectedUri = prep.prepared!.evm!.agentURI
     const commitments = prep.commitments
 
