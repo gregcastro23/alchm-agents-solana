@@ -147,6 +147,60 @@ describe('/api/agents/unified ESMS pricing', () => {
     }
   )
 
+  it.each([
+    { agentId: 'water-guide', message: 123 },
+    { agentId: 8, message: 'Speak.' },
+    { agentId: 'water-guide', message: ' ' },
+    { agentId: 'water-guide', message: 'Speak.', context: ['not a record'] },
+    { agentId: 'water-guide', message: 'Speak.', sessionId: 3 },
+    { agentId: 'water-guide', message: 'Speak.', modelTier: {} },
+    { agentId: 'water-guide', message: 'Speak.', trainerAgentId: 3 },
+    { agentId: 'water-guide', message: 'Speak.', requestId: [] },
+  ])('rejects malformed chat parameters before debit or provider calls: %j', async parameters => {
+    const response = await POST(request(parameters))
+    expect(response.status).toBe(400)
+    expect(mocks.debitDynamic).not.toHaveBeenCalled()
+    expect(mocks.chat).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { agentIds: 'sirius', message: 'Speak.' },
+    { agentIds: [], message: 'Speak.' },
+    { agentIds: ['water-guide', false], message: 'Speak.' },
+    { agentIds: ['water-guide'], message: {} },
+    { agentIds: ['water-guide'], context: 'bad' },
+  ])('rejects malformed multi-agent input before provider calls: %j', async parameters => {
+    expect((await POST(request(parameters, 'multi_agent_chat'))).status).toBe(400)
+    expect(mocks.multiChat).not.toHaveBeenCalled()
+  })
+
+  it('preserves nested and legacy root field precedence without trusting client identity', async () => {
+    const req = new NextRequest('http://localhost/api/agents/unified', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'interact',
+        agentId: 'water-guide',
+        message: 'root message',
+        parameters: {
+          userMessage: 'nested alias',
+          sessionId: 'session-1',
+          context: {},
+          userId: 'forged',
+        },
+      }),
+    })
+    expect((await POST(req)).status).toBe(200)
+    expect(mocks.chat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'water-guide',
+        message: 'root message',
+        sessionId: 'session-1',
+        context: {},
+        userId: 'user-1',
+      })
+    )
+  })
+
   it('debits the chart-resonant price for an authenticated single-agent chat', async () => {
     const response = await POST(request({ agentId: 'water-guide', message: 'Speak.' }))
 

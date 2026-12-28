@@ -34,6 +34,15 @@ import { hasTauriInvokeRuntime, requestDesktopSidecar } from '@/lib/desktop-side
 import { rateStats } from '@/lib/agents/rating'
 import { VesselRatingRibbon } from '@/components/vessel/pentacle-rating-display'
 import { McpX402Playground } from '@/components/mcp/McpX402Playground'
+import { DesktopYieldSessionSchema, type DesktopYieldSession } from '@/lib/desktop-yield-contract'
+import {
+  HardwareTelemetrySchema,
+  DesktopModelCatalogSchema,
+  DesktopModelCheckSchema,
+  readDesktopResponse,
+  type HardwareTelemetry,
+  type InferenceProfileName,
+} from '@/lib/desktop-response-contract'
 
 type DesktopView = 'onboarding' | 'chat' | 'agents' | 'ledger' | 'tray'
 
@@ -93,69 +102,6 @@ function rateDesktopAgent(agent: DesktopGalleryAgent) {
     adaptability: Math.round(substance * 0.6 + essence * 0.4),
     vitality: Math.round(matter * 0.7 + spirit * 0.3),
   })
-}
-
-interface ModelCatalogEntry {
-  id: string
-  tier: 'base' | 'premium'
-  label: string
-  filename: string
-  sha256: string
-  size: number
-  url: string
-  source: string
-}
-
-interface DesktopSession {
-  mode: 'authenticated' | 'local-dev'
-  userId: string
-  apiKey: string
-  expiresAt?: string
-  balances: {
-    spirit: number
-    essence: number
-    matter: number
-    substance: number
-  }
-}
-
-type InferenceProfileName =
-  | 'balanced'
-  | 'fire-meltdown'
-  | 'water-freeze'
-  | 'earth-tectonic-root'
-  | 'air-vacuum'
-
-interface HardwareTelemetry {
-  online: boolean
-  activeModel: string | null
-  activeProfile: {
-    name: InferenceProfileName
-    label: string
-    element: string
-    contextPolicy: string
-    threads: number
-    contextSize: number
-  }
-  llamaHot: boolean
-  cpu: {
-    percent: number | null
-    logicalThreads: number
-    loadAverage: number[]
-  }
-  memory: {
-    totalBytes: number
-    usedBytes: number
-    freeBytes: number
-    usedPercent: number
-  }
-  gpu: {
-    utilizationPercent: number | null
-    rendererPercent: number | null
-    vramUsedBytes: number | null
-    vramAllocatedBytes: number | null
-  } | null
-  timestamp: string
 }
 
 interface DesktopAgentConfig {
@@ -359,8 +305,9 @@ export default function App() {
   const [ipcNonce, setIpcNonce] = useState<string | null>(null)
   const [agentConfig, setAgentConfig] = useState<DesktopAgentConfig | null>(null)
   const [prompt, setPrompt] = useState('')
-  const [apiKey, setApiKey] = useState('')
-  const [desktopSession, setDesktopSession] = useState<DesktopSession | null>(null)
+  const [desktopSession, setDesktopSession] = useState<DesktopYieldSession | null>(null)
+  const [sessionLoading, setSessionLoading] = useState(true)
+  const apiKey = desktopSession?.apiKey ?? ''
   const [chatStatus, setChatStatus] = useState('')
   const [hardwareTelemetry, setHardwareTelemetry] = useState<HardwareTelemetry>(
     DEFAULT_HARDWARE_TELEMETRY
@@ -434,23 +381,21 @@ export default function App() {
     }
     fetchNonce()
 
+    let cancelled = false
     const fetchDesktopSession = async () => {
       try {
         const res = await fetch('/api/desktop/session', { cache: 'no-store' })
-        if (!res.ok) throw new Error(`desktop session ${res.status}`)
-        const data = (await res.json()) as DesktopSession
-        setDesktopSession(data)
-        setApiKey(data.apiKey)
-        setBalances(data.balances)
+        const session = await readDesktopResponse(res, DesktopYieldSessionSchema, 'desktop session')
+        if (cancelled) return
+        setDesktopSession(session)
+        setBalances(session.balances)
       } catch (err) {
-        console.warn('Failed to initialize desktop session, using local preview ledger:', err)
-        setApiKey('dev-desktop-token')
-        setBalances({
-          spirit: 150,
-          essence: 150,
-          matter: 150,
-          substance: 150,
-        })
+        if (cancelled) return
+        console.warn('Failed to initialize desktop session:', err)
+        setDesktopSession(null)
+        setBalances({ spirit: 0, essence: 0, matter: 0, substance: 0 })
+      } finally {
+        if (!cancelled) setSessionLoading(false)
       }
     }
     fetchDesktopSession()
@@ -502,6 +447,7 @@ export default function App() {
     setupListener()
 
     return () => {
+      cancelled = true
       if (unlistenFn) unlistenFn()
     }
   }, [setBalances])
@@ -510,14 +456,19 @@ export default function App() {
     if (!ipcNonce || activeView !== 'tray') return
 
     let cancelled = false
+    let sequence = 0
     const loadTelemetry = async () => {
+      const sample = ++sequence
       try {
         const res = await requestDesktopSidecar('/api/hardware/telemetry', { nonce: ipcNonce })
-        if (!res.ok) throw new Error(`telemetry ${res.status}`)
-        const telemetry = (await res.json()) as HardwareTelemetry
-        if (!cancelled) setHardwareTelemetry(telemetry)
+        const telemetry = await readDesktopResponse(
+          res,
+          HardwareTelemetrySchema,
+          'hardware telemetry'
+        )
+        if (!cancelled && sample === sequence) setHardwareTelemetry(telemetry)
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && sample === sequence) {
           setHardwareTelemetry({
             ...DEFAULT_HARDWARE_TELEMETRY,
             timestamp: new Date().toISOString(),
@@ -571,7 +522,7 @@ export default function App() {
   }
 
   const handleForgePremium = async () => {
-    if (!modalAgent) return
+    if (!modalAgent || (modalAgent.tier === 'premium' && !hasEnoughForPremium)) return
     setIsInstalling(true)
 
     try {
@@ -656,9 +607,11 @@ export default function App() {
       if (canUseSidecar) {
         try {
           const catalogRes = await fetch('/api/models/catalog')
-          if (!catalogRes.ok) throw new Error('Unable to load desktop model catalog')
-
-          const modelCatalog = (await catalogRes.json()) as ModelCatalogEntry[]
+          const modelCatalog = await readDesktopResponse(
+            catalogRes,
+            DesktopModelCatalogSchema,
+            'desktop model catalog'
+          )
           const selectedModel = modelCatalog.find(model => model.tier === modalAgent.tier)
           if (!selectedModel) throw new Error(`No ${modalAgent.tier} model is available`)
 
@@ -689,11 +642,18 @@ export default function App() {
           setInstallStatus('Verifying package hash in sandboxed storage...')
 
           const checkRes = await requestDesktopSidecar('/api/models/check', { nonce: sidecarNonce })
-          if (!checkRes.ok) throw new Error(`Model verification failed (${checkRes.status})`)
-          const checkData = await checkRes.json()
-          const verifiedModel = checkData.find((m: any) => m.id === modelFileName)
+          const checkData = await readDesktopResponse(
+            checkRes,
+            DesktopModelCheckSchema,
+            'model verification'
+          )
+          const verifiedModel = checkData.find(model => model.id === modelFileName)
 
-          if (!verifiedModel || !verifiedModel.verified) {
+          if (
+            !verifiedModel?.present ||
+            !verifiedModel.verified ||
+            verifiedModel.size !== selectedModel.size
+          ) {
             throw new Error('Verification failed. Model may be corrupted.')
           }
 
@@ -891,12 +851,13 @@ export default function App() {
   }
 
   // Cost checking for Premium installation
-  const hasEnoughForPremium = modalAgent
-    ? balances.spirit >= 125 &&
-      balances.essence >= 125 &&
-      balances.matter >= 125 &&
-      balances.substance >= 125
-    : false
+  const hasEnoughForPremium =
+    !sessionLoading &&
+    desktopSession !== null &&
+    balances.spirit >= 125 &&
+    balances.essence >= 125 &&
+    balances.matter >= 125 &&
+    balances.substance >= 125
 
   const activeStyles = agentConfig
     ? ELEMENT_MAPPING[agentConfig.dominantElement as keyof typeof ELEMENT_MAPPING] ||
@@ -907,7 +868,13 @@ export default function App() {
     ? hardwareTelemetry.activeProfile
     : DEFAULT_HARDWARE_TELEMETRY.activeProfile
   const gpuTelemetry = hardwareTelemetry.gpu
-  const desktopSessionMode = desktopSession?.mode === 'authenticated' ? 'AUTH' : 'LOCAL'
+  const desktopSessionMode = sessionLoading
+    ? 'LOADING'
+    : desktopSession?.mode === 'authenticated'
+      ? 'AUTH'
+      : desktopSession?.mode === 'local-dev'
+        ? 'LOCAL'
+        : 'UNAVAILABLE'
 
   return (
     <div className="flex flex-col h-screen bg-[#07020d] text-zinc-100 font-sans overflow-hidden select-none">
@@ -1486,7 +1453,7 @@ export default function App() {
                     Hardware telemetry
                   </span>
                   <span className="text-[10px] bg-purple-500/10 text-purple-400 border border-purple-500/20 px-2 py-0.5 rounded-full font-mono font-bold">
-                    LIVE
+                    {hardwareTelemetry.online ? 'LIVE' : 'UNAVAILABLE'}
                   </span>
                 </div>
                 <div className="space-y-2 grid grid-cols-2 gap-2 text-xs">
@@ -2032,7 +1999,11 @@ export default function App() {
                     {modalAgent.tier === 'premium'
                       ? hasEnoughForPremium
                         ? 'Unlock Premium Agent'
-                        : 'Gated: Insufficient Balance'
+                        : sessionLoading
+                          ? 'Gated: Verifying Session'
+                          : !desktopSession
+                            ? 'Gated: Session Unavailable'
+                            : 'Gated: Insufficient Balance'
                       : 'Unlock Base Agent'}
                   </button>
                 </div>

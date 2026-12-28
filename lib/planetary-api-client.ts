@@ -10,33 +10,26 @@
  * visualization (Air).
  */
 
+import {
+  PlanetaryPositionsSchema,
+  BatchPositionsSchema,
+  HouseSystemSchema,
+  ConsciousnessParametersSchema,
+  AvailablePlanetsSchema,
+  readPlanetaryResponse,
+  type PlanetaryPosition,
+  type PlanetaryPositions,
+  type HouseSystem,
+  type ConsciousnessParameters,
+} from './planetary-api-contract'
+export type {
+  PlanetaryPosition,
+  PlanetaryPositions,
+  HouseSystem,
+  ConsciousnessParameters,
+} from './planetary-api-contract'
+
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
-
-export interface PlanetaryPosition {
-  longitude: number // Ecliptic longitude in degrees (0-360)
-  latitude: number // Ecliptic latitude in degrees
-  distance: number // Distance from Earth in AU
-  speed: number // Degrees per day (negative = retrograde)
-}
-
-export interface PlanetaryPositions {
-  [planet: string]: PlanetaryPosition
-}
-
-export interface HouseSystem {
-  houses: number[] // 12 house cusps in degrees
-  ascendant: number // Rising sign degree
-  mc: number // Midheaven degree
-}
-
-export interface ConsciousnessParameters {
-  spirit: number // Fire element (0-1)
-  essence: number // Air element (0-1)
-  matter: number // Water element (0-1)
-  substance: number // Earth element (0-1)
-  monicaConstant: number // (Spirit × φ + Essence) / (Matter + Substance + 1)
-  planetaryInfluences: Record<string, { element: string; strength: number }>
-}
 
 export interface BackendResponse<T> {
   success: boolean
@@ -46,7 +39,7 @@ export interface BackendResponse<T> {
     requestDate?: string
     totalPlanets?: number
     coordinates?: { latitude: number; longitude: number } | null
-    [key: string]: any
+    [key: string]: unknown
   }
   error?: string
 }
@@ -69,7 +62,7 @@ export class PlanetaryAPIClient {
     planets?: string[]
   ): Promise<PlanetaryPositions> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/planetary/positions`, {
+      const response = await fetch(`${this.baseUrl}/api/planets/positions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -91,26 +84,9 @@ export class PlanetaryAPIClient {
         }),
       })
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(
-          `Failed to fetch planetary positions: ${response.statusText} - ${errorData.error || ''}`
-        )
-      }
-
-      const result: BackendResponse<PlanetaryPositions> = await response.json()
-
-      if (!result.success) {
-        throw new Error(result.error || 'Backend returned unsuccessful response')
-      }
-
-      return result.data
+      return await readPlanetaryResponse(response, PlanetaryPositionsSchema, 'planetary positions')
     } catch (error) {
-      // The backend planetary endpoint is OPTIONAL. When it's unavailable,
-      // callers (planetaryPositionsService) fall back to the local VSOP87
-      // calculator — which is actually MORE accurate (±0.1°) than the backend's
-      // linear approximation — so this is an expected, handled condition, not a
-      // failure. Log at warn so it doesn't surface as a (misleading) error.
+      // Callers can select their existing fallback when the backend is unavailable.
       console.warn(
         '[PlanetaryAPIClient] backend positions unavailable; caller will fall back to the local calculator:',
         error instanceof Error ? error.message : String(error)
@@ -137,20 +113,22 @@ export class PlanetaryAPIClient {
         }),
       })
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(
-          `Failed to fetch batch planetary positions: ${response.statusText} - ${errorData.error || ''}`
+      const positions = await readPlanetaryResponse(
+        response,
+        BatchPositionsSchema,
+        'batch planetary positions'
+      )
+      if (
+        positions.length !== requests.length ||
+        positions.some(
+          (item, index) =>
+            item.date !== requests[index].date.toISOString() ||
+            item.planet !== requests[index].planet
         )
+      ) {
+        throw new Error('Batch planetary positions response does not match the requested samples')
       }
-
-      const result: BackendResponse<any> = await response.json()
-
-      if (!result.success) {
-        throw new Error(result.error || 'Backend returned unsuccessful response')
-      }
-
-      return result.data
+      return positions
     } catch (error) {
       console.error('[PlanetaryAPIClient] getBatchPlanetaryPositions error:', error)
       throw error
@@ -179,20 +157,7 @@ export class PlanetaryAPIClient {
         }),
       })
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(
-          `Failed to fetch house system: ${response.statusText} - ${errorData.error || ''}`
-        )
-      }
-
-      const result: BackendResponse<HouseSystem> = await response.json()
-
-      if (!result.success) {
-        throw new Error(result.error || 'Backend returned unsuccessful response')
-      }
-
-      return result.data
+      return await readPlanetaryResponse(response, HouseSystemSchema, 'house system')
     } catch (error) {
       console.error('[PlanetaryAPIClient] getHouseSystem error:', error)
       throw error
@@ -223,20 +188,7 @@ export class PlanetaryAPIClient {
         }),
       })
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(
-          `Failed to calculate consciousness: ${response.statusText} - ${errorData.error || ''}`
-        )
-      }
-
-      const result: BackendResponse<ConsciousnessParameters> = await response.json()
-
-      if (!result.success) {
-        throw new Error(result.error || 'Backend returned unsuccessful response')
-      }
-
-      return result.data
+      return await readPlanetaryResponse(response, ConsciousnessParametersSchema, 'consciousness')
     } catch (error) {
       console.error('[PlanetaryAPIClient] calculateConsciousness error:', error)
       throw error
@@ -260,17 +212,7 @@ export class PlanetaryAPIClient {
         headers: { 'Content-Type': 'application/json' },
       })
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch available planets: ${response.statusText}`)
-      }
-
-      const result: BackendResponse<any[]> = await response.json()
-
-      if (!result.success) {
-        throw new Error(result.error || 'Backend returned unsuccessful response')
-      }
-
-      return result.data
+      return await readPlanetaryResponse(response, AvailablePlanetsSchema, 'available planets')
     } catch (error) {
       console.error('[PlanetaryAPIClient] getAvailablePlanets error:', error)
       throw error

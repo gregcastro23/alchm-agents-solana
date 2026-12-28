@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { UnifiedEnvelopeSchema, parseUnifiedAction } from '@/lib/agents/unified-request-contract'
 import { auth } from '@/lib/auth'
 import { backend, getAlchemicalQuantitiesLegacy } from '@/lib/backend'
 import { buildAgentContext } from '@/lib/agents/persona/build-agent-context'
@@ -7,11 +9,6 @@ import { calculateAgentChatPricing } from '@/lib/economy/chat-pricing'
 import type { ByokProvider } from '@/lib/premium/tiers'
 import { createHash } from 'node:crypto'
 import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
-
-interface UnifiedAgentRequest {
-  action: string
-  parameters?: any
-}
 
 interface UnifiedAgentResponse {
   success: boolean
@@ -60,16 +57,15 @@ async function denyUnlessAdminOrService(
   try {
     const access = await requireAdminOrService(request)
     if (access.ok) return null
-    const detail = (await access.response
+    const body: unknown = await access.response
       .clone()
       .json()
-      .catch(() => null)) as {
-      error?: unknown
-    } | null
+      .catch(() => null)
+    const detail = z.object({ error: z.string() }).safeParse(body)
     return NextResponse.json(
       {
         success: false,
-        error: typeof detail?.error === 'string' ? detail.error : 'Forbidden',
+        error: detail.success ? detail.data.error : 'Forbidden',
         timestamp,
       },
       { status: access.response.status, headers: GATED_HEADERS }
@@ -82,19 +78,6 @@ async function denyUnlessAdminOrService(
       { status: 503, headers: GATED_HEADERS }
     )
   }
-}
-
-function requestParameter(
-  parameters: Record<string, unknown>,
-  body: UnifiedAgentRequest,
-  ...keys: string[]
-): unknown {
-  const root = body as unknown as Record<string, unknown>
-  for (const key of keys) {
-    if (parameters[key] !== undefined) return parameters[key]
-    if (root[key] !== undefined) return root[key]
-  }
-  return undefined
 }
 
 function chatDebitIdempotencyKey(
@@ -116,15 +99,28 @@ function chatDebitIdempotencyKey(
 // Main handler for all agent operations proxied to Railway backend
 export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAgentResponse>> {
   try {
-    const body: UnifiedAgentRequest = await request.json()
-    const { action, parameters = {} } = body
-
     const timestamp = new Date().toISOString()
-
-    if (!PUBLIC_POST_ACTIONS.has(action)) {
+    const body: unknown = await request.json().catch(() => null)
+    const envelope = UnifiedEnvelopeSchema.safeParse(body)
+    if (!envelope.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request body', timestamp },
+        { status: 400 }
+      )
+    }
+    const requestedAction = typeof envelope.data.action === 'string' ? envelope.data.action : ''
+    if (!PUBLIC_POST_ACTIONS.has(requestedAction)) {
       const denied = await denyUnlessAdminOrService(request, timestamp)
       if (denied) return denied
     }
+    const parsed = parseUnifiedAction(envelope.data)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: parsed.error, timestamp },
+        { status: 400, headers: GATED_HEADERS }
+      )
+    }
+    const { action, parameters } = parsed.data
 
     switch (action) {
       case 'list': {
@@ -133,7 +129,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
       }
 
       case 'get': {
-        if (!parameters.agentId) throw new Error('Missing agentId')
         const getData = await backend.agents.get(parameters.agentId)
         return NextResponse.json({ success: true, data: getData, timestamp })
       }
@@ -144,7 +139,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
         // records). No-ops unless NameStone is configured; never blocks creation.
         import('@/lib/namestone')
           .then(({ registerAgentSubnameOnCreate }) =>
-            registerAgentSubnameOnCreate(createData as any, parameters)
+            registerAgentSubnameOnCreate(createData, parameters)
           )
           .catch(err => console.warn('ENS subname registration skipped:', err))
         return NextResponse.json({ success: true, data: createData, timestamp })
@@ -152,14 +147,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
 
       case 'interact':
       case 'chat': {
-        // A few older clients still send chat fields at the request root. Keep
-        // accepting that shape while treating `parameters` as canonical.
-        const agentId = requestParameter(parameters, body, 'agentId') as string | undefined
-        const requestedMessage = requestParameter(parameters, body, 'message', 'userMessage') as
-          | string
-          | undefined
-        if (!agentId) throw new Error('Missing agentId')
-        if (!requestedMessage) throw new Error('Missing message')
+        const { agentId, message: requestedMessage } = parameters
 
         // Bridge-aware: recognizes PA-native sessions AND alchm.kitchen sessions.
         const session = await auth()
@@ -261,9 +249,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
             { message: requestedMessage }
           )
 
-          const requestKey =
-            request.headers.get('Idempotency-Key') ||
-            requestParameter(parameters, body, 'requestId', 'idempotencyKey')
+          const requestKey = request.headers.get('Idempotency-Key') || parameters.requestId
           const idempotencyKey = chatDebitIdempotencyKey(
             userId,
             requestKey,
@@ -430,12 +416,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
       case 'multi_agent_chat': {
         const session = await auth()
         const userId = session?.user?.id
-        const agentIds = (requestParameter(parameters, body, 'agentIds') as
-          | string[]
-          | undefined) || ['sirius', 'arcturus', 'vega', 'polaris']
-        const userMessage =
-          (requestParameter(parameters, body, 'message', 'userMessage') as string | undefined) ||
-          'How should I allocate my USDC collateral today?'
+        const { agentIds, message: userMessage } = parameters
 
         const systemPromptOverrides: Record<string, string> = {}
         for (const id of agentIds) {
@@ -518,14 +499,12 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
       }
 
       case 'update': {
-        if (!parameters.agentId) throw new Error('Missing agentId')
         const { agentId, ...patch } = parameters
         const updated = await backend.agents.update(agentId, patch)
         return NextResponse.json({ success: true, data: updated, timestamp })
       }
 
       case 'delete': {
-        if (!parameters.agentId) throw new Error('Missing agentId')
         const result = await backend.agents.delete(parameters.agentId)
         return NextResponse.json({ success: true, data: result, timestamp })
       }
@@ -536,9 +515,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
       }
 
       case 'search': {
-        const query = parameters.query || parameters.q
-        if (!query) throw new Error('Missing query parameter')
-        const limit = typeof parameters.limit === 'number' ? parameters.limit : 25
+        const { query, limit } = parameters
         const data = await backend.agents.search(query, limit)
         return NextResponse.json({ success: true, data, timestamp })
       }
@@ -574,16 +551,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<UnifiedAg
             timestamp,
           },
           { status: 501 }
-        )
-
-      default:
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Unknown action: ${action}`,
-            timestamp,
-          },
-          { status: 400 }
         )
     }
   } catch (error) {

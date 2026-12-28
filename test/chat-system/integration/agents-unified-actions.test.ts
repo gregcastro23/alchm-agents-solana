@@ -58,6 +58,45 @@ describe('agents/unified actions', () => {
     process.env.INTERNAL_API_SECRET = SECRET
   })
 
+  it.each([
+    { action: 'list', parameters: null },
+    { action: 'list', parameters: { limit: 0 } },
+    { action: 'list', parameters: { skip: -1 } },
+    { action: 'get', parameters: { agentId: 7 } },
+    { action: 'get', parameters: { agentId: '../stats' } },
+    { action: 'create', parameters: { name: 'missing ID' } },
+    {
+      action: 'create',
+      parameters: {
+        agentId: 'test',
+        name: 'Test',
+        birthLocation: { lat: 91, lon: 0, name: 'Pole' },
+      },
+    },
+    { action: 'update', parameters: { agentId: 'socrates', monicaConstant: 'bogus' } },
+    { action: 'update', parameters: { agentId: 'socrates', name: 9 } },
+    { action: 'delete', parameters: { agentId: [] } },
+    { action: 'search', parameters: { query: ['plato'] } },
+    { action: 'search', parameters: { q: 'plato', limit: 0 } },
+  ])('rejects malformed privileged actions after authorization: %j', async body => {
+    const response = await POST(postWith(body))
+    expect(response.status).toBe(400)
+    for (const fn of Object.values(backendMock.agents)) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('creates a valid agent with nullable birth qualifiers and a zero coordinate', async () => {
+    backendMock.agents.create.mockResolvedValue({ agentId: 'test' })
+    const parameters = {
+      agentId: 'test',
+      name: 'Test',
+      birthTime: null,
+      birthLocation: { lat: 0, lon: 0, name: 'Null Island' },
+      monicaConstant: null,
+    }
+    expect((await POST(postWith({ action: 'create', parameters }))).status).toBe(200)
+    expect(backendMock.agents.create).toHaveBeenCalledWith(parameters)
+  })
+
   it('update proxies to backend.agents.update with the patch', async () => {
     backendMock.agents.update.mockResolvedValue({ agentId: 'socrates', name: 'Sócrates' })
     const res = await POST(
@@ -70,10 +109,10 @@ describe('agents/unified actions', () => {
     expect(backendMock.agents.update).toHaveBeenCalledWith('socrates', { name: 'Sócrates' })
   })
 
-  it('update without agentId returns 500 (thrown error)', async () => {
+  it('update without agentId returns 400', async () => {
     const res = await POST(postWith({ action: 'update', parameters: { name: 'x' } }))
     const data = await res.json()
-    expect(res.status).toBe(500)
+    expect(res.status).toBe(400)
     expect(data.success).toBe(false)
     expect(backendMock.agents.update).not.toHaveBeenCalled()
   })
@@ -110,9 +149,9 @@ describe('agents/unified actions', () => {
     expect(data.data.query).toBe('plato')
   })
 
-  it('search without a query returns 500', async () => {
+  it('search without a query returns 400', async () => {
     const res = await POST(postWith({ action: 'search', parameters: {} }))
-    expect(res.status).toBe(500)
+    expect(res.status).toBe(400)
     expect(backendMock.agents.search).not.toHaveBeenCalled()
   })
 
