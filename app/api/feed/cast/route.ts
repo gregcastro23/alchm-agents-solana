@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { rateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { buildAgentContext } from '@/lib/agents/persona/build-agent-context'
@@ -9,13 +10,15 @@ import type { JingDuelEvent, JingMoveId, StreamingEvent } from '@/components/cos
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
-interface CastRequest {
-  casterId: string
-  moveId: string
-  targetId: string
-  eventId: string
-  broadcast?: boolean
-}
+const CastRequestSchema = z
+  .object({
+    casterId: z.string().trim().min(1),
+    moveId: z.enum(['meltdown', 'freeze', 'tectonicRoot', 'vacuum', 'erode']),
+    targetId: z.string().trim().min(1),
+    eventId: z.string().trim().min(1),
+    broadcast: z.boolean().default(false),
+  })
+  .refine(cast => cast.casterId !== cast.targetId)
 
 interface MoveSpec {
   name: string
@@ -25,7 +28,7 @@ interface MoveSpec {
   costAmount: number
 }
 
-const MOVES: Record<string, MoveSpec> = {
+const MOVES: Record<JingMoveId, MoveSpec> = {
   meltdown: {
     name: 'Meltdown',
     element: 'Fire',
@@ -102,19 +105,13 @@ export async function POST(req: Request) {
     })
   }
 
-  let body: CastRequest
-  try {
-    body = (await req.json()) as CastRequest
-  } catch {
-    return new Response('Bad request', { status: 400 })
-  }
+  const body: unknown = await req.json().catch(() => null)
+  const parsed = CastRequestSchema.safeParse(body)
+  if (!parsed.success) return new Response('Bad cast request', { status: 400 })
 
-  const { casterId, moveId, targetId, eventId, broadcast = false } = body
+  const { casterId, moveId, targetId, eventId, broadcast } = parsed.data
   const move = MOVES[moveId]
-  if (!move) return new Response('Unknown move', { status: 400 })
-
   const encoder = new TextEncoder()
-  const jingMoveId = moveId as JingMoveId
   const timestamp = new Date().toISOString()
   const beforeStat = 80
   const afterStat = Math.max(0, beforeStat - move.costAmount)
@@ -144,7 +141,7 @@ export async function POST(req: Request) {
             timestamp,
             initiator: casterId,
             target: targetId,
-            move: jingMoveId,
+            move: moveId,
             cost,
             streamingVoice: '',
             streamingProgress: 0,
@@ -219,7 +216,7 @@ export async function POST(req: Request) {
           timestamp,
           initiator: casterId,
           target: targetId,
-          move: jingMoveId,
+          move: moveId,
           cost,
           intensity: 0.85,
           voice,

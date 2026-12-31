@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import bcrypt from 'bcryptjs'
+import { z } from 'zod'
+
+const PasswordChangeSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8),
+})
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,18 +18,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
     }
 
-    const { currentPassword, newPassword } = await req.json()
-
-    if (!currentPassword || !newPassword) {
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = PasswordChangeSchema.safeParse(body)
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Current password and new password are required' },
+        { error: 'Current password and a new password of at least 8 characters are required' },
         { status: 400 }
       )
     }
-
-    if (newPassword.length < 8) {
+    const { currentPassword, newPassword } = parsed.data
+    if (bcrypt.truncates(newPassword)) {
       return NextResponse.json(
-        { error: 'New password must be at least 8 characters long' },
+        { error: 'New password must not exceed 72 UTF-8 bytes' },
         { status: 400 }
       )
     }

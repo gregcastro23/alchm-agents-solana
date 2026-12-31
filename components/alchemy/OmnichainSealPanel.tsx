@@ -1,12 +1,26 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { toBytes } from 'viem'
+import { z } from 'zod'
+import type { Eip1193Provider } from '@/lib/web3/multi-chain-wallet'
+import type { AsolSolanaWallet } from '@/lib/solana/asol-solana-client'
+import {
+  EvmAddressSchema,
+  TxHashSchema,
+  SolanaAddressSchema,
+  SolanaSignatureSchema,
+  SealInspectionResponseSchema,
+  SealResultResponseSchema,
+  WalletPreparationResponseSchema,
+  readSealResponse,
+  validateAnchorResult,
+  validateWalletPreparation,
+  type SealReceipt,
+} from '@/lib/philosophers-stone/seal-response-contract'
 import { AlchemicalButton } from './AlchemicalButton'
 import type { Erc8004Network } from '@/lib/erc8004/register-client'
-import type {
-  AnchorTargetLeg,
-  OmnichainAnchorReceipt,
-} from '@/lib/philosophers-stone/omnichain-anchor'
+import type { AnchorTargetLeg } from '@/lib/philosophers-stone/omnichain-anchor'
 
 interface OmnichainSealPanelProps {
   agentId: string
@@ -29,13 +43,46 @@ const TARGET_LEGS: Array<{ id: AnchorTargetLeg; label: string; hint: string }> =
   { id: 'walrus', label: 'Walrus Memory', hint: 'Persona snapshot blob' },
 ]
 
-function hexToBytes32(hex: string): Uint8Array {
-  const clean = hex.startsWith('0x') ? hex.slice(2) : hex
-  const bytes = new Uint8Array(clean.length / 2)
-  for (let i = 0; i < bytes.length; i += 1) {
-    bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
+type SolanaSigningProvider = Pick<AsolSolanaWallet, 'signTransaction' | 'signAllTransactions'> & {
+  connect(): Promise<unknown>
+  publicKey?: unknown
+}
+
+function isEvmProvider(value: unknown): value is Eip1193Provider {
+  return Boolean(
+    value && typeof value === 'object' && 'request' in value && typeof value.request === 'function'
+  )
+}
+
+function isSolanaProvider(value: unknown): value is SolanaSigningProvider {
+  return Boolean(
+    value &&
+    typeof value === 'object' &&
+    'connect' in value &&
+    typeof value.connect === 'function' &&
+    'signTransaction' in value &&
+    typeof value.signTransaction === 'function' &&
+    'signAllTransactions' in value &&
+    typeof value.signAllTransactions === 'function'
+  )
+}
+
+function mergeReceipt(previous: Partial<SealReceipt> | null, result: SealReceipt): SealReceipt {
+  if (!previous || previous.agentId !== result.agentId) return result
+  return {
+    ...previous,
+    ...result,
+    solana: result.solana ?? previous.solana,
+    evm: result.evm ?? previous.evm,
+    walrus: result.walrus ?? previous.walrus,
+    ens: result.ens ?? previous.ens,
   }
-  return bytes
+}
+
+function sealStatus(result: SealReceipt, targets: AnchorTargetLeg[], completed: string): string {
+  const submitted = targets.filter(target => result[target]?.status === 'submitted').length
+  if (submitted === targets.length) return completed
+  return submitted > 0 ? 'Omnichain seal partially anchored.' : 'No selected rails were submitted.'
 }
 
 function statusPillClass(status: 'submitted' | 'skipped' | 'failed' | undefined): string {
@@ -61,7 +108,8 @@ export function OmnichainSealPanel({
   const [loading, setLoading] = useState(false)
   const [statusNote, setStatusNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [receipt, setReceipt] = useState<Partial<OmnichainAnchorReceipt> | null>(null)
+  const [receiptState, setReceipt] = useState<Partial<SealReceipt> | null>(null)
+  const receipt = receiptState?.agentId === agentId ? receiptState : null
 
   const isMainnetEvmSelected =
     (evmNetwork === 'base' || evmNetwork === 'mainnet') && targets.includes('evm')
@@ -92,30 +140,26 @@ export function OmnichainSealPanel({
       const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/anchor-onchain`, {
         cache: 'no-store',
       })
-      const json = (await res.json()) as {
-        success?: boolean
-        onchain?: Partial<OmnichainAnchorReceipt> | null
-        solana?: { persona_pda?: string; program_id?: string }
-        error?: string
+      const json = await readSealResponse(res, SealInspectionResponseSchema, 'seal inspection')
+      if (json.agentId !== agentId || (json.onchain?.agentId && json.onchain.agentId !== agentId)) {
+        throw new Error('Seal inspection does not match the selected agent.')
       }
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || `Failed to inspect seal (${res.status})`)
-      }
-      if (json.onchain) {
-        setReceipt(json.onchain)
-      } else if (json.solana?.persona_pda) {
-        setReceipt({
-          agentId,
-          solana: {
-            status: 'skipped',
-            cluster: 'devnet',
-            programId: json.solana.program_id ?? '',
-            personaPda: json.solana.persona_pda,
-            reason: 'Ready to anchor',
-          },
-        })
-      }
+      setReceipt(
+        json.onchain
+          ? { ...json.onchain, agentId }
+          : {
+              agentId,
+              solana: {
+                status: 'skipped',
+                cluster: json.solana.cluster,
+                programId: json.solana.program_id,
+                personaPda: json.solana.persona_pda,
+                reason: 'Ready to anchor',
+              },
+            }
+      )
     } catch (err) {
+      setReceipt(null)
       setError(err instanceof Error ? err.message : 'Unable to check existing seal.')
     } finally {
       setLoading(false)
@@ -138,27 +182,10 @@ export function OmnichainSealPanel({
             targets: effectiveTargets,
           }),
         })
-        const json = (await res.json()) as {
-          success?: boolean
-          result?: OmnichainAnchorReceipt
-          error?: string
-        }
-        if (!res.ok || !json.success || !json.result) {
-          throw new Error(json.error || `Anchoring failed (${res.status})`)
-        }
-        setReceipt(prev =>
-          prev
-            ? {
-                ...prev,
-                ...json.result,
-                solana: json.result?.solana ?? prev.solana,
-                evm: json.result?.evm ?? prev.evm,
-                walrus: json.result?.walrus ?? prev.walrus,
-                ens: json.result?.ens ?? prev.ens,
-              }
-            : json.result!
-        )
-        setStatusNote('Omnichain seal anchored.')
+        const { result } = await readSealResponse(res, SealResultResponseSchema, 'anchor')
+        validateAnchorResult(result, agentId, evmNetwork, effectiveTargets)
+        setReceipt(previous => mergeReceipt(previous, result))
+        setStatusNote(sealStatus(result, effectiveTargets, 'Omnichain seal anchored.'))
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to anchor vessel on-chain.')
         setStatusNote(null)
@@ -185,36 +212,41 @@ export function OmnichainSealPanel({
             targets: effectiveTargets,
           }),
         })
-        const prepJson = (await prepRes.json()) as {
-          success?: boolean
-          result?: OmnichainAnchorReceipt
-          error?: string
-        }
-        if (!prepRes.ok || !prepJson.success || !prepJson.result?.prepared) {
-          throw new Error(prepJson.error || `Could not prepare transactions (${prepRes.status})`)
-        }
-
-        const { evm: evmPrep, solana: solPrep } = prepJson.result.prepared
+        const { result: preparation } = await readSealResponse(
+          prepRes,
+          WalletPreparationResponseSchema,
+          'wallet preparation'
+        )
+        await validateWalletPreparation(preparation, agentId, evmNetwork, effectiveTargets)
+        const { evm: evmPrep, solana: solPrep } = preparation.prepared
         let walletAddress: string | undefined
         let solanaWalletAddress: string | undefined
         let evmTxHash: string | undefined
         let solanaTxSignature: string | undefined
 
         if (evmPrep && effectiveTargets.includes('evm')) {
-          const eth = (window as unknown as { ethereum?: any }).ethereum
-          if (!eth) throw new Error('No EVM wallet (MetaMask / Coinbase / Rabby) detected.')
+          const eth = 'ethereum' in window ? window.ethereum : undefined
+          if (!isEvmProvider(eth))
+            throw new Error('No EVM wallet (MetaMask / Coinbase / Rabby) detected.')
           setStatusNote(`Requesting EVM signature on ${evmPrep.chainName}...`)
-          const accounts = (await eth.request({ method: 'eth_requestAccounts' })) as string[]
-          if (!accounts?.length) throw new Error('EVM wallet returned no account.')
-          walletAddress = accounts[0]
+          const accounts = z
+            .array(EvmAddressSchema)
+            .min(1)
+            .safeParse(await eth.request({ method: 'eth_requestAccounts' }))
+          if (!accounts.success) throw new Error('EVM wallet returned no valid account.')
+          walletAddress = accounts.data[0]
           const targetChainHex = `0x${evmPrep.chainId.toString(16)}`
           try {
             await eth.request({
               method: 'wallet_switchEthereumChain',
               params: [{ chainId: targetChainHex }],
             })
-          } catch (switchErr: any) {
-            if (switchErr?.code === 4902 || switchErr?.code === -32603) {
+          } catch (switchErr) {
+            const parsedError = z.object({ code: z.number() }).safeParse(switchErr)
+            if (
+              parsedError.success &&
+              (parsedError.data.code === 4902 || parsedError.data.code === -32603)
+            ) {
               await eth.request({
                 method: 'wallet_addEthereumChain',
                 params: [
@@ -231,27 +263,39 @@ export function OmnichainSealPanel({
               throw switchErr
             }
           }
-          evmTxHash = (await eth.request({
-            method: 'eth_sendTransaction',
-            params: [
-              {
-                from: walletAddress,
-                to: evmPrep.registry,
-                data: evmPrep.data,
-              },
-            ],
-          })) as string
+          const tx = TxHashSchema.safeParse(
+            await eth.request({
+              method: 'eth_sendTransaction',
+              params: [{ from: walletAddress, to: evmPrep.registry, data: evmPrep.data }],
+            })
+          )
+          if (!tx.success) throw new Error('EVM wallet returned an invalid transaction hash.')
+          evmTxHash = tx.data
         }
 
         if (solPrep && effectiveTargets.includes('solana')) {
-          const win = window as unknown as { solana?: any; solflare?: any }
-          const provider = win.solana ?? win.solflare
-          if (!provider) throw new Error('No Solana wallet (Phantom / Solflare) detected.')
+          const provider =
+            ('solana' in window ? window.solana : undefined) ??
+            ('solflare' in window ? window.solflare : undefined)
+          if (!isSolanaProvider(provider))
+            throw new Error('No Solana wallet (Phantom / Solflare) detected.')
           setStatusNote('Requesting Solana Devnet signature for PersonaCommitment PDA...')
-          const connected = await provider.connect()
-          const pubkey = connected?.publicKey ?? provider.publicKey
-          if (!pubkey) throw new Error('Solana wallet returned no public key.')
-          const connectedSolAddress = String(pubkey.toBase58())
+          const connection = z
+            .object({ publicKey: z.unknown() })
+            .safeParse(await provider.connect())
+          const pubkey =
+            (connection.success ? connection.data.publicKey : undefined) ?? provider.publicKey
+          if (
+            !pubkey ||
+            typeof pubkey !== 'object' ||
+            !('toBase58' in pubkey) ||
+            typeof pubkey.toBase58 !== 'function'
+          ) {
+            throw new Error('Solana wallet returned no public key.')
+          }
+          const address = SolanaAddressSchema.safeParse(pubkey.toBase58())
+          if (!address.success) throw new Error('Solana wallet returned an invalid public key.')
+          const connectedSolAddress = address.data
           solanaWalletAddress = connectedSolAddress
 
           const [{ PublicKey }, { AsolSolanaClient }] = await Promise.all([
@@ -265,11 +309,16 @@ export function OmnichainSealPanel({
               signAllTransactions: txs => provider.signAllTransactions(txs),
             },
           })
-          solanaTxSignature = await client.recordPersonaCommitment({
-            agentId: hexToBytes32(solPrep.agentIdHex),
-            targetPersonaHash: hexToBytes32(solPrep.targetPersonaHashHex),
-            epochHash: hexToBytes32(solPrep.epochHashHex),
-          })
+          const signature = SolanaSignatureSchema.safeParse(
+            await client.recordPersonaCommitment({
+              agentId: toBytes(solPrep.agentIdHex),
+              targetPersonaHash: toBytes(solPrep.targetPersonaHashHex),
+              epochHash: toBytes(solPrep.epochHashHex),
+            })
+          )
+          if (!signature.success)
+            throw new Error('Solana wallet returned an invalid transaction signature.')
+          solanaTxSignature = signature.data
         }
 
         setStatusNote('Verifying on-chain receipts and syncing ENS / Walrus...')
@@ -289,27 +338,19 @@ export function OmnichainSealPanel({
             }),
           }
         )
-        const confirmJson = (await confirmRes.json()) as {
-          success?: boolean
-          result?: OmnichainAnchorReceipt
-          error?: string
-        }
-        if (!confirmRes.ok || !confirmJson.success || !confirmJson.result) {
-          throw new Error(confirmJson.error || `Confirmation failed (${confirmRes.status})`)
-        }
-        setReceipt(prev =>
-          prev
-            ? {
-                ...prev,
-                ...confirmJson.result,
-                solana: confirmJson.result?.solana ?? prev.solana,
-                evm: confirmJson.result?.evm ?? prev.evm,
-                walrus: confirmJson.result?.walrus ?? prev.walrus,
-                ens: confirmJson.result?.ens ?? prev.ens,
-              }
-            : confirmJson.result!
+        const { result } = await readSealResponse(
+          confirmRes,
+          SealResultResponseSchema,
+          'confirmation'
         )
-        setStatusNote('Wallet-signed omnichain seal recorded.')
+        validateAnchorResult(result, agentId, evmNetwork, effectiveTargets, {
+          evmTxHash,
+          solanaTxSignature,
+        })
+        setReceipt(previous => mergeReceipt(previous, result))
+        setStatusNote(
+          sealStatus(result, effectiveTargets, 'Wallet-signed omnichain seal recorded.')
+        )
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Wallet signing failed.')
         setStatusNote(null)
@@ -396,7 +437,10 @@ export function OmnichainSealPanel({
           </span>
           <select
             value={evmNetwork}
-            onChange={e => setEvmNetwork(e.target.value as Erc8004Network)}
+            onChange={e => {
+              const network = EVM_NETWORKS.find(option => option.value === e.target.value)
+              if (network) setEvmNetwork(network.value)
+            }}
             className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-st-primary"
           >
             {EVM_NETWORKS.map(net => (
