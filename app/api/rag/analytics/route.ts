@@ -4,44 +4,55 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { InputJsonSchema } from '@/lib/security/json-input'
+import { RagAdminQuerySchema, isOrderedRagDateRange } from '@/lib/rag/admin-query-filters'
 import { prisma } from '@/lib/db'
 import { requireAdminOrService, requireUserOrService } from '@/lib/security/privileged-api-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-interface LogQueryRequest {
-  agentId: string
-  agentName: string
-  query: string
-  queryLength: number
-  ragUsed: boolean
-  sourcesRetrieved: number
-  retrievalTime: number
-  generationTime?: number
-  totalTime: number
-  success: boolean
-  error?: string
-  relevanceScores: number[]
-  averageRelevance: number
-  sessionId: string
-  userId?: string
-  modelUsed?: string
-  temperature?: number
-  metadata?: any
-  sources?: Array<{
-    documentId: string
-    agentId: string
-    agentName: string
-    title: string
-    content: string
-    relevanceScore: number
-    era?: string
-    category?: string
-    tags?: string[]
-    metadata?: any
-  }>
-}
+const NonblankString = z.string().refine(value => value.trim().length > 0)
+const DatabaseCount = z.number().int().min(0).max(2147483647)
+const FiniteNumber = z.number().finite()
+const SourceSchema = z.object({
+  documentId: NonblankString,
+  agentId: NonblankString,
+  agentName: NonblankString,
+  title: z.string(),
+  content: z.string(),
+  relevanceScore: FiniteNumber,
+  era: z.string().nullish(),
+  category: z.string().nullish(),
+  tags: z
+    .array(z.string())
+    .nullish()
+    .transform(value => value ?? undefined),
+  metadata: InputJsonSchema.nullish().transform(value => value ?? undefined),
+})
+const LogQuerySchema = z.object({
+  agentId: NonblankString,
+  agentName: NonblankString,
+  query: NonblankString,
+  queryLength: DatabaseCount,
+  ragUsed: z.boolean(),
+  sourcesRetrieved: DatabaseCount,
+  retrievalTime: DatabaseCount,
+  generationTime: DatabaseCount.nullish(),
+  totalTime: DatabaseCount,
+  success: z.boolean(),
+  error: z.string().nullish(),
+  relevanceScores: z.array(FiniteNumber),
+  averageRelevance: FiniteNumber,
+  sessionId: NonblankString,
+  userId: NonblankString.nullish(),
+  modelUsed: z.string().nullish(),
+  temperature: FiniteNumber.nullish(),
+  metadata: InputJsonSchema.nullish().transform(value => value ?? undefined),
+  sources: z.array(SourceSchema).optional(),
+})
 
 /**
  * POST /api/rag/analytics - Log a RAG query
@@ -53,15 +64,12 @@ export async function POST(request: NextRequest) {
   if (!access.ok) return access.response
 
   try {
-    const body = (await request.json()) as LogQueryRequest
-
-    // Validate required fields
-    if (!body.agentId || !body.query || !body.sessionId) {
-      return NextResponse.json(
-        { error: 'Missing required fields: agentId, query, sessionId' },
-        { status: 400 }
-      )
+    const rawBody: unknown = await request.json().catch(() => null)
+    const parsed = LogQuerySchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid RAG query payload' }, { status: 400 })
     }
+    const body = parsed.data
 
     // Create RAG query record with related sources
     const queryRecord = await prisma.rAGQuery.create({
@@ -136,19 +144,25 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url)
-    const agentId = searchParams.get('agentId')
-    const startDate = searchParams.get('startDate')
-    const endDate = searchParams.get('endDate')
-    const limit = parseInt(searchParams.get('limit') || '100')
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const parsed = RagAdminQuerySchema.refine(isOrderedRagDateRange).safeParse(
+      Object.fromEntries(searchParams)
+    )
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid analytics query filters' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    const { agentId, startDate, endDate, limit, offset } = parsed.data
 
     // Build query filters
-    const where: any = {}
+    const where: Prisma.RAGQueryWhereInput = {}
     if (agentId) where.agentId = agentId
     if (startDate || endDate) {
-      where.timestamp = {}
-      if (startDate) where.timestamp.gte = new Date(startDate)
-      if (endDate) where.timestamp.lte = new Date(endDate)
+      where.timestamp = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      }
     }
 
     // Recent records intentionally exclude prompts, user/session identifiers,

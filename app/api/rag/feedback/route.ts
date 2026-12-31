@@ -4,22 +4,26 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { RagFeedbackQuerySchema, isOrderedRagDateRange } from '@/lib/rag/admin-query-filters'
 import { prisma } from '@/lib/db'
 import { requireAdminOrService, requireUserOrService } from '@/lib/security/privileged-api-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-interface SubmitFeedbackRequest {
-  queryId: string
-  agentId: string
-  sessionId: string
-  userId?: string
-  thumbsUp?: boolean | null
-  starRating?: number | null
-  sourcesHelpful?: boolean
-  comment?: string | null
-}
+const NonblankString = z.string().refine(value => value.trim().length > 0)
+const SubmitFeedbackSchema = z.object({
+  queryId: NonblankString,
+  agentId: NonblankString,
+  sessionId: NonblankString,
+  userId: NonblankString.nullish(),
+  thumbsUp: z.boolean().nullish(),
+  starRating: z.number().int().min(1).max(5).nullish(),
+  sourcesHelpful: z.boolean().default(false),
+  comment: z.string().max(500).nullish(),
+})
 
 /**
  * POST /api/rag/feedback - Submit user feedback on RAG response
@@ -29,27 +33,12 @@ export async function POST(request: NextRequest) {
   if (!access.ok) return access.response
 
   try {
-    const body = (await request.json()) as SubmitFeedbackRequest
-
-    // Validate required fields
-    if (!body.queryId || !body.agentId || !body.sessionId) {
-      return NextResponse.json(
-        { error: 'Missing required fields: queryId, agentId, sessionId' },
-        { status: 400 }
-      )
+    const rawBody: unknown = await request.json().catch(() => null)
+    const parsed = SubmitFeedbackSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid RAG feedback payload' }, { status: 400 })
     }
-
-    // Validate star rating if provided
-    if (body.starRating !== undefined && body.starRating !== null) {
-      if (body.starRating < 1 || body.starRating > 5) {
-        return NextResponse.json({ error: 'Star rating must be between 1 and 5' }, { status: 400 })
-      }
-    }
-
-    // Validate comment length if provided
-    if (body.comment && body.comment.length > 500) {
-      return NextResponse.json({ error: 'Comment must be 500 characters or less' }, { status: 400 })
-    }
+    const body = parsed.data
 
     const query = await prisma.rAGQuery.findUnique({
       where: { id: body.queryId },
@@ -88,7 +77,7 @@ export async function POST(request: NextRequest) {
           access.kind === 'user' ? access.user.id : access.kind === 'service' ? body.userId : null,
         thumbsUp: body.thumbsUp,
         starRating: body.starRating,
-        sourcesHelpful: body.sourcesHelpful || false,
+        sourcesHelpful: body.sourcesHelpful,
         comment: body.comment,
       },
     })
@@ -119,29 +108,32 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url)
-    const queryId = searchParams.get('queryId')
-    const agentId = searchParams.get('agentId')
-    const startDate = searchParams.get('startDate')
-    const endDate = searchParams.get('endDate')
-    const minRating = searchParams.get('minRating')
-    const thumbsUp = searchParams.get('thumbsUp')
-    const limit = parseInt(searchParams.get('limit') || '100')
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const parsed = RagFeedbackQuerySchema.refine(isOrderedRagDateRange).safeParse(
+      Object.fromEntries(searchParams)
+    )
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid feedback query filters' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    const { queryId, agentId, startDate, endDate, minRating, thumbsUp, limit, offset } = parsed.data
 
     // Build query filters
-    const where: any = {}
+    const where: Prisma.RAGFeedbackWhereInput = {}
     if (queryId) where.queryId = queryId
     if (agentId) where.agentId = agentId
-    if (thumbsUp !== null && thumbsUp !== undefined) {
-      where.thumbsUp = thumbsUp === 'true'
+    if (thumbsUp !== undefined) {
+      where.thumbsUp = thumbsUp
     }
     if (minRating) {
-      where.starRating = { gte: parseInt(minRating) }
+      where.starRating = { gte: minRating }
     }
     if (startDate || endDate) {
-      where.timestamp = {}
-      if (startDate) where.timestamp.gte = new Date(startDate)
-      if (endDate) where.timestamp.lte = new Date(endDate)
+      where.timestamp = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      }
     }
 
     // Return only operational metadata. Comments, query/session IDs, and user

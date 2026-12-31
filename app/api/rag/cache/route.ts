@@ -6,6 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { ragCache } from '@/lib/rag/rag-cache'
 import { recordAdminAction } from '@/lib/admin/audit'
 import { requireAdminOrService, toAdminAuditActor } from '@/lib/security/privileged-api-auth'
@@ -13,6 +14,18 @@ import { requireAdminOrService, toAdminAuditActor } from '@/lib/security/privile
 export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
+const CacheInvalidationSchema = z.union([
+  z.object({
+    agentId: z.string().refine(value => value.trim().length > 0),
+    clearAll: z.literal(false).optional(),
+  }),
+  z.object({ clearAll: z.literal(true), agentId: z.undefined().optional() }),
+])
+const BackendInvalidationSchema = z.object({
+  agentId: z.string(),
+  deletedChunks: z.number().int().safe().nonnegative(),
+  remainingChunks: z.number().int().safe().nonnegative(),
+})
 
 /**
  * GET /api/rag/cache
@@ -113,10 +126,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {}
-
-    const targetId = body.agentId ? String(body.agentId) : body.clearAll ? 'all' : null
-    if (!targetId) {
+    const parsed = CacheInvalidationSchema.safeParse(rawBody)
+    if (!parsed.success) {
       return NextResponse.json(
         {
           success: false,
@@ -126,6 +137,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const body = parsed.data
+    const targetId = body.agentId ?? 'all'
     const audit = await recordAdminAction(toAdminAuditActor(access), {
       action: body.agentId ? 'rag.cache.invalidate-agent.requested' : 'rag.cache.clear.requested',
       targetType: 'rag_cache',
@@ -142,7 +155,7 @@ export async function POST(request: NextRequest) {
 
     // Support invalidating by agent or query pattern
     if (body.agentId) {
-      const agentId: string = String(body.agentId)
+      const agentId = body.agentId
 
       // 1. Clear the in-memory rag-cache entries for this agent. This
       //    is the fast path that affects subsequent chats on this Next
@@ -175,9 +188,13 @@ export async function POST(request: NextRequest) {
             }
           )
           if (response.ok) {
-            backendResult = (await response.json()) as {
-              deletedChunks: number
-              remainingChunks: number
+            const payload: unknown = await response.json().catch(() => null)
+            const result = BackendInvalidationSchema.safeParse(payload)
+            if (result.success && result.data.agentId === agentId) {
+              const { deletedChunks, remainingChunks } = result.data
+              backendResult = { deletedChunks, remainingChunks }
+            } else {
+              backendError = 'Invalid backend ChromaDB invalidation response'
             }
           } else {
             const errorText = await response.text().catch(() => '')

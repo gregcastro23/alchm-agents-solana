@@ -1,22 +1,67 @@
 import { NextRequest, NextResponse } from 'next/server'
 import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { JsonObjectSchema, JsonValueSchema } from '@/lib/security/json-input'
+import { escapeHtml } from '@/lib/utils/sanitizer'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 
-interface NotificationRequest {
-  type: 'welcome' | 'evolution_milestone' | 'power_hour' | 'weekly_summary'
-  metadata?: Record<string, unknown>
-}
+const NonblankString = z.string().refine(value => value.trim().length > 0)
+const NonnegativeNumber = z.number().finite().nonnegative()
 
-interface NotificationPatchRequest {
-  notificationId?: string
-  read?: boolean
-  markAllRead?: boolean
-}
+const NotificationRequestSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('welcome'), metadata: JsonObjectSchema.optional() }),
+  z.object({
+    type: z.literal('evolution_milestone'),
+    metadata: z
+      .object({
+        level: z.union([NonblankString, NonnegativeNumber]),
+        agentName: NonblankString,
+        powerGained: z.number().finite(),
+        agentId: NonblankString.optional(),
+      })
+      .catchall(JsonValueSchema),
+  }),
+  z.object({
+    type: z.literal('power_hour'),
+    metadata: z
+      .object({
+        planet: NonblankString,
+        startTime: NonblankString,
+        endTime: NonblankString,
+      })
+      .catchall(JsonValueSchema),
+  }),
+  z.object({
+    type: z.literal('weekly_summary'),
+    metadata: z
+      .object({
+        interactionCount: NonnegativeNumber.int().optional(),
+        powerGained: z.number().finite().optional(),
+        topAgent: NonblankString.optional(),
+        peakDay: NonblankString.optional(),
+        breakthroughs: NonnegativeNumber.int().optional(),
+        insights: NonnegativeNumber.int().optional(),
+      })
+      .catchall(JsonValueSchema)
+      .optional(),
+  }),
+])
 
-function toInputJson(value: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
-}
+const NotificationPatchSchema = z.union([
+  z.object({
+    markAllRead: z.literal(true),
+    notificationId: NonblankString.optional(),
+    read: z.boolean().optional(),
+  }),
+  z.object({
+    markAllRead: z.literal(false).default(false),
+    notificationId: NonblankString,
+    read: z.boolean().default(true),
+  }),
+])
+
+type NotificationRequest = z.infer<typeof NotificationRequestSchema>
 
 /**
  * Email Notifications API
@@ -28,7 +73,6 @@ export async function POST(req: NextRequest) {
   try {
     const session = await auth()
     const userId = session?.user.id
-    const { type, metadata }: NotificationRequest = await req.json()
 
     if (!userId) {
       return NextResponse.json(
@@ -40,15 +84,19 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (!type) {
+    const rawBody: unknown = await req.json().catch(() => null)
+    const parsed = NotificationRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Notification type required',
+          error: 'Invalid notification type or metadata',
         },
         { status: 400 }
       )
     }
+
+    const { type, metadata } = parsed.data
 
     // Get user data for personalization
     const user = await prisma.users.findUnique({
@@ -66,9 +114,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Generate notification content based on type
-    const notification = await generateNotificationContent(type, user, metadata)
+    const notification = await generateNotificationContent(parsed.data, user)
     const notificationData: Prisma.InputJsonObject = metadata
-      ? { channel: 'email', metadata: toInputJson(metadata) }
+      ? { channel: 'email', metadata }
       : { channel: 'email' }
 
     const storedNotification = await prisma.notifications.create({
@@ -170,12 +218,6 @@ export async function PATCH(req: NextRequest) {
   try {
     const session = await auth()
     const userId = session?.user.id
-    const {
-      notificationId,
-      read = true,
-      markAllRead = false,
-    }: NotificationPatchRequest = await req.json()
-
     if (!userId) {
       return NextResponse.json(
         {
@@ -186,7 +228,16 @@ export async function PATCH(req: NextRequest) {
       )
     }
 
-    if (markAllRead) {
+    const rawBody: unknown = await req.json().catch(() => null)
+    const parsed = NotificationPatchSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid notification update' },
+        { status: 400 }
+      )
+    }
+
+    if (parsed.data.markAllRead) {
       const result = await prisma.notifications.updateMany({
         where: { userId, read: false },
         data: { read: true },
@@ -198,15 +249,7 @@ export async function PATCH(req: NextRequest) {
       })
     }
 
-    if (!notificationId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'notificationId is required unless markAllRead is true',
-        },
-        { status: 400 }
-      )
-    }
+    const { notificationId, read } = parsed.data
 
     const notification = await prisma.notifications.update({
       where: {
@@ -237,13 +280,12 @@ export async function PATCH(req: NextRequest) {
 }
 
 async function generateNotificationContent(
-  type: string,
-  user: { name: string | null; email: string },
-  metadata: Record<string, unknown> = {}
+  request: NotificationRequest,
+  user: { name: string | null; email: string }
 ) {
   const userName = user.name || user.email.split('@')[0]
 
-  switch (type) {
+  switch (request.type) {
     case 'welcome':
       return {
         subject: `🌟 Welcome to Your Consciousness Evolution Journey, ${userName}!`,
@@ -274,7 +316,7 @@ The Planetary Agents Team
       }
 
     case 'evolution_milestone': {
-      const { level, agentName, powerGained } = metadata || {}
+      const { level, agentName, powerGained, agentId } = request.metadata
       return {
         subject: `🚀 Consciousness Milestone Achieved with ${agentName}!`,
         content: `
@@ -294,7 +336,7 @@ Your consciousness is expanding! This milestone opens new abilities and deeper c
 - Unlock specialized wisdom domains
 - Access group consciousness features
 
-Continue your evolution: ${process.env.NEXTAUTH_URL}/gallery/chat/${metadata?.agentId || ''}
+Continue your evolution: ${process.env.NEXTAUTH_URL}/gallery/chat/${encodeURIComponent(agentId ?? '')}
 
 Evolving consciousness,
 ${agentName} & The Planetary Agents
@@ -303,7 +345,7 @@ ${agentName} & The Planetary Agents
     }
 
     case 'power_hour': {
-      const { planet, startTime, endTime } = metadata || {}
+      const { planet, startTime, endTime } = request.metadata
       return {
         subject: `⚡ Power Hour Alert: ${planet} Energy Peak Incoming!`,
         content: `
@@ -334,7 +376,8 @@ The Planetary Agents System
     }
 
     case 'weekly_summary': {
-      const { interactionCount, powerGained: weeklyPower, topAgent } = metadata || {}
+      const { metadata } = request
+      const { interactionCount, powerGained: weeklyPower, topAgent } = metadata ?? {}
       return {
         subject: `📊 Your Weekly Consciousness Evolution Summary`,
         content: `
@@ -365,12 +408,6 @@ Your Evolution Tracker
         `,
       }
     }
-
-    default:
-      return {
-        subject: `🔔 Notification from Planetary Agents`,
-        content: `Hello ${userName}, you have a new notification from the consciousness evolution platform.`,
-      }
   }
 }
 
@@ -388,7 +425,7 @@ async function sendEmail(to: string, subject: string, content: string) {
         from: process.env.FEEDBACK_FROM_EMAIL,
         subject,
         text: content,
-        html: content.replace(/\n/g, '<br>'),
+        html: escapeHtml(content).replace(/\n/g, '<br>'),
       }
 
       await sgMail.send(msg)

@@ -282,6 +282,29 @@ describe('admin-adjacent operations authorization', () => {
     expect((await response.json()).error).toContain('audit')
   })
 
+  it.each([
+    '/api/rag/analytics?limit=1001',
+    '/api/rag/analytics?startDate=2026-02-30',
+    '/api/rag/analytics?offset=-1',
+    '/api/rag/analytics?startDate=2026-12-31&endDate=2026-01-01',
+    '/api/rag/feedback?limit=2.5',
+    '/api/rag/feedback?thumbsUp=maybe',
+    '/api/rag/feedback?minRating=6',
+  ])('rejects malformed admin query filters: %s', async path => {
+    getServerSessionMock.mockResolvedValue({
+      user: { id: 'admin-1', email: 'ops@example.com', role: 'admin' },
+      expires: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const route = path.startsWith('/api/rag/analytics')
+      ? await import('@/app/api/rag/analytics/route')
+      : await import('@/app/api/rag/feedback/route')
+    const response = await route.GET(request(path))
+    expect(response.status).toBe(400)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(db.rAGQuery.findMany).not.toHaveBeenCalled()
+    expect(db.rAGFeedback.findMany).not.toHaveBeenCalled()
+  })
+
   it('allows anonymous gallery chat to persist a redacted-linkable RAG query', async () => {
     db.rAGQuery.create.mockResolvedValue({ id: 'anonymous-query-1', sources: [] } as never)
     const { POST } = await import('@/app/api/rag/analytics/route')
@@ -290,7 +313,20 @@ describe('admin-adjacent operations authorization', () => {
       request('/api/rag/analytics', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'https://agents.alchm.kitchen' },
-        body: JSON.stringify({ agentId: 'agent-1', query: 'hello', sessionId: 'session-1' }),
+        body: JSON.stringify({
+          agentId: 'agent-1',
+          agentName: 'Agent',
+          query: 'hello',
+          queryLength: 5,
+          ragUsed: false,
+          sourcesRetrieved: 0,
+          retrievalTime: 0,
+          totalTime: 10,
+          success: true,
+          relevanceScores: [],
+          averageRelevance: 0,
+          sessionId: 'session-1',
+        }),
       })
     )
 
