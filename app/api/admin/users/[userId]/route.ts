@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { Prisma } from '@prisma/client'
+import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { recordAdminAction } from '@/lib/admin/audit'
 import { requireAdminRequest } from '@/lib/security/privileged-api-auth'
@@ -22,48 +23,27 @@ export const dynamic = 'force-dynamic'
  */
 
 const ASSIGNABLE_ROLES = ['user', 'admin', 'moderator'] as const
-type AssignableRole = (typeof ASSIGNABLE_ROLES)[number]
-
-type Patch = {
-  role?: AssignableRole
-  verified?: boolean
-  isAgentic?: boolean
-  note?: string
-}
-
-function parsePatch(body: unknown): { patch: Patch } | { error: string } {
-  if (!body || typeof body !== 'object') return { error: 'Request body must be an object' }
-  const input = body as Record<string, unknown>
-  const patch: Patch = {}
-
-  if ('role' in input && input.role !== undefined) {
-    if (!ASSIGNABLE_ROLES.includes(input.role as AssignableRole)) {
-      return { error: `role must be one of: ${ASSIGNABLE_ROLES.join(', ')}` }
-    }
-    patch.role = input.role as AssignableRole
-  }
-
-  for (const field of ['verified', 'isAgentic'] as const) {
-    if (field in input && input[field] !== undefined) {
-      if (typeof input[field] !== 'boolean') return { error: `${field} must be a boolean` }
-      patch[field] = input[field] as boolean
-    }
-  }
-
-  if ('note' in input && input.note !== undefined) {
-    if (typeof input.note !== 'string') return { error: 'note must be a string' }
-    patch.note = input.note.slice(0, 500)
-  }
-
-  const changedFields = (['role', 'verified', 'isAgentic'] as const).filter(
-    field => patch[field] !== undefined
+const NO_WRITABLE_FIELD = 'No writable field supplied. Accepts: role, verified, isAgentic.'
+const PatchSchema = z
+  .object({
+    role: z
+      .enum(ASSIGNABLE_ROLES, {
+        errorMap: () => ({ message: `role must be one of: ${ASSIGNABLE_ROLES.join(', ')}` }),
+      })
+      .optional(),
+    verified: z.boolean({ invalid_type_error: 'verified must be a boolean' }).optional(),
+    isAgentic: z.boolean({ invalid_type_error: 'isAgentic must be a boolean' }).optional(),
+    note: z
+      .string({ invalid_type_error: 'note must be a string' })
+      .transform(value => value.slice(0, 500))
+      .optional(),
+  })
+  .strict()
+  .refine(
+    patch =>
+      patch.role !== undefined || patch.verified !== undefined || patch.isAgentic !== undefined,
+    { message: NO_WRITABLE_FIELD }
   )
-  if (changedFields.length === 0) {
-    return { error: 'No writable field supplied. Accepts: role, verified, isAgentic.' }
-  }
-
-  return { patch }
-}
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ userId: string }> }) {
   const access = await requireAdminRequest(req)
@@ -72,18 +52,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ us
 
   const { userId } = await params
 
-  let body: unknown
-  try {
-    body = await req.json()
-  } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
+  const body: unknown = await req.json().catch(() => null)
+  const parsed = PatchSchema.safeParse(body)
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+    const message =
+      issues.find(issue => issue.message === NO_WRITABLE_FIELD)?.message ??
+      issues.find(issue => issue.code !== 'unrecognized_keys')?.message ??
+      'Only role, verified, isAgentic and note are accepted.'
+    return NextResponse.json({ success: false, error: message }, { status: 400 })
   }
-
-  const parsed = parsePatch(body)
-  if ('error' in parsed) {
-    return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
-  }
-  const { patch } = parsed
+  const patch = parsed.data
 
   const existing = await prisma.users.findUnique({
     where: { id: userId },

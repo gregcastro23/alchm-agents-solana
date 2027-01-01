@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { listKeys, saveKey, deleteKey } from '@/lib/byok/store'
-import type { ByokProvider } from '@/lib/premium/tiers'
+import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 
-const VALID_PROVIDERS: ByokProvider[] = ['openai', 'anthropic', 'openrouter', 'google']
-
-function isProvider(v: unknown): v is ByokProvider {
-  return typeof v === 'string' && (VALID_PROVIDERS as string[]).includes(v)
-}
+const ProviderSchema = z.enum(['openai', 'anthropic', 'openrouter', 'google'], {
+  errorMap: () => ({ message: 'provider must be one of: openai, anthropic, openrouter, google' }),
+})
+const KeySchema = z.object({
+  provider: ProviderSchema,
+  apiKey: z
+    .string()
+    .trim()
+    .min(1, 'apiKey is required')
+    .regex(/^[!-~]+$/, 'apiKey must be a printable token'),
+})
 
 /** GET — list the user's connected keys as masked summaries (never the key). */
 export async function GET() {
@@ -26,24 +32,16 @@ export async function POST(request: NextRequest) {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  let body: { provider?: unknown; apiKey?: unknown }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  if (!isProvider(body.provider)) {
+  const body: unknown = await request.json().catch(() => null)
+  const parsed = KeySchema.safeParse(body)
+  if (!parsed.success) {
     return NextResponse.json(
-      { error: `provider must be one of: ${VALID_PROVIDERS.join(', ')}` },
+      { error: parsed.error.issues[0]?.message || 'Invalid key request' },
       { status: 400 }
     )
   }
-  if (typeof body.apiKey !== 'string' || !body.apiKey.trim()) {
-    return NextResponse.json({ error: 'apiKey is required' }, { status: 400 })
-  }
 
-  const result = await saveKey(userId, body.provider, body.apiKey)
+  const result = await saveKey(userId, parsed.data.provider, parsed.data.apiKey)
   if (!result.ok) {
     // Surface only the validation error — never echo the submitted key.
     return NextResponse.json({ error: result.error }, { status: 422 })
@@ -57,10 +55,10 @@ export async function DELETE(request: NextRequest) {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const provider = new URL(request.url).searchParams.get('provider')
-  if (!isProvider(provider)) {
+  const parsed = ProviderSchema.safeParse(new URL(request.url).searchParams.get('provider'))
+  if (!parsed.success) {
     return NextResponse.json({ error: 'provider query param required' }, { status: 400 })
   }
-  await deleteKey(userId, provider)
+  await deleteKey(userId, parsed.data)
   return NextResponse.json({ ok: true })
 }

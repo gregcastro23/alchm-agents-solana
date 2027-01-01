@@ -105,6 +105,50 @@ describe('BYOK Account API & Validation Suite (OpenRouter & Google)', () => {
       expect(data.error).toContain('provider must be one of')
     })
 
+    it.each([
+      null,
+      [],
+      1,
+      { provider: 'openai', apiKey: null },
+      { provider: ['openai'], apiKey: 'test' },
+      { provider: 'openai', apiKey: '   ' },
+      { provider: 'openai', apiKey: 'embedded whitespace' },
+      { provider: 'openai', apiKey: 'line\nbreak' },
+    ])('rejects invalid key requests without contacting a provider: %j', async body => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      try {
+        const response = await POST(
+          new NextRequest('http://localhost/api/account/byok', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          })
+        )
+        expect(response.status).toBe(400)
+        expect(fetchSpy).not.toHaveBeenCalled()
+      } finally {
+        fetchSpy.mockRestore()
+      }
+    })
+
+    it('never exposes a submitted key in a provider network error', async () => {
+      const key = 'test-key-not-for-disclosure'
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValueOnce(new Error(`Request failed: ${key}`))
+      try {
+        const response = await POST(
+          new NextRequest('http://localhost/api/account/byok', {
+            method: 'POST',
+            body: JSON.stringify({ provider: 'google', apiKey: key }),
+          })
+        )
+        expect(response.status).toBe(422)
+        expect(await response.text()).not.toContain(key)
+      } finally {
+        fetchSpy.mockRestore()
+      }
+    })
+
     it('successfully saves and encrypts OpenRouter key returning masked summary', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch')
       fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ data: {} }), { status: 200 }))

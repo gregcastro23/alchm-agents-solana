@@ -116,6 +116,75 @@ describe('POST /api/agents/generate-avatar — auth gate', () => {
     expect((await POST(makeReq({ agentId: 'ares' }))).status).toBe(429)
   })
 
+  it.each([
+    null,
+    [],
+    { agentId: 1 },
+    { agentId: 'ares', slug: [] },
+    { agentId: '../other-agent' },
+    { slug: 'ares?admin=true' },
+    { agentId: 'ares/other' },
+    { slug: ' ' },
+    { agentId: '%2fhidden' },
+  ])('rejects malformed avatar locators before lookup: %j', async body => {
+    expect((await POST(makeReq(body))).status).toBe(400)
+    expect(backend.agents.get).not.toHaveBeenCalled()
+    expect(generateAgentAvatar).not.toHaveBeenCalled()
+    expect(backend.agents.update).not.toHaveBeenCalled()
+    expect(syncAgentToWten).not.toHaveBeenCalled()
+  })
+
+  it('rejects identifiers for two distinct agents before generation or persistence', async () => {
+    vi.mocked(backend.agents.get)
+      .mockResolvedValueOnce({ agentId: 'ares', name: 'Ares' })
+      .mockResolvedValueOnce({ agentId: 'zeus', name: 'Zeus' })
+    const result = await POST(makeReq({ agentId: 'ares', slug: 'zeus' }))
+    expect(result.status).toBe(400)
+    expect(backend.agents.get).toHaveBeenCalledWith('ares')
+    expect(backend.agents.get).toHaveBeenCalledWith('zeus')
+    expect(generateAgentAvatar).not.toHaveBeenCalled()
+    expect(backend.agents.update).not.toHaveBeenCalled()
+  })
+
+  it('accepts a verified alias for the same agent and can use it for persistence', async () => {
+    vi.mocked(backend.agents.get).mockResolvedValueOnce({
+      agentId: 'ares',
+      slug: 'ares-profile',
+      name: 'Ares',
+    })
+    vi.mocked(backend.agents.update).mockRejectedValueOnce(new Error('primary unavailable'))
+    const result = await POST(makeReq({ agentId: 'ares', slug: 'ares-profile' }))
+    expect(result.status).toBe(200)
+    expect(backend.agents.update).toHaveBeenNthCalledWith(1, 'ares', expect.any(Object))
+    expect(backend.agents.update).toHaveBeenNthCalledWith(2, 'ares-profile', expect.any(Object))
+    expect(syncAgentToWten).toHaveBeenCalledWith(
+      'ares@agentic.alchm.kitchen',
+      'Ares',
+      expect.any(Object)
+    )
+  })
+
+  it('rejects a declared alias that actually resolves to another agent', async () => {
+    vi.mocked(backend.agents.get)
+      .mockResolvedValueOnce({ agentId: 'ares', slug: 'zeus', name: 'Ares' })
+      .mockResolvedValueOnce({ agentId: 'zeus', name: 'Zeus' })
+    expect((await POST(makeReq({ agentId: 'ares', slug: 'zeus' }))).status).toBe(400)
+    expect(generateAgentAvatar).not.toHaveBeenCalled()
+    expect(backend.agents.update).not.toHaveBeenCalled()
+  })
+
+  it('does not fall back to an unresolved alias when the primary avatar write fails', async () => {
+    vi.mocked(backend.agents.get)
+      .mockResolvedValueOnce({ agentId: 'ares', slug: 'ares-profile', name: 'Ares' })
+      .mockRejectedValueOnce(new Error('alias unavailable'))
+    vi.mocked(backend.agents.update).mockRejectedValueOnce(new Error('primary unavailable'))
+    const response = await POST(makeReq({ agentId: 'ares', slug: 'ares-profile' }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ persisted: { success: false } })
+    expect(backend.agents.update).toHaveBeenCalledTimes(1)
+    expect(backend.agents.update).toHaveBeenCalledWith('ares', expect.any(Object))
+  })
+
   it('still validates input after the gate (400 when no agentId)', async () => {
     expect((await POST(makeReq({}))).status).toBe(400)
   })
