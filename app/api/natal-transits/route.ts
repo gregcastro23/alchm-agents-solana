@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import {
   calculateNatalTransitSignificance,
   findSignificantTransitDates,
@@ -17,13 +18,43 @@ import type {
  * correspond to user's planetary positions.
  */
 
-interface NatalTransitRequest {
-  natalChart: NatalPlacement[]
-  year?: number // Year to analyze (defaults to current year)
-  dateRange?: { start: Date; end: Date }
-  location?: { latitude: number; longitude: number }
-  includeRecommendations?: boolean
-}
+const WireDate = z
+  .union([z.string().date(), z.string().datetime({ offset: true })])
+  .transform(value => new Date(value))
+
+// The endpoint performs per-day analysis. Bound one request to a year's worth
+// of daily samples, including both endpoints of a leap-year range.
+const DAY_MS = 86_400_000
+const DateRangeSchema = z
+  .object({
+    start: WireDate,
+    end: WireDate,
+  })
+  .refine(({ start, end }) => {
+    const duration = end.getTime() - start.getTime()
+    return duration >= 0 && duration < 366 * DAY_MS
+  })
+
+const NatalTransitRequestSchema = z.object({
+  natalChart: z
+    .array(
+      z.object({
+        planet: z.string().refine(value => value.trim().length > 0),
+        degree: z.number().finite().min(0).lt(360),
+      })
+    )
+    .min(1)
+    .max(100),
+  year: z.number().int().min(1).max(9999).optional(),
+  dateRange: DateRangeSchema.optional(),
+  location: z
+    .object({
+      latitude: z.number().finite().min(-90).max(90),
+      longitude: z.number().finite().min(-180).max(180),
+    })
+    .optional(),
+  includeRecommendations: z.boolean().optional(),
+})
 
 interface NatalTransitResponse {
   success: boolean
@@ -43,6 +74,7 @@ interface NatalTransitResponse {
     yearAnalyzed: number
     transitsFound: number
     significantDates: number
+    ephemerisSource?: 'vsop87-approximation'
   }
 }
 
@@ -50,14 +82,13 @@ export async function POST(request: NextRequest) {
   const startTime = Date.now()
 
   try {
-    const requestData: NatalTransitRequest = await request.json()
-
-    // Validate request
-    if (!requestData.natalChart || requestData.natalChart.length === 0) {
+    const rawBody: unknown = await request.json().catch(() => null)
+    const parsed = NatalTransitRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Natal chart is required with at least one planetary placement',
+          error: 'Invalid natal chart or transit analysis parameters',
           metadata: {
             executionTime: Date.now() - startTime,
             natalPlacementsAnalyzed: 0,
@@ -65,28 +96,32 @@ export async function POST(request: NextRequest) {
             transitsFound: 0,
             significantDates: 0,
           },
-        } as NatalTransitResponse,
+        } satisfies NatalTransitResponse,
         { status: 400 }
       )
     }
 
+    const requestData = parsed.data
     const location = requestData.location || { latitude: 37.7749, longitude: -122.4194 } // San Francisco default
-    const year = requestData.year || new Date().getFullYear()
+    const year =
+      requestData.dateRange?.start.getUTCFullYear() ?? requestData.year ?? new Date().getFullYear()
 
     let significantTransits: NatalPlacementTransit[] = []
     let transitSignificance: DegreeTransitSignificance[] = []
 
     // If date range is provided, analyze each day
     if (requestData.dateRange) {
-      const currentDate = new Date(requestData.dateRange.start)
-      while (currentDate <= requestData.dateRange.end) {
+      for (
+        let time = requestData.dateRange.start.getTime();
+        time <= requestData.dateRange.end.getTime();
+        time += DAY_MS
+      ) {
         const dayTransits = calculateNatalTransitSignificance(
           requestData.natalChart,
-          currentDate,
+          new Date(time),
           location
         )
         significantTransits.push(...dayTransits)
-        currentDate.setDate(currentDate.getDate() + 1)
       }
     } else {
       // Otherwise, find significant transit dates for the year
@@ -123,6 +158,14 @@ export async function POST(request: NextRequest) {
       data: {
         significantTransits,
         transitSignificance,
+        ...(requestData.includeRecommendations
+          ? {
+              recommendations: generateTransitRecommendations(
+                significantTransits,
+                transitSignificance
+              ),
+            }
+          : {}),
       },
       metadata: {
         executionTime: Date.now() - startTime,
@@ -130,15 +173,8 @@ export async function POST(request: NextRequest) {
         yearAnalyzed: year,
         transitsFound: significantTransits.length,
         significantDates: transitSignificance.length,
+        ephemerisSource: 'vsop87-approximation',
       },
-    }
-
-    // Add recommendations if requested
-    if (requestData.includeRecommendations) {
-      response.data!.recommendations = generateTransitRecommendations(
-        significantTransits,
-        transitSignificance
-      )
     }
 
     return NextResponse.json(response)
@@ -156,7 +192,7 @@ export async function POST(request: NextRequest) {
           transitsFound: 0,
           significantDates: 0,
         },
-      } as NatalTransitResponse,
+      } satisfies NatalTransitResponse,
       { status: 500 }
     )
   }
@@ -289,8 +325,8 @@ async function handleDegreeInfo(searchParams: URLSearchParams) {
     )
   }
 
-  const degree = parseInt(degreeStr)
-  if (isNaN(degree) || degree < 0 || degree > 359) {
+  const degree = Number(degreeStr)
+  if (!/^\d+$/.test(degreeStr) || !Number.isInteger(degree) || degree < 0 || degree > 359) {
     return NextResponse.json(
       { success: false, error: 'Degree must be between 0 and 359' },
       { status: 400 }

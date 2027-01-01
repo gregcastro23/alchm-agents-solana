@@ -40,6 +40,31 @@ describe('RAG analytics query lifecycle', () => {
     expect(analytics.getRecentLogs(1)[0]?.id).toBe('db-query-1')
   })
 
+  it.each([null, { success: false, queryId: 'fake' }, { success: true, queryId: 1 }])(
+    'does not create a feedback capability for invalid persistence result %j',
+    async payload => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
+      const analytics = new RAGAnalyticsManager()
+      expect(
+        await analytics.logQuery({
+          agentId: 'agent-1',
+          agentName: 'Agent',
+          query: 'hello',
+          queryLength: 5,
+          ragUsed: false,
+          sourcesRetrieved: 0,
+          retrievalTime: 0,
+          totalTime: 10,
+          success: true,
+          relevanceScores: [],
+          averageRelevance: 0,
+          sessionId: 'session-1',
+        })
+      ).toBeNull()
+      expect(analytics.getRecentLogs(1)).toEqual([])
+    }
+  )
+
   it('maps the server contract without reconstructing prompt or session content', () => {
     const snapshot = parseRagAdminSnapshot({
       contract: {

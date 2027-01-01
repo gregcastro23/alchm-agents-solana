@@ -10,7 +10,7 @@
 
 import type { KineticProfile } from './agents/kinetic-profiles'
 import { agentKineticProfiles } from './agents/kinetic-profiles'
-// import { getExactSunDegreeForDate, getDatesForSunDegree } from './enhanced-astronomical-calculator'
+import { getExactSunDegreeForDate, getDatesForSunDegree } from './enhanced-astronomical-calculator'
 
 export interface DegreeAgentMapping {
   degree: number
@@ -304,7 +304,7 @@ export function calculateNatalTransitSignificance(
   transitDate: Date,
   location = { latitude: 37.7749, longitude: -122.4194 }
 ): NatalPlacementTransit[] {
-  const transitDegree = (globalThis as any).getExactSunDegreeForDate?.(transitDate) ?? 0
+  const transitDegree = getExactSunDegreeForDate(transitDate)
   const significances: NatalPlacementTransit[] = []
 
   for (const placement of natalPlacements) {
@@ -328,7 +328,7 @@ export function calculateNatalTransitSignificance(
     const significance: NatalPlacementTransit = {
       natalDegree: placement.degree,
       natalPlanet: placement.planet,
-      transitDate,
+      transitDate: new Date(transitDate),
       significanceScore: calculateSignificanceScore(rawOrb, degreeMapping.significance),
       elementalAlignment: {
         sameElement: natalElement === transitElement,
@@ -362,10 +362,10 @@ export function findSignificantTransitDates(
       if (!degreeMapping) continue
 
       // Get date range when Sun is at this degree
-      const { start, end } =
-        (globalThis as any).getDatesForSunDegree?.(placement.degree, year) ?? {}
+      const transitWindow = getDatesForSunDegree(placement.degree, year)
 
-      if (start && end) {
+      if (transitWindow) {
+        const { start, end } = transitWindow
         // Check multiple points during the transit period
         const checkPoints = [
           start,

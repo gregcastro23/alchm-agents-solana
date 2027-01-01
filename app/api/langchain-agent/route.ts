@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { getAgentRouter } from '@/lib/langchain'
 
-interface LangChainAgentRequest {
-  query: string
-  agentId?: string
-  sessionId?: string
-  chartId?: string
-  model?: 'openai' | 'anthropic' | 'groq'
-  temperature?: number
-  history?: Array<{ role?: string; content?: string }>
-}
+const NonblankString = z.string().refine(value => value.trim().length > 0)
+const LangChainAgentSchema = z
+  .object({
+    query: NonblankString,
+    agentId: NonblankString.default('orchestrator'),
+    sessionId: NonblankString.optional(),
+    chartId: NonblankString.optional(),
+    model: z.enum(['openai', 'anthropic', 'groq']).default('openai'),
+    temperature: z.number().finite().min(0).max(2).default(0.7),
+    history: z
+      .array(z.object({ role: z.string().optional(), content: z.string().optional() }))
+      .optional(),
+  })
+  .refine(body => body.model !== 'anthropic' || body.temperature <= 1, {
+    message: 'Anthropic temperature must be at most 1',
+  })
 
 export const dynamic = 'force-dynamic'
 
@@ -21,23 +29,15 @@ export async function POST(request: NextRequest) {
     const userName = session?.user?.name
     const userEmail = session?.user?.email
 
-    const body: LangChainAgentRequest = await request.json()
-    const {
-      query,
-      agentId = 'orchestrator',
-      sessionId,
-      chartId,
-      model = 'openai',
-      temperature = 0.7,
-      history,
-    } = body
-
-    if (!query || query.trim() === '') {
+    const rawBody: unknown = await request.json().catch(() => null)
+    const parsed = LangChainAgentSchema.safeParse(rawBody)
+    if (!parsed.success) {
       return NextResponse.json(
-        { success: false, error: 'Missing query parameter.' },
+        { success: false, error: 'Invalid LangChain agent request' },
         { status: 400 }
       )
     }
+    const { query, agentId, sessionId, chartId, model, temperature, history } = parsed.data
 
     // Spend token economy resources for tool-calling agent operations
     const { EconomyService } = await import('@/lib/services/economyService')

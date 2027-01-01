@@ -3,6 +3,13 @@
  * Tracks RAG usage, performance, and effectiveness metrics
  */
 
+import { z } from 'zod'
+
+const PersistedQuerySchema = z.object({
+  success: z.literal(true),
+  queryId: z.string().refine(value => value.trim().length > 0),
+})
+
 export interface RAGQueryLog {
   id: string
   timestamp: Date
@@ -95,15 +102,21 @@ export class RAGAnalyticsManager {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.details || 'Failed to persist analytics')
+        const payload: unknown = await response.json().catch(() => null)
+        const error = z.object({ details: z.string().optional() }).safeParse(payload)
+        throw new Error(
+          error.success
+            ? error.data.details || 'Failed to persist analytics'
+            : 'Failed to persist analytics'
+        )
       }
 
-      const payload = (await response.json()) as { queryId?: unknown }
-      if (typeof payload.queryId !== 'string' || !payload.queryId) {
+      const payload: unknown = await response.json()
+      const parsed = PersistedQuerySchema.safeParse(payload)
+      if (!parsed.success) {
         throw new Error('Analytics response did not include a query ID')
       }
-      return payload.queryId
+      return parsed.data.queryId
     } catch (error) {
       console.warn('[RAGAnalytics] Database persistence failed:', error)
       return null
