@@ -43,24 +43,6 @@ export default function ElementalChart({ birthInfo, planets }: ElementalChartPro
     []
   )
 
-  // Default planets if none provided
-  const defaultPlanets = useMemo(
-    () => ({
-      sunSign: 'Leo',
-      moonSign: 'Cancer',
-      mercurySign: 'Virgo',
-      venusSign: 'Libra',
-      marsSign: 'Aries',
-      jupiterSign: 'Sagittarius',
-      saturnSign: 'Capricorn',
-      uranusSign: 'Aquarius',
-      neptuneSign: 'Pisces',
-      plutoSign: 'Scorpio',
-      ascendantSign: 'Aries',
-    }),
-    []
-  )
-
   useEffect(() => {
     async function fetchElementalData() {
       setLoading(true)
@@ -74,7 +56,7 @@ export default function ElementalChart({ birthInfo, planets }: ElementalChartPro
           },
           body: JSON.stringify({
             birthInfo: birthInfo || defaultBirthInfo,
-            planets: planets || defaultPlanets,
+            planets,
           }),
         })
 
@@ -93,7 +75,7 @@ export default function ElementalChart({ birthInfo, planets }: ElementalChartPro
     }
 
     fetchElementalData()
-  }, [birthInfo, planets, defaultBirthInfo, defaultPlanets])
+  }, [birthInfo, planets, defaultBirthInfo])
 
   // Get color for element
   const getElementColor = (element: string) => {

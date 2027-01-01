@@ -6,6 +6,8 @@ import { CANONICAL_AGENT_IDS, isPublicRosterId } from '@/lib/agents/public-roste
 import { prisma } from '@/lib/db'
 import { HistoricalAgentsService } from '@/lib/historical-agents-db'
 import { hasPrivilegedInternalApiSecret } from '@/lib/security/internal-auth'
+import { requireAdminOrService } from '@/lib/security/privileged-api-auth'
+import { AgentCreationSchema } from '@/lib/agents/unified-request-contract'
 import {
   isUserCreatedAgentRow,
   projectNumberRecord,
@@ -332,19 +334,27 @@ export async function GET(request: NextRequest): Promise<NextResponse<GetAgentsR
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  try {
-    const body = await request.json()
-    const result = await backend.agents.create(body)
+  const access = await requireAdminOrService(request)
+  if (!access.ok) return access.response
+  const headers = { 'Cache-Control': 'private, no-store' }
 
-    return NextResponse.json({
-      success: true,
-      agent: result,
-    })
-  } catch (error: any) {
+  try {
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = AgentCreationSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid agent creation request' },
+        { status: 400, headers }
+      )
+    }
+    const result = await backend.agents.create(parsed.data)
+
+    return NextResponse.json({ success: true, agent: result }, { headers })
+  } catch (error) {
     console.error('Failed to create agent via backend:', error)
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to create agent' },
-      { status: 500 }
+      { success: false, error: error instanceof Error ? error.message : 'Failed to create agent' },
+      { status: 500, headers }
     )
   }
 }

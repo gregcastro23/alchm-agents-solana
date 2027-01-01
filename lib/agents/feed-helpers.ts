@@ -9,7 +9,11 @@ import type { FeedEvent, InsightEvent, LabEntryEvent } from '@/components/cosmic
 export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
   const metadata = (row.metadataPayload || {}) as Record<string, any>
   const agentId = row.agentId
-  const rawAgentName = (metadata.agentName || row.agentEmail?.split('@')[0] || '').trim()
+  const rawAgentName = (
+    typeof metadata.agentName === 'string' && metadata.agentName
+      ? metadata.agentName
+      : row.agentEmail?.split('@')[0] || ''
+  ).trim()
   const agentName = rawAgentName ? `${rawAgentName} ` : ''
   const timestamp = row.postedAt || row.createdAt || new Date()
 
@@ -27,7 +31,7 @@ export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
       agentId,
       title: metadata.insightTitle || `${agentName}shared an insight`,
       body: metadata.insightContent || metadata.message || '',
-      confidence: metadata.internalConfidence || row.score || 0.85,
+      confidence: metadata.internalConfidence ?? row.score ?? 0.85,
       trigger: row.triggerSummary || undefined,
     } as InsightEvent
   }
@@ -43,8 +47,8 @@ export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
       agentId,
       title: metadata.dishName || 'Transmuted Cosmic Elixir',
       body: metadata.description || metadata.message || '',
-      aNumber: metadata.aNumber || 7.43,
-      rating: metadata.rating || 5,
+      aNumber: metadata.aNumber ?? 7.43,
+      rating: metadata.rating ?? 5,
       elementalTags: metadata.elemental_tags || { Fire: 0.8 },
     } as LabEntryEvent
   }
@@ -57,8 +61,8 @@ export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
       title: metadata.recipeName || 'Cosmic Recipe Channeling',
       body:
         metadata.review || metadata.messageExcerpt || metadata.summary || metadata.message || '',
-      aNumber: metadata.aNumber || 7.43,
-      rating: metadata.rating || 5,
+      aNumber: metadata.aNumber ?? 7.43,
+      rating: metadata.rating ?? 5,
       elementalTags: metadata.elemental_tags || { Earth: 0.8 },
     } as LabEntryEvent
   }
@@ -95,7 +99,7 @@ export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
         metadata.insightTitle ||
         `${agentName}faced ${metadata.opponentName || 'a rival'} in the Agent Scrabble League`,
       body: metadata.insightContent || metadata.message || metadata.summary || '',
-      confidence: metadata.internalConfidence || row.score || 0.85,
+      confidence: metadata.internalConfidence ?? row.score ?? 0.85,
       trigger: row.triggerSummary || undefined,
     } as InsightEvent
   }
@@ -107,6 +111,6 @@ export function normalizeDbActionToFeedEvent(row: any): FeedEvent {
     agentId,
     title: `${agentName}action: ${row.eventType}`,
     body: metadata.message || row.triggerSummary || '',
-    confidence: row.score || 0.8,
+    confidence: row.score ?? 0.8,
   } as InsightEvent
 }

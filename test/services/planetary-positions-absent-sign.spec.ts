@@ -34,7 +34,8 @@ async function loadService(mocks: {
     },
   }))
 
-  vi.doMock('@/lib/enhanced-astronomical-calculator', () => ({
+  vi.doMock('@/lib/enhanced-astronomical-calculator', async original => ({
+    ...(await original<typeof import('@/lib/enhanced-astronomical-calculator')>()),
     calculateAllPlanets: vi.fn(() => {
       if (!mocks.enhanced) throw new Error('enhanced unavailable')
       return mocks.enhanced()

@@ -41,7 +41,7 @@ const BirthDate = z.union([z.string().date(), z.string().datetime({ offset: true
 
 // Mirror the deployed FastAPI AgentCreate and AgentUpdate request fields, including
 // the identity metadata used by the existing NameStone registration callback.
-const CreationSchema = z.object({
+export const AgentCreationSchema = z.object({
   agentId: AgentId,
   name: Nonblank,
   title: OptionalText,
@@ -111,7 +111,7 @@ const ActionSchema = z.discriminatedUnion('action', [
     }),
   }),
   z.object({ action: z.literal('get'), parameters: z.object({ agentId: AgentId }) }),
-  z.object({ action: z.literal('create'), parameters: CreationSchema }),
+  z.object({ action: z.literal('create'), parameters: AgentCreationSchema }),
   z.object({ action: z.literal('chat'), parameters: ChatSchema }),
   z.object({ action: z.literal('interact'), parameters: ChatSchema }),
   z.object({ action: z.literal('multi_agent_chat'), parameters: MultiChatSchema }),

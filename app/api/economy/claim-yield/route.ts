@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
+import { classifyAgent, isEconomyWallet } from '@/lib/agents/agent-type-model'
+import { MOON_PHASES } from '@/lib/moon-phase-system'
+import { prisma } from '@/lib/db'
 import { auth } from '@/lib/auth'
 import { EconomyService } from '@/lib/services/economyService'
 import { isLocalDevelopment } from '@/lib/security/cron-auth'
@@ -6,6 +11,33 @@ import { bearerToken, safeEqualAny } from '@/lib/security/secure-compare'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
+
+const MoonPhaseSlugs = new Set(
+  Object.values(MOON_PHASES).map(phase => phase.name.toLowerCase().replace(/\s+/g, '-'))
+)
+function isCanonicalYieldSource(id: string): boolean {
+  const classification = classifyAgent(id)
+  if (classification.degree !== undefined) {
+    return (
+      classification.degree < 30 &&
+      id === `planetary-${classification.planet}-${classification.sign}-${classification.degree}`
+    )
+  }
+  const moon = id.match(/^moon-phase-([a-z-]+)-(0|[1-9]\d{0,2})$/)
+  return Boolean(moon && MoonPhaseSlugs.has(moon[1]) && Number(moon[2]) < 360)
+}
+
+const YieldClaimRequestSchema = z.object({
+  historicalAgentId: AgentRequestIdSchema.refine(isEconomyWallet),
+  planetaryAgentId: AgentRequestIdSchema.refine(id => {
+    const classification = classifyAgent(id)
+    return (
+      classification.isSprite &&
+      (classification.degree === undefined || classification.degree < 30) &&
+      (!id.startsWith('moon-phase-') || isCanonicalYieldSource(id))
+    )
+  }),
+})
 
 /**
  * POST /api/economy/claim-yield
@@ -43,13 +75,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { historicalAgentId, planetaryAgentId } = await req.json()
-
-    if (!historicalAgentId || !planetaryAgentId) {
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = YieldClaimRequestSchema.safeParse(body)
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Missing historicalAgentId or planetaryAgentId' },
+        { error: 'A historical wallet agent and valid planetary yield source are required' },
         { status: 400 }
       )
+    }
+    const { historicalAgentId, planetaryAgentId } = parsed.data
+    // Canonical sprites are generated on demand. A legacy alias must actually
+    // exist in the roster before it can open a separate reservoir identity.
+    if (!isCanonicalYieldSource(planetaryAgentId)) {
+      const registered = await prisma.historical_agents.findUnique({
+        where: { agentId: planetaryAgentId },
+        select: { agentId: true },
+      })
+      if (!registered) {
+        return NextResponse.json({ error: 'Unknown planetary yield source' }, { status: 400 })
+      }
     }
 
     const result = await EconomyService.claimPlanetaryYield(historicalAgentId, planetaryAgentId)
@@ -59,8 +103,11 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(result)
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error claiming planetary yield:', error)
-    return NextResponse.json({ error: error?.message || 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Internal Server Error' },
+      { status: 500 }
+    )
   }
 }

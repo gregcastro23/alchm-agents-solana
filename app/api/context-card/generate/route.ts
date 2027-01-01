@@ -1,4 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import {
+  ChartDateInputSchema,
+  ChartTimeInputSchema,
+  LatitudeInputSchema,
+  LongitudeInputSchema,
+} from '@/lib/astrology/request-input'
 import { auth } from '@/lib/auth'
 import { getPrimaryNatalChart, getUserNatalCharts } from '@/lib/services/natal-chart-storage'
 import { DEMO_CARD_DATA } from '@/lib/context-card/demo-data'
@@ -10,6 +17,17 @@ import type { ContextCardData } from '@/lib/context-card/types'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+
+const CustomChartRequestSchema = z.object({
+  chartName: z.string().trim().min(1).optional().default('Custom Chart'),
+  birthDate: ChartDateInputSchema,
+  birthTime: ChartTimeInputSchema,
+  birthLocation: z.object({
+    name: z.string().trim().min(1).optional().default('Custom Location'),
+    lat: LatitudeInputSchema,
+    lon: LongitudeInputSchema,
+  }),
+})
 
 export async function GET(req: NextRequest) {
   try {
@@ -88,19 +106,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    const { chartName, birthDate, birthTime, birthLocation } = body || {}
-
-    const customChart = {
-      chartName: chartName || 'Custom Chart',
-      birthDate: birthDate || new Date().toISOString().split('T')[0],
-      birthTime: birthTime || '12:00',
-      birthLocation: {
-        name: birthLocation?.name || 'Custom Location',
-        lat: typeof birthLocation?.lat === 'number' ? birthLocation.lat : 40.7128,
-        lon: typeof birthLocation?.lon === 'number' ? birthLocation.lon : -74.006,
-      },
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = CustomChartRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: 'Valid birth date, time and coordinates are required' },
+        { status: 400 }
+      )
     }
+    const customChart = parsed.data
 
     let data: ContextCardData = await buildContextCardDataFromChart(customChart)
     let sky: SkySource = DEMO_SKY

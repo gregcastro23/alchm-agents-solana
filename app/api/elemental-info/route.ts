@@ -1,4 +1,12 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { ZodiacSignSchema } from '@/lib/astrology/chart-contract'
+import {
+  ChartDateInputSchema,
+  ChartTimeInputSchema,
+  LatitudeInputSchema,
+  LongitudeInputSchema,
+} from '@/lib/astrology/request-input'
 import { alchemize, createElementObject, getElementRanking } from '@/lib/alchemizer'
 import {
   getSignElement,
@@ -12,25 +20,97 @@ import { performanceCache, createRequestHash } from '@/lib/performance-cache'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+const LocationSchema = z
+  .object({
+    lat: LatitudeInputSchema.optional(),
+    lon: LongitudeInputSchema.optional(),
+    latitude: LatitudeInputSchema.optional(),
+    longitude: LongitudeInputSchema.optional(),
+    name: z.string().optional(),
+  })
+  .transform((location, ctx) => {
+    const lat = location.lat ?? location.latitude
+    const lon = location.lon ?? location.longitude
+    if (
+      lat === undefined ||
+      lon === undefined ||
+      (location.lat !== undefined &&
+        location.latitude !== undefined &&
+        location.lat !== location.latitude) ||
+      (location.lon !== undefined &&
+        location.longitude !== undefined &&
+        location.lon !== location.longitude)
+    ) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid or conflicting coordinates' })
+      return z.NEVER
+    }
+    return { lat, lon, name: location.name }
+  })
+const BirthRequestSchema = z.object({
+  date: ChartDateInputSchema,
+  time: ChartTimeInputSchema,
+  location: LocationSchema,
+})
+const PlanetSignsSchema = z
+  .object({
+    sunSign: ZodiacSignSchema.optional(),
+    moonSign: ZodiacSignSchema.optional(),
+    mercurySign: ZodiacSignSchema.optional(),
+    venusSign: ZodiacSignSchema.optional(),
+    marsSign: ZodiacSignSchema.optional(),
+    jupiterSign: ZodiacSignSchema.optional(),
+    saturnSign: ZodiacSignSchema.optional(),
+    uranusSign: ZodiacSignSchema.optional(),
+    neptuneSign: ZodiacSignSchema.optional(),
+    plutoSign: ZodiacSignSchema.optional(),
+    ascendantSign: z
+      .union([ZodiacSignSchema, z.literal('')])
+      .nullish()
+      .transform(value => value || undefined),
+  })
+  .strict()
+const ElementalRequestSchema = z.object({
+  birthInfo: BirthRequestSchema.nullish(),
+  planets: PlanetSignsSchema.nullish(),
+})
+const PLANET_CONFIG = [
+  { label: 'Sun', key: 'sunSign', domicile: 'Leo', house: '10' },
+  { label: 'Moon', key: 'moonSign', domicile: 'Cancer', house: '9' },
+  { label: 'Mercury', key: 'mercurySign', domicile: 'Virgo', house: '11' },
+  { label: 'Venus', key: 'venusSign', domicile: 'Libra', house: '12' },
+  { label: 'Mars', key: 'marsSign', domicile: 'Aries', house: '7' },
+  { label: 'Jupiter', key: 'jupiterSign', domicile: 'Sagittarius', house: '4' },
+  { label: 'Saturn', key: 'saturnSign', domicile: 'Capricorn', house: '5' },
+  { label: 'Uranus', key: 'uranusSign', domicile: 'Aquarius', house: '6' },
+  { label: 'Neptune', key: 'neptuneSign', domicile: 'Pisces', house: '7' },
+  { label: 'Pluto', key: 'plutoSign', domicile: 'Scorpio', house: '2' },
+] as const
+
 export async function POST(req: Request) {
   try {
-    let birthInfo: any = null
-    let planets: any = null
+    let body: unknown
     try {
       const raw = await req.text()
-      if (raw && raw.trim().length > 0) {
-        const parsed = JSON.parse(raw)
-        birthInfo = parsed.birthInfo
-        planets = parsed.planets
-      }
-    } catch (_e) {
-      // Fallback to empty payload if body is not valid JSON
+      body = raw.trim() ? JSON.parse(raw) : {}
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid JSON request' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      )
     }
-    birthInfo = birthInfo || {
+    const parsed = ElementalRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid elemental chart request' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    const birthInfo = parsed.data.birthInfo ?? {
       date: new Date().toISOString().slice(0, 10),
       time: '12:00',
       location: { lat: 0, lon: 0, name: 'Equator' },
     }
+    const planets = parsed.data.planets ?? undefined
 
     // Create a hash of the request for caching
     const requestHash = createRequestHash({ birthInfo, planets })
@@ -45,108 +125,35 @@ export async function POST(req: Request) {
       })
     }
 
-    // Extract basic information
-    const { date, time, location } = birthInfo
-    const hour = time ? parseInt(time.split(':')[0]) : 12
+    const [hour, minute] = birthInfo.time.split(':').map(Number)
     const isDiurnal = hour >= 6 && hour < 18
+    // A supplied sign chart is always intentional, even when its first three
+    // entries match the old sample. Only omitted signs select the live sky.
+    const livePositions = planets
+      ? null
+      : getCurrentPlanetaryPositions(new Date(), { requireComplete: true })
+    const defaultedPlanetSigns: string[] = []
+    const celestialBodies = PLANET_CONFIG.map(({ label, key, domicile, house }) => {
+      const supplied = planets?.[key]
+      if (planets && supplied === undefined) defaultedPlanetSigns.push(label)
+      const sign = planets ? (supplied ?? domicile) : livePositions?.[label]?.sign
+      const validated = ZodiacSignSchema.safeParse(sign)
+      if (!validated.success) throw new Error(`Planetary sign unavailable: ${label}`)
+      return { label, Sign: { label: validated.data }, House: { label: house } }
+    })
 
-    // Get current planetary positions when no specific planets are provided
-    // or when default planets are detected
-    const isDefaultPlanets =
-      !planets ||
-      (planets.sunSign === 'Leo' &&
-        planets.moonSign === 'Cancer' &&
-        planets.mercurySign === 'Virgo')
-
-    let celestialBodies = []
-
-    if (isDefaultPlanets) {
-      // Use the current planetary positions with a timestamp to force fresh data
-      const currentPositions = getCurrentPlanetaryPositions(new Date())
-
-      // Safety checks for each planet
-      const defaultHouse = '1'
-      const defaultSign = 'Aries'
-
-      // Function to safely get sign or return default
-      const getSafeSign = (planet: string) => {
-        return currentPositions[planet]?.sign || defaultSign
-      }
-
-      celestialBodies = [
-        { label: 'Sun', Sign: { label: getSafeSign('Sun') }, House: { label: '10' } },
-        { label: 'Moon', Sign: { label: getSafeSign('Moon') }, House: { label: '9' } },
-        { label: 'Mercury', Sign: { label: getSafeSign('Mercury') }, House: { label: '11' } },
-        { label: 'Venus', Sign: { label: getSafeSign('Venus') }, House: { label: '12' } },
-        { label: 'Mars', Sign: { label: getSafeSign('Mars') }, House: { label: '7' } },
-        { label: 'Jupiter', Sign: { label: getSafeSign('Jupiter') }, House: { label: '4' } },
-        { label: 'Saturn', Sign: { label: getSafeSign('Saturn') }, House: { label: '5' } },
-        { label: 'Uranus', Sign: { label: getSafeSign('Uranus') }, House: { label: '6' } },
-        { label: 'Neptune', Sign: { label: getSafeSign('Neptune') }, House: { label: '7' } },
-        { label: 'Pluto', Sign: { label: getSafeSign('Pluto') }, House: { label: '2' } },
-        { label: 'Ascendant', Sign: { label: getSafeSign('Ascendant') }, House: { label: '1' } },
-      ]
-
-      console.log('Using current positions for chart:', currentPositions)
-    } else {
-      // Use the provided planetary positions
-      celestialBodies = [
-        { label: 'Sun', Sign: { label: planets.sunSign || 'Leo' }, House: { label: '10' } },
-        { label: 'Moon', Sign: { label: planets.moonSign || 'Cancer' }, House: { label: '9' } },
-        {
-          label: 'Mercury',
-          Sign: { label: planets.mercurySign || 'Virgo' },
-          House: { label: '11' },
-        },
-        { label: 'Venus', Sign: { label: planets.venusSign || 'Libra' }, House: { label: '12' } },
-        { label: 'Mars', Sign: { label: planets.marsSign || 'Aries' }, House: { label: '7' } },
-        {
-          label: 'Jupiter',
-          Sign: { label: planets.jupiterSign || 'Sagittarius' },
-          House: { label: '4' },
-        },
-        {
-          label: 'Saturn',
-          Sign: { label: planets.saturnSign || 'Capricorn' },
-          House: { label: '5' },
-        },
-        {
-          label: 'Uranus',
-          Sign: { label: planets.uranusSign || 'Aquarius' },
-          House: { label: '6' },
-        },
-        {
-          label: 'Neptune',
-          Sign: { label: planets.neptuneSign || 'Pisces' },
-          House: { label: '7' },
-        },
-        { label: 'Pluto', Sign: { label: planets.plutoSign || 'Scorpio' }, House: { label: '2' } },
-        // The Ascendant is OMITTED when its sign is unknown rather than
-        // defaulted to Aries. Unlike the planets above — whose fallbacks are
-        // that body's own domicile, a stated convention — an invented rising
-        // sign is specific to the individual and cannot be guessed from the
-        // body. `alchemize` guards this key (`if (horoscope.Ascendant?.Sign?.label)`)
-        // and simply leaves it out of the totals, so absence propagates.
-        ...(planets.ascendantSign
-          ? [
-              {
-                label: 'Ascendant',
-                Sign: { label: planets.ascendantSign },
-                House: { label: '1' },
-              },
-            ]
-          : []),
-      ]
-    }
+    const ascendantSign = planets?.ascendantSign
+    const ascendant = ascendantSign
+      ? { label: 'Ascendant', Sign: { label: ascendantSign }, House: { label: '1' } }
+      : undefined
+    const allBodies = ascendant ? [...celestialBodies, ascendant] : celestialBodies
 
     // Create a horoscope object with the appropriate celestial bodies
     const horoscope = {
       tropical: {
-        Ascendant: {
-          Sign: { label: celestialBodies[10].Sign.label },
-        },
+        ...(ascendant ? { Ascendant: { Sign: ascendant.Sign } } : {}),
         CelestialBodies: {
-          all: celestialBodies,
+          all: allBodies,
           sun: { ChartPosition: { Ecliptic: { ArcDegreesFormatted30: '15°' } } },
           moon: { ChartPosition: { Ecliptic: { ArcDegreesFormatted30: '10°' } } },
           mercury: { ChartPosition: { Ecliptic: { ArcDegreesFormatted30: '5°' } } },
@@ -172,9 +179,16 @@ export async function POST(req: Request) {
     }
 
     // Process birthInfo for alchemizer
+    const date = new Date(birthInfo.date)
     const birthInfoForAlchemizer = {
       ...birthInfo,
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
       hour,
+      minute,
+      // The alchemizer caches by birth info, so bind it to the signs too.
+      planetSigns: allBodies.map(body => [body.label, body.Sign.label]),
     }
 
     // Call the alchemizer
@@ -184,7 +198,7 @@ export async function POST(req: Request) {
     const elementalTotals = createElementObject()
 
     // Process planetary positions to get element totals
-    horoscope.tropical.CelestialBodies.all.forEach((celestialBody: any) => {
+    horoscope.tropical.CelestialBodies.all.forEach(celestialBody => {
       const planet = celestialBody.label
       const sign = celestialBody.Sign.label
       const element = getSignElement(sign)
@@ -220,6 +234,8 @@ export async function POST(req: Request) {
     // Prepare the result
     const result = {
       elementalTotals,
+      positionSource: planets ? 'supplied-signs' : 'local-current-approximation',
+      defaultedPlanetSigns,
       dominantElement,
       alchemicalInfo: {
         sunSign,
@@ -237,7 +253,7 @@ export async function POST(req: Request) {
         },
       },
       isDiurnal,
-      planetaryElements: horoscope.tropical.CelestialBodies.all.map((body: any) => ({
+      planetaryElements: horoscope.tropical.CelestialBodies.all.map(body => ({
         planet: body.label,
         sign: body.Sign.label,
         signElement: getSignElement(body.Sign.label),
