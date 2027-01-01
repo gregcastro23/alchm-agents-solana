@@ -471,13 +471,13 @@ describe('user administration mutations', () => {
     })
   }
 
-  it('applies a role change and records it to the audit log', async () => {
+  it('applies role and explicit false changes and records a bounded audit note', async () => {
     db.users.findUnique.mockResolvedValue({
       id: 'user-9',
       email: 'someone@example.com',
       name: 'Someone',
       role: 'user',
-      verified: false,
+      verified: true,
       isAgentic: false,
     } as never)
     db.users.update.mockResolvedValue({
@@ -492,14 +492,26 @@ describe('user administration mutations', () => {
 
     const { PATCH } = await import('@/app/api/admin/users/[userId]/route')
     const body = await (
-      await PATCH(patch('user-9', { role: 'moderator' }), params('user-9'))
+      await PATCH(
+        patch('user-9', { role: 'moderator', verified: false, note: 'n'.repeat(600) }),
+        params('user-9')
+      )
     ).json()
 
     expect(body.success).toBe(true)
-    expect(body.changed).toEqual(['role'])
+    expect(body.changed).toEqual(['role', 'verified'])
     expect(body.audit).toEqual({ recorded: true, id: 'audit-1' })
     expect(db.users.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { role: 'moderator' } })
+      expect.objectContaining({ data: { role: 'moderator', verified: false } })
+    )
+    expect(db.admin_audit_log.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          before: { role: 'user', verified: true },
+          after: { role: 'moderator', verified: false },
+          note: 'n'.repeat(500),
+        }),
+      })
     )
   })
 
@@ -569,6 +581,25 @@ describe('user administration mutations', () => {
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toContain('role must be one of')
+  })
+
+  it.each([
+    null,
+    [],
+    { verified: 'false' },
+    { isAgentic: 1 },
+    { note: 'note only' },
+    { role: 'user', walletAddress: 'other' },
+    { verified: false, spirit: 999 },
+    { role: ['admin'] },
+    { verified: true, note: {} },
+  ])('rejects invalid or non-allowlisted user changes before storage: %j', async body => {
+    const { PATCH } = await import('@/app/api/admin/users/[userId]/route')
+    const response = await PATCH(patch('user-9', body), params('user-9'))
+    expect(response.status).toBe(400)
+    expect(db.users.findUnique).not.toHaveBeenCalled()
+    expect(db.users.update).not.toHaveBeenCalled()
+    expect(db.admin_audit_log.create).not.toHaveBeenCalled()
   })
 
   it('is a no-op when the supplied values already match', async () => {

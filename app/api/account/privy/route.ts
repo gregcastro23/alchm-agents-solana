@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
+import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { verifyPrivyToken, getPrivyWallet, maskDid } from '@/lib/privy/server'
 
 export const dynamic = 'force-dynamic'
+
+const LinkRequestSchema = z.object({
+  accessToken: z
+    .string()
+    .min(1)
+    .regex(/^[!-~]+$/),
+})
 
 /** GET — is the current user's Privy identity linked? Returns a masked DID. */
 export async function GET() {
@@ -28,19 +37,18 @@ export async function POST(request: NextRequest) {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  let body: { accessToken?: unknown }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-  if (typeof body.accessToken !== 'string' || !body.accessToken) {
-    return NextResponse.json({ error: 'accessToken is required' }, { status: 400 })
+  const body: unknown = await request.json().catch(() => null)
+  const parsed = LinkRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'accessToken is required and must be a valid token' },
+      { status: 400 }
+    )
   }
 
   let verified
   try {
-    verified = await verifyPrivyToken(body.accessToken)
+    verified = await verifyPrivyToken(parsed.data.accessToken)
   } catch (err) {
     // Missing app id/secret → not configured.
     console.error('[account/privy] verification unavailable:', err)
@@ -64,10 +72,21 @@ export async function POST(request: NextRequest) {
   // Resolve the embedded wallet server-side from the verified DID (authoritative).
   const walletAddress = await getPrivyWallet(did)
 
-  await prisma.users.update({
-    where: { id: userId },
-    data: { privyDid: did, ...(walletAddress ? { walletAddress } : {}) },
-  })
+  try {
+    await prisma.users.update({
+      where: { id: userId },
+      data: { privyDid: did, ...(walletAddress ? { walletAddress } : {}) },
+    })
+  } catch (error) {
+    // The unique DID index is authoritative if another account links it concurrently.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return NextResponse.json(
+        { error: 'This Privy identity is already linked to another account.' },
+        { status: 409 }
+      )
+    }
+    throw error
+  }
   return NextResponse.json({ connected: true, did: maskDid(did), walletAddress })
 }
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
 
 import { generateAgentAvatar, type AgentAvatarMeta } from '@/lib/agents/avatar-generator'
 import { resolveAnyAgent } from '@/lib/agents/resolve-any-agent'
@@ -17,8 +18,25 @@ export const maxDuration = 120
 
 const AGENTIC_DOMAIN = '@agentic.alchm.kitchen'
 
+// The backend interpolates identifiers into an API path, so accept only a
+// single agent identifier segment.
+const AgentLocatorSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)
+const AvatarRequestSchema = z
+  .object({
+    agentId: AgentLocatorSchema.optional(),
+    slug: AgentLocatorSchema.optional(),
+  })
+  .refine(body => body.agentId !== undefined || body.slug !== undefined)
+
 function asRecord(value: unknown): Record<string, any> | null {
-  return value && typeof value === 'object' ? (value as Record<string, any>) : null
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : null
 }
 
 function firstString(...values: unknown[]): string | undefined {
@@ -274,30 +292,24 @@ function buildSyncProfile(agent: Record<string, any>, avatar: string): SyncAgent
   }
 }
 
-async function loadAgent(agentId: string, slug?: string): Promise<Record<string, any> | null> {
-  const candidates = Array.from(new Set([agentId, slug].filter(Boolean) as string[]))
-
-  for (const candidate of candidates) {
-    try {
-      const agent = await backend.agents.get(candidate)
-      const record = asRecord(agent)
-      if (record) return record
-    } catch (error) {
-      console.warn(`[agents/generate-avatar] Backend lookup failed for ${candidate}:`, error)
-    }
-  }
-
-  for (const candidate of candidates) {
-    const agent = await resolveAnyAgent(candidate)
+async function loadAgent(agentId: string): Promise<Record<string, any> | null> {
+  try {
+    const agent = await backend.agents.get(agentId)
     const record = asRecord(agent)
     if (record) return record
+  } catch (error) {
+    console.warn(`[agents/generate-avatar] Backend lookup failed for ${agentId}:`, error)
   }
 
-  return null
+  return asRecord(await resolveAnyAgent(agentId))
+}
+
+function matchesAgentAlias(agent: Record<string, unknown>, alias: string): boolean {
+  return [agent.agentId, agent.id, agent.slug].some(value => firstString(value) === alias)
 }
 
 async function persistAvatar(meta: AgentAvatarMeta, slug: string | undefined, avatar: string) {
-  const candidates = Array.from(new Set([meta.agentId, slug].filter(Boolean) as string[]))
+  const candidates = slug && slug !== meta.agentId ? [meta.agentId, slug] : [meta.agentId]
   let lastError: unknown
 
   for (const candidate of candidates) {
@@ -337,16 +349,17 @@ export async function POST(request: Request) {
     }
   }
 
-  let body: Record<string, unknown>
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 })
+  const body: unknown = await request.json().catch(() => null)
+  const parsed = AvatarRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { success: false, error: 'A valid agentId or slug is required' },
+      { status: 400 }
+    )
   }
 
-  const agentId = firstString(body.agentId)
-  const slug = firstString(body.slug)
-  const lookupId = agentId || slug
+  const { agentId, slug } = parsed.data
+  const lookupId = agentId ?? slug
   if (!lookupId) {
     return NextResponse.json(
       { success: false, error: 'agentId or slug is required' },
@@ -354,7 +367,29 @@ export async function POST(request: Request) {
     )
   }
 
-  const agent = await loadAgent(lookupId, slug)
+  let agent = await loadAgent(lookupId)
+  let persistenceSlug = slug
+  if (slug && slug !== lookupId) {
+    const alias = await loadAgent(slug)
+    if (!agent && alias && matchesAgentAlias(alias, lookupId)) {
+      agent = alias
+    }
+    if (agent && !alias && matchesAgentAlias(agent, slug)) {
+      // A declared alias may be unavailable for lookup. Generate using the
+      // verified primary only, with no fallback write to the unresolved slug.
+      persistenceSlug = undefined
+    } else if (agent || alias) {
+      const primaryId = firstString(agent?.agentId, agent?.id)
+      const aliasId = firstString(alias?.agentId, alias?.id)
+      if (!primaryId || primaryId !== aliasId) {
+        return NextResponse.json(
+          { success: false, error: 'agentId and slug must identify the same agent' },
+          { status: 400 }
+        )
+      }
+    }
+  }
+
   if (!agent) {
     return NextResponse.json({ success: false, error: 'Agent not found' }, { status: 404 })
   }
@@ -375,7 +410,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const persistence = await persistAvatar(meta, slug, avatarResult.imageUrl)
+    const persistence = await persistAvatar(meta, persistenceSlug, avatarResult.imageUrl)
     let sync: { success: boolean; wtenUserId?: string; error?: string } = { success: false }
 
     try {

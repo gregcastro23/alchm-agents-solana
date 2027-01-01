@@ -32,8 +32,9 @@ export async function validateProviderKey(
       default:
         return { valid: false, error: 'Unsupported provider' }
     }
-  } catch (err) {
-    return { valid: false, error: err instanceof Error ? err.message : 'Validation request failed' }
+  } catch {
+    // Fetch errors can include a submitted header value or a URL containing the key.
+    return { valid: false, error: 'Validation request failed' }
   }
 }
 
