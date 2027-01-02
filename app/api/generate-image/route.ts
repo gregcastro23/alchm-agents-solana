@@ -1,16 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
+const ImageRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(4096),
+  negative_prompt: z.string().max(4096).optional(),
+  width: z.number().int().min(1).max(4096).optional(),
+  height: z.number().int().min(1).max(4096).optional(),
+  steps: z.number().int().min(1).max(50).default(30),
+})
+
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { prompt, negative_prompt, width = 1024, height = 1024, steps = 30 } = body
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'Missing prompt' }, { status: 400 })
-    }
+    const parsed = ImageRequestSchema.safeParse(await request.json().catch(() => undefined))
+    if (!parsed.success)
+      return NextResponse.json({ error: 'Invalid image request' }, { status: 400 })
+    const { prompt, negative_prompt, steps } = parsed.data
 
     const apiToken = process.env.CLOUDFLARE_API_TOKEN
     const accountId = process.env.CLOUDFLARE_ACCOUNT_ID

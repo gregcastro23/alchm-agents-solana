@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
+import { PLANETS } from '@/lib/agents/agent-type-model'
+import { ZodiacSignSchema } from '@/lib/astrology/chart-contract'
 import { isLocalDevelopment } from '@/lib/security/cron-auth'
 import { safeEqual } from '@/lib/security/secure-compare'
 import { normalizeTransitAgents } from '@/lib/agents/degree-agent'
@@ -18,6 +22,33 @@ export const revalidate = 0
 // Contract: see NEXT_SESSION_PROMPT_PA_TRANSIT_GROUP_CHAT.md §2a.
 
 const MAX_AGENTS = 6
+const PlanetSchema = z.string().trim().toLowerCase().pipe(z.enum(PLANETS))
+const TransitTextSchema = z.string().trim().min(1).max(500).nullish()
+const TransitRequestSchema = z.object({
+  agentIds: z.array(AgentRequestIdSchema).min(2).max(50),
+  agents: z
+    .array(
+      z.object({
+        id: AgentRequestIdSchema,
+        name: z.string().trim().min(1).max(200).optional(),
+        planet: PlanetSchema.optional(),
+        sign: ZodiacSignSchema.optional(),
+        degree: z.number().int().min(0).max(29).optional(),
+      })
+    )
+    .max(50)
+    .default([]),
+  transit: z
+    .object({
+      aspect: TransitTextSchema,
+      key: TransitTextSchema,
+      label: TransitTextSchema,
+    })
+    .nullish(),
+  origin: TransitTextSchema,
+  source: TransitTextSchema,
+  userId: AgentRequestIdSchema.nullish(),
+})
 
 /**
  * Auth: timing-safe compare against INTERNAL_API_SECRET (also PA_INTERNAL_API_SECRET).
@@ -71,22 +102,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  let body: any
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const rawIds: string[] = Array.isArray(body?.agentIds)
-    ? body.agentIds.map((x: any) => String(x))
-    : []
-  const detail = Array.isArray(body?.agents) ? body.agents : []
+  const parsed = TransitRequestSchema.safeParse(await request.json().catch(() => undefined))
+  if (!parsed.success)
+    return NextResponse.json({ error: 'Invalid transit group request' }, { status: 400 })
+  const body = parsed.data
 
   // Normalize against canonical ids (prefer parsed values; backfill from `agents`),
   // dedupe, then cap. A transit council is the two transiting planets, but we accept
   // up to MAX_AGENTS defensively.
-  const normalized = normalizeTransitAgents(rawIds, detail).slice(0, MAX_AGENTS)
+  const normalized = normalizeTransitAgents(body.agentIds, body.agents).slice(0, MAX_AGENTS)
   if (normalized.length < 2) {
     return NextResponse.json(
       { error: 'A group chat requires at least 2 valid agents' },
@@ -94,17 +118,16 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const transit: TransitInfo | null =
-    body?.transit && typeof body.transit === 'object'
-      ? {
-          aspect: typeof body.transit.aspect === 'string' ? body.transit.aspect : null,
-          key: typeof body.transit.key === 'string' ? body.transit.key : null,
-          label: typeof body.transit.label === 'string' ? body.transit.label : null,
-        }
-      : null
-  const origin = typeof body?.origin === 'string' ? body.origin : null
-  const source = typeof body?.source === 'string' ? body.source : null
-  const userId = typeof body?.userId === 'string' && body.userId.trim() ? body.userId.trim() : null
+  const transit: TransitInfo | null = body.transit
+    ? {
+        aspect: body.transit.aspect ?? null,
+        key: body.transit.key ?? null,
+        label: body.transit.label ?? null,
+      }
+    : null
+  const origin = body.origin ?? null
+  const source = body.source ?? null
+  const userId = body.userId ?? null
 
   const appOrigin = resolveAppOrigin(request)
 

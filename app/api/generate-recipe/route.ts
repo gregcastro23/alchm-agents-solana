@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { JsonObjectSchema, JsonValueSchema } from '@/lib/security/json-input'
 import { backend } from '@/lib/backend'
 import { requireUserOrService } from '@/lib/security/privileged-api-auth'
 import { getClientIp, rateLimit } from '@/lib/security/rate-limit'
@@ -79,12 +81,67 @@ function tooManyRequests(resetMs: number): NextResponse {
   )
 }
 
+// Mirror CosmicRecipeRequest's context precedence and legacy aliases before validating.
+const RecipeRequestSchema = z.object({
+  prompt: z
+    .string()
+    .min(1)
+    .max(2000)
+    .refine(value => value.trim().length > 0)
+    .optional(),
+  dominantElement: z.enum(['Air', 'Fire', 'Water', 'Earth']).nullish(),
+  cuisine: z.string().max(120).nullish(),
+  topIngredients: z.array(z.string().max(200)).max(40).optional(),
+  birthData: z
+    .object({
+      dateTime: z.string().max(200).nullish(),
+      latitude: z.number().finite().min(-90).max(90).nullish(),
+      longitude: z.number().finite().min(-180).max(180).nullish(),
+    })
+    .catchall(JsonValueSchema)
+    .nullish(),
+  dietPreference: z.string().max(120).nullish(),
+  dietary: z.array(z.string().max(200)).max(20).optional(),
+  alchemicalState: z.record(z.number().finite()).nullish(),
+  thermodynamicProperties: z.record(z.number().finite()).nullish(),
+  disallowedIngredients: z.array(z.string().max(200)).max(40).optional(),
+  userId: z.string().max(200).nullish(),
+  modelTier: z.string().max(100).nullish(),
+})
+const RECIPE_ALIASES = {
+  diet: 'dietPreference',
+  dietaryRestrictions: 'dietary',
+  preferredCuisine: 'cuisine',
+  ingredients_main: 'topIngredients',
+  disallowed_ingredients: 'disallowedIngredients',
+  tier: 'modelTier',
+}
+const RecipeBodySchema = z
+  .object({ context: JsonObjectSchema.nullish() })
+  .catchall(JsonValueSchema)
+  .transform(({ context, ...root }) => {
+    const data: Record<string, unknown> = context
+      ? {
+          ...context,
+          ...Object.fromEntries(Object.entries(root).filter(([, value]) => value !== null)),
+        }
+      : root
+    for (const [alias, canonical] of Object.entries(RECIPE_ALIASES)) {
+      if (alias in data && !(canonical in data)) data[canonical] = data[alias]
+    }
+    return data
+  })
+  .pipe(RecipeRequestSchema)
+
 export async function POST(request: NextRequest) {
   const auth = await authorizeCaller(request)
   if (!auth.ok) return auth.response
 
   try {
-    const body = await request.json()
+    const parsed = RecipeBodySchema.safeParse(await request.json().catch(() => undefined))
+    if (!parsed.success)
+      return NextResponse.json({ error: 'Invalid recipe request' }, { status: 400 })
+    const body = parsed.data
     const recipeData = await backend.request('/api/generate-recipe', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -97,12 +154,12 @@ export async function POST(request: NextRequest) {
       disclaimer: DEFAULT_AI_DISCLAIMER,
       timestamp: new Date().toISOString(),
     })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error generating cosmic recipe:', error)
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || 'Failed to generate cosmic recipe',
+        error: error instanceof Error ? error.message : 'Failed to generate cosmic recipe',
         ai_generated: true,
         disclaimer: DEFAULT_AI_DISCLAIMER,
       },

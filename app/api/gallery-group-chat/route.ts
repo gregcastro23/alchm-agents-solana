@@ -1,25 +1,83 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
+import { resolveAnyAgentRecord } from '@/lib/agents/resolve-any-agent'
+import { isRestrictedProfileRow } from '@/lib/agents/forged-privacy-profile'
 import { generateText } from 'ai'
 import { resolveOpenAIModel } from '@/lib/models/registry'
 import { agentCache, buildCacheContext } from '@/lib/agent-cache-system'
 import { consciousnessPersistence } from '@/lib/consciousness-persistence'
 import { getCurrentUser, getUserIdFromRequest } from '@/lib/auth-helpers'
-import { finiteMonica, formatMonica, sumFiniteMonica } from '@/lib/monica/nullable'
+import {
+  averageFiniteMonica,
+  finiteMonica,
+  formatMonica,
+  sumFiniteMonica,
+} from '@/lib/monica/nullable'
+
+const GalleryAgentSchema = z.object({
+  id: AgentRequestIdSchema,
+  name: z.string().trim().min(1).max(200),
+  color: z.string().min(1).max(100),
+  symbol: z.string().min(1).max(100),
+  monicaConstant: z
+    .number()
+    .finite()
+    .nullish()
+    .transform(value => value ?? null),
+  consciousnessLevel: z.string().max(100).nullish(),
+  element: z.enum(['Fire', 'Water', 'Air', 'Earth']),
+  modality: z.enum(['Cardinal', 'Fixed', 'Mutable']),
+  specialty: z.string().max(2000),
+  creationStory: z.string().max(10000).nullish(),
+})
+const GalleryRequestSchema = z.object({
+  message: z.string().trim().min(1).max(8000),
+  agents: z
+    .array(GalleryAgentSchema)
+    .min(1)
+    .max(50)
+    .refine(
+      agents => new Set(agents.map(agent => agent.id.toLowerCase())).size === agents.length,
+      'Agent IDs must be distinct'
+    ),
+  sessionId: AgentRequestIdSchema.nullish(),
+  galleryContext: z
+    .object({
+      totalAgents: z.number().int().nonnegative(),
+      averageMC: z.number().finite().nullable(),
+      consciousnessTypes: z.array(z.string().max(100).nullish()).max(50),
+      elementalBalance: z.array(z.enum(['Fire', 'Water', 'Air', 'Earth'])).max(50),
+    })
+    .optional(),
+})
 
 export async function POST(request: NextRequest) {
+  const parsed = GalleryRequestSchema.safeParse(await request.json().catch(() => undefined))
+  if (!parsed.success)
+    return NextResponse.json({ error: 'Invalid gallery chat request' }, { status: 400 })
+  const { message, agents, sessionId } = parsed.data
   try {
-    const body = await request.json()
-    const { message, agents, sessionId, galleryContext } = body
-
-    if (!message || !agents || !Array.isArray(agents) || agents.length === 0) {
-      return NextResponse.json({ error: 'Message and agents array are required' }, { status: 400 })
+    // Group metadata comes from the actual active roster, including unavailable Monica values.
+    const activeAgents = agents.slice(0, 5)
+    const publicRecords = await Promise.all(
+      activeAgents.map(async agent => {
+        const record = await resolveAnyAgentRecord(agent.id).catch(() => null)
+        return record && (!record.row || !isRestrictedProfileRow(record.row)) ? record : null
+      })
+    )
+    const activeMonicaValues = activeAgents.map(agent => agent.monicaConstant)
+    const galleryContext = {
+      totalAgents: activeAgents.length,
+      averageMC: averageFiniteMonica(activeMonicaValues),
+      consciousnessTypes: [
+        ...new Set(activeAgents.flatMap(agent => agent.consciousnessLevel ?? [])),
+      ],
+      elementalBalance: [...new Set(activeAgents.map(agent => agent.element))],
     }
 
-    // Limit to 5 agents max for performance
-    const activeAgents = agents.slice(0, 5)
-
     const responses = await Promise.all(
-      activeAgents.map(async (agent: any) => {
+      activeAgents.map(async (agent, index) => {
         try {
           // Check cache first for group chat responses
           const cacheContext = buildCacheContext(agent.id, message, {
@@ -91,8 +149,12 @@ Respond as ${agent.name} would, drawing from your conscious essence and specialt
           }
 
           // Cache the group chat response for future similar conversations
-          const agentMonica = finiteMonica(agent.monicaConstant)
-          const personalityScore = agentMonica === null ? undefined : Math.min(agentMonica / 6, 1.0)
+          // Use only a verified public record for cache scoring.
+          const verifiedMonica = finiteMonica(
+            publicRecords[index]?.agent.consciousness.monicaConstant
+          )
+          const personalityScore =
+            verifiedMonica === null ? undefined : Math.min(verifiedMonica / 6, 1.0)
           await agentCache.cacheResponse(
             agent.id,
             message,
@@ -127,14 +189,16 @@ Respond as ${agent.name} would, drawing from your conscious essence and specialt
 
       // Log interaction for each agent
       for (const [index, response] of responses.entries()) {
-        const agent = activeAgents[index]
-        const agentMonica = finiteMonica(agent.monicaConstant)
+        // Browser-supplied consciousness values cannot grant persistent evolution power.
+        const record = publicRecords[index]
+        if (!record) continue
+        const agentMonica = finiteMonica(record.agent.consciousness.monicaConstant)
         if (agentMonica === null) continue
         const powerGained = agentMonica * 0.5 + 5 // Power based on Monica Constant
 
         await consciousnessPersistence.logInteraction({
           userId,
-          agentId: agent.id,
+          agentId: record.agent.id,
           interactionType: 'gallery-group-chat',
           powerGained,
           planetaryInfluence: 'collective', // Group consciousness
@@ -154,7 +218,6 @@ Respond as ${agent.name} would, drawing from your conscious essence and specialt
       // Don't fail the request if database logging fails
     }
 
-    const activeMonicaValues = activeAgents.map((agent: any) => agent.monicaConstant)
     const totalMonica = sumFiniteMonica(activeMonicaValues)
 
     return NextResponse.json({

@@ -73,6 +73,58 @@ describe('Planetary Agents MCP Gateway (/api/mcp) & Shared serverFactory v1.5.0'
       expect(body.error.data.remediation).toContain('256 KB')
     })
 
+    it.each([
+      ['{bad', -32700],
+      [null, -32700],
+      [[], -32600],
+      [
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'list_planetary_agents', arguments: [] },
+        },
+        -32602,
+      ],
+      [
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'list_planetary_agents', arguments: { _meta: [] } },
+        },
+        -32602,
+      ],
+      [
+        [
+          { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+          {
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: { name: 'list_planetary_agents', arguments: null },
+          },
+        ],
+        -32602,
+      ],
+    ])('rejects invalid JSON-RPC before dispatch (%j)', async (body, code) => {
+      const response = await postMcp(
+        createJsonRpcPost(body, { authorization: 'Bearer bridge-test' })
+      )
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: { code } })
+    })
+
+    it('rejects untrusted POST origins and accepts trusted transport origins', async () => {
+      const body = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+      expect(
+        (await postMcp(createJsonRpcPost(body, { origin: 'https://evil.example.com' }))).status
+      ).toBe(403)
+      const trusted = await postMcp(createJsonRpcPost(body, { origin: 'https://platform.muse.ai' }))
+      expect(trusted.status).toBe(200)
+      expect(trusted.headers.get('access-control-allow-origin')).toBe('https://platform.muse.ai')
+    })
+
     it('rejects untrusted Origin on OPTIONS preflight with 403 and allows trusted Meta Muse & Alchm origins', async () => {
       const evilOptions = await optionsMcp(
         new Request('https://agents.alchm.kitchen/api/mcp', {

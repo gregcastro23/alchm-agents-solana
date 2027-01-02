@@ -125,6 +125,21 @@ describe('POST /api/internal/group-chat — auth + create/reuse', () => {
     expect(sessionLib.createTransitGroupSession).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { agentIds: [true, 'planetary-sun-aries-10'] },
+    { agentIds: ['planetary-sun-aries-10', 'planetary-sun-aries-010'] },
+    { agentIds: ['planetary-sun-aries-1', 'planetary-sun-aries-01'] },
+    { agentIds: ['planetary-sun-aries-10', 'planetary-fake-aries-10'] },
+    { agentIds: VALID_IDS, agents: [{ id: VALID_IDS[0], degree: 30 }] },
+    { agentIds: VALID_IDS, transit: [] },
+    { agentIds: VALID_IDS, userId: {} },
+  ])('rejects malformed or duplicate agent claims (%j)', async body => {
+    process.env.NODE_ENV = 'development'
+    expect((await POST(postWith(body))).status).toBe(400)
+    expect(sessionLib.findRecentTransitSession).not.toHaveBeenCalled()
+    expect(sessionLib.createTransitGroupSession).not.toHaveBeenCalled()
+  })
+
   it('GET returns a descriptor and never creates a session', async () => {
     const res = await GET()
     const data = await res.json()

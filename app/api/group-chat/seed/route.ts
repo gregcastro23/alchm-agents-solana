@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
 import { claimGroupChatSeed } from '@/lib/agents/transit-group-session'
 
 export const dynamic = 'force-dynamic'
@@ -18,20 +20,13 @@ export const revalidate = 0
 // unknown id simply updates zero rows → { claimed: false }. The /gallery/group/<id>
 // page already 404s for missing sessions before this is ever called.
 export async function POST(request: NextRequest) {
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  const parsed = z
+    .object({ sessionId: AgentRequestIdSchema })
+    .safeParse(await request.json().catch(() => undefined))
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'sessionId is required and must be valid' }, { status: 400 })
   }
-
-  const sessionId =
-    body && typeof (body as { sessionId?: unknown }).sessionId === 'string'
-      ? (body as { sessionId: string }).sessionId.trim()
-      : ''
-  if (!sessionId) {
-    return NextResponse.json({ error: 'sessionId is required' }, { status: 400 })
-  }
+  const { sessionId } = parsed.data
 
   const claimed = await claimGroupChatSeed(sessionId)
   return NextResponse.json({ claimed })
