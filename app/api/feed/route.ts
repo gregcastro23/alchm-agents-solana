@@ -1,4 +1,10 @@
 import { NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
+import {
+  FeedIngestRequestSchema,
+  FeedIdempotencyKeySchema,
+  FeedMetadataSchema,
+} from '@/lib/agents/feed-ingest-contract'
 import { prisma } from '@/lib/db'
 import { feedStreamBus } from '@/lib/agents/feed-stream-bus'
 import { normalizeDbActionToFeedEvent } from '@/lib/agents/feed-helpers'
@@ -152,7 +158,7 @@ export async function GET(req: Request) {
           metadata.zoneFluxTitle ||
           `${agent?.name || row.agentId} — Historical Zone Flux Alert`,
         body: metadata.insightContent || metadata.message || metadata.summary || '',
-        confidence: metadata.internalConfidence || row.score || 0.9,
+        confidence: metadata.internalConfidence ?? row.score ?? 0.9,
         trigger: row.triggerSummary || metadata.zoneFluxAspect || 'Zone Flux',
         timestamp: createdAtStr,
         createdAt: createdAtStr,
@@ -168,7 +174,7 @@ export async function GET(req: Request) {
         agentId: row.agentId,
         title: metadata.insightTitle || `${agent?.name || row.agentId} — Agent Scrabble League`,
         body: metadata.insightContent || metadata.message || metadata.summary || '',
-        confidence: metadata.internalConfidence || row.score || 0.85,
+        confidence: metadata.internalConfidence ?? row.score ?? 0.85,
         trigger: row.triggerSummary || undefined,
         timestamp: createdAtStr,
         createdAt: createdAtStr,
@@ -234,18 +240,23 @@ export async function POST(req: Request) {
       return new Response('Unauthorized', { status: 401 })
     }
 
-    const body = await req.json()
-    const { agentEmail, eventType, metadataPayload } = body
-
-    if (!agentEmail || !eventType) {
-      return new Response('Missing agentEmail or eventType', { status: 400 })
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = FeedIngestRequestSchema.safeParse(body)
+    const headerKey = FeedIdempotencyKeySchema.nullable().safeParse(
+      req.headers.get('idempotency-key')
+    )
+    if (!parsed.success || !headerKey.success) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid feed event payload' },
+        { status: 400 }
+      )
     }
-
-    const metadata = (metadataPayload || {}) as Record<string, any>
-    const timestamp = metadata.timestamp || new Date().toISOString()
+    const { agentEmail, eventType, metadataPayload: metadata } = parsed.data
+    const timestamp = metadata.timestamp ?? parsed.data.timestamp ?? new Date().toISOString()
     const idempotencyKey =
-      req.headers.get('idempotency-key') ||
-      metadata.idempotencyKey ||
+      headerKey.data ??
+      metadata.idempotencyKey ??
+      parsed.data.idempotencyKey ??
       `wten:feed:${agentEmail}:${eventType}:${new Date(timestamp).getTime()}`
 
     const agentId = agentEmail.split('@')[0]
@@ -255,40 +266,69 @@ export async function POST(req: Request) {
       metadata.triggerSummary ||
       metadata.internalTrigger ||
       'Manual Push'
-    const score = Number(metadata.internalConfidence || metadata.score || 0.85)
+    const score = metadata.internalConfidence ?? metadata.score ?? 0.85
 
-    const eventRow = await prisma.agent_action_events.upsert({
-      where: { idempotencyKey },
-      create: {
-        agentId,
-        agentEmail,
-        eventType,
-        triggerType,
-        triggerSummary,
-        metadataPayload: metadata,
-        score,
-        idempotencyKey,
-        status: 'posted',
-        evaluatedAt: new Date(timestamp),
-        postedAt: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      update: {
-        status: 'posted',
-        postedAt: new Date(),
-        updatedAt: new Date(),
-      },
-    })
+    const where = { idempotencyKey, agentEmail, eventType }
+    const now = new Date()
+    const update = { status: 'posted', postedAt: now, updatedAt: now }
+    let eventRow
+    try {
+      eventRow = await prisma.agent_action_events.upsert({
+        // A key from another identity or event type must never update that row.
+        where,
+        create: {
+          agentId,
+          agentEmail,
+          eventType,
+          triggerType,
+          triggerSummary,
+          metadataPayload: metadata,
+          score,
+          idempotencyKey,
+          evaluatedAt: new Date(timestamp),
+          createdAt: now,
+          ...update,
+        },
+        update,
+      })
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.code !== 'P2002' && error.code !== 'P2025')
+      ) {
+        throw error
+      }
+      // A competing insert can raise P2002; a PostgreSQL upsert whose
+      // identity filter rejects the conflicting row can raise P2025.
+      // Resolve either against the single persisted key before any update.
+      const existing = await prisma.agent_action_events.findUnique({ where: { idempotencyKey } })
+      if (!existing || existing.agentEmail !== agentEmail || existing.eventType !== eventType) {
+        return NextResponse.json(
+          { success: false, error: 'Feed idempotency key conflicts with another event' },
+          { status: 409 }
+        )
+      }
+      eventRow = await prisma.agent_action_events.update({ where, data: update })
+    }
 
+    if (eventRow.agentEmail !== agentEmail || eventRow.eventType !== eventType) {
+      return NextResponse.json(
+        { success: false, error: 'Feed idempotency key conflicts with another event' },
+        { status: 409 }
+      )
+    }
     const normalizedEvent = normalizeDbActionToFeedEvent(eventRow)
     feedStreamBus.publish({ event: 'feed', data: normalizedEvent })
 
+    // A replay may supply different metadata. Ingest only the persisted event.
+    const storedMetadata = FeedMetadataSchema.safeParse(eventRow.metadataPayload)
     // Cognitive Loop: Non-blocking background RAG memory ingestion
     if (
+      storedMetadata.success &&
       process.env.USE_RAG_GENERATION === 'true' &&
       (eventType === 'made_it' || eventType === 'made-it' || eventType === 'transmutation')
     ) {
+      const persisted = storedMetadata.data
       Promise.resolve().then(async () => {
         try {
           console.log(
@@ -299,23 +339,23 @@ export async function POST(req: Request) {
           const dbAgent = await prisma.historical_agents.findUnique({
             where: { agentId },
           })
-          const nameVal = dbAgent?.name || metadata.agentName || agentId
-          const eraVal = dbAgent?.historicalEra || metadata.era || 'Unknown'
-          const specialtyVal = dbAgent?.specialty || metadata.specialty || ''
+          const nameVal = dbAgent?.name || persisted.agentName || agentId
+          const eraVal = dbAgent?.historicalEra || persisted.era || 'Unknown'
+          const specialtyVal = dbAgent?.specialty || persisted.specialty || ''
           const consciousnessLevelVal =
-            dbAgent?.consciousnessLevel || metadata.consciousnessLevel || 'Unknown'
+            dbAgent?.consciousnessLevel || persisted.consciousnessLevel || 'Unknown'
 
           // 2. Synthesize narrative content
           let contentText = ''
           if (eventType === 'made_it' || eventType === 'made-it') {
-            const recipeName = metadata.recipeName || 'Alchemical Recipe'
+            const recipeName = persisted.recipeName || 'Alchemical Recipe'
             const review =
-              metadata.review || metadata.message || 'Successfully prepared the cosmic recipe!'
+              persisted.review || persisted.message || 'Successfully prepared the cosmic recipe!'
             contentText = `Activity Log (Made It): The agent ${nameVal} prepared the recipe "${recipeName}" on alchm.kitchen. Review/Notes: ${review}`
           } else if (eventType === 'transmutation') {
-            const dishName = metadata.dishName || 'Transmuted Cosmic Elixir'
+            const dishName = persisted.dishName || 'Transmuted Cosmic Elixir'
             const description =
-              metadata.description || metadata.message || 'Transmuted a new creation.'
+              persisted.description || persisted.message || 'Transmuted a new creation.'
             contentText = `Activity Log (Transmutation): The agent ${nameVal} transmuted "${dishName}" in the lab. Description/Notes: ${description}`
           }
 
@@ -339,7 +379,7 @@ export async function POST(req: Request) {
               source: `feed_${eventType}`,
               specialty: specialtyVal,
               consciousnessLevel: consciousnessLevelVal,
-              timestamp: new Date(timestamp).toISOString(),
+              timestamp: eventRow.evaluatedAt.toISOString(),
             }
 
             await addDocuments(collection, [contentText], [embedding], [docMetadata], [docId])
@@ -354,10 +394,10 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ success: true, event: normalizedEvent })
-  } catch (error: any) {
+  } catch (error) {
     console.error('[feed/POST] failed to ingest feed event:', error)
     return NextResponse.json(
-      { success: false, error: error?.message || String(error) },
+      { success: false, error: 'Failed to ingest feed event' },
       { status: 500 }
     )
   }

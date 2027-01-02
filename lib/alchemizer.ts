@@ -2,6 +2,7 @@
 // This module implements the core alchemical calculation system
 
 import { performanceCache, createBirthInfoHash } from './performance-cache'
+import { utcDateFromParts } from './enhanced-astronomical-calculator'
 import { generateAccurateHoroscope } from './monica/horoscope-generator'
 import { recordElementalLogicMode } from './observability'
 import { calculateThermodynamics } from './thermodynamics/kalchm'
@@ -411,9 +412,7 @@ export function alchemize(
   const birthDay = typeof birth_info?.day === 'number' ? birth_info.day : 1
   const birthHour = typeof birth_info?.hour === 'number' ? birth_info.hour : 12
   const birthMinute = typeof birth_info?.minute === 'number' ? birth_info.minute : 0
-  const birthUtcDate = new Date(
-    Date.UTC(birthYear, birthMonth - 1, birthDay, birthHour, birthMinute)
-  )
+  const birthUtcDate = utcDateFromParts(birthYear, birthMonth, birthDay, birthHour, birthMinute)
   const isDiurnal = isNewYorkSkyDiurnalLite(birthUtcDate)
   const diurnal_or_nocturnal = isDiurnal ? 'Diurnal' : 'Nocturnal'
 
@@ -607,10 +606,7 @@ export function alchemize(
     'Total Substance': detail.totals.Substance,
     'Total Night Essence': isDiurnal ? 0 : detail.totals.Essence,
     'A #':
-      detail.totals.Spirit +
-      detail.totals.Essence +
-      detail.totals.Matter +
-      detail.totals.Substance,
+      detail.totals.Spirit + detail.totals.Essence + detail.totals.Matter + detail.totals.Substance,
     Residual: detail.residual,
   }
 

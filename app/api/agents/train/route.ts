@@ -10,6 +10,8 @@
  * the engine's per-interaction XP and the 252/510 EV caps. CORS-enabled.
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
 import { HistoricalAgentsService } from '@/lib/historical-agents-db'
 import { CORS_HEADERS, corsPreflight } from '@/lib/cors'
 import { rateLimit, getClientIp } from '@/lib/security/rate-limit'
@@ -17,6 +19,10 @@ import { rateLimit, getClientIp } from '@/lib/security/rate-limit'
 // Training mutates the shared global roster without auth (the desktop
 // companion has no NextAuth session), so cap the grind rate per IP.
 const TRAIN_RATE_LIMIT = { limit: 30, windowMs: 10 * 60 * 1000 }
+const TrainingRequestSchema = z.object({
+  traineeAgentId: AgentRequestIdSchema,
+  mentorAgentId: AgentRequestIdSchema,
+})
 
 export function OPTIONS() {
   return corsPreflight()
@@ -35,7 +41,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  let body: { traineeAgentId?: string; mentorAgentId?: string }
+  let body: unknown
   try {
     body = await req.json()
   } catch {
@@ -44,16 +50,14 @@ export async function POST(req: NextRequest) {
       { status: 400, headers: CORS_HEADERS }
     )
   }
-
-  const traineeAgentId = String(body.traineeAgentId || '').trim()
-  const mentorAgentId = String(body.mentorAgentId || '').trim()
-
-  if (!traineeAgentId || !mentorAgentId) {
+  const parsed = TrainingRequestSchema.safeParse(body)
+  if (!parsed.success) {
     return NextResponse.json(
-      { success: false, error: 'traineeAgentId and mentorAgentId are required' },
+      { success: false, error: 'Valid traineeAgentId and mentorAgentId are required' },
       { status: 422, headers: CORS_HEADERS }
     )
   }
+  const { traineeAgentId, mentorAgentId } = parsed.data
   if (traineeAgentId === mentorAgentId) {
     return NextResponse.json(
       { success: false, error: 'An agent cannot train with itself' },
@@ -62,6 +66,18 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Reject an unknown partner before either participant can earn XP.
+    const [trainee, mentor] = await Promise.all([
+      HistoricalAgentsService.getAgent(traineeAgentId),
+      HistoricalAgentsService.getAgent(mentorAgentId),
+    ])
+    if (!trainee || !mentor) {
+      return NextResponse.json(
+        { success: false, error: `Agent not found: ${!trainee ? traineeAgentId : mentorAgentId}` },
+        { status: 404, headers: CORS_HEADERS }
+      )
+    }
+
     // EVs to the trainee in the mentor's dominant stat + XP to both.
     const [evResult, traineeXp, mentorXp] = await Promise.all([
       HistoricalAgentsService.awardEvs(traineeAgentId, mentorAgentId),

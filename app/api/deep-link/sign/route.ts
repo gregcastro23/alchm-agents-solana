@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { AgentRequestIdSchema } from '@/lib/agents/request-id'
 import crypto from 'crypto'
 import { auth } from '@/lib/auth'
 import { getPaTier } from '@/lib/premium/entitlements'
@@ -8,6 +10,23 @@ import { getPaTier } from '@/lib/premium/entitlements'
 // premium tier is only granted to subscribers — the caller's word is not
 // enough for any of the three.
 const MAX_LINK_TTL_MS = 15 * 60 * 1000
+const UnlockRequestSchema = z.object({
+  id: AgentRequestIdSchema,
+  // The existing Rust verifier signs colon-delimited fields. Disallow delimiter
+  // and control characters so different field tuples cannot share a payload.
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine(value => !/[:\p{Cc}\p{Cs}]/u.test(value)),
+  tier: z.enum(['base', 'premium']).default('base'),
+  expiresAt: z
+    .union([z.number(), z.string().regex(/^\d+$/)])
+    .transform(Number)
+    .pipe(z.number().int().safe().positive())
+    .optional(),
+})
 
 export async function POST(req: Request) {
   try {
@@ -16,10 +35,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
     }
 
-    const { id, name, expiresAt, tier = 'base' } = await req.json()
+    const body: unknown = await req.json().catch(() => null)
+    const parsed = UnlockRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid desktop unlock request' }, { status: 400 })
+    }
 
-    if (!id || !name) {
-      return NextResponse.json({ error: 'Missing required parameters: id, name' }, { status: 400 })
+    const { id, name, expiresAt, tier } = parsed.data
+    const now = Date.now()
+    if (expiresAt !== undefined && expiresAt <= now) {
+      return NextResponse.json({ error: 'Unlock expiry must be in the future' }, { status: 400 })
     }
 
     let normalizedTier: 'base' | 'premium' = 'base'
@@ -29,12 +54,8 @@ export async function POST(req: Request) {
     }
 
     // Clamp the expiry server-side; the caller may shorten it but never extend it.
-    const maxExpiresAt = Date.now() + MAX_LINK_TTL_MS
-    const requestedExpiresAt = Number(expiresAt)
-    const normalizedExpiresAt =
-      Number.isFinite(requestedExpiresAt) && requestedExpiresAt > Date.now()
-        ? Math.min(requestedExpiresAt, maxExpiresAt)
-        : maxExpiresAt
+    const maxExpiresAt = now + MAX_LINK_TTL_MS
+    const normalizedExpiresAt = Math.min(expiresAt ?? maxExpiresAt, maxExpiresAt)
 
     const secret =
       process.env.DEEP_LINK_SHARED_SECRET ||
