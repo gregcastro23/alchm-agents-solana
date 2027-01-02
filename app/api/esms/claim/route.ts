@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { keccak256, toHex, type Address, type Hex } from 'viem'
+import { keccak256, toHex, isAddress, zeroAddress, type Address, type Hex } from 'viem'
+import { PublicKey } from '@solana/web3.js'
+import { Prisma } from '@prisma/client'
+import { z } from 'zod'
 import { randomUUID } from 'crypto'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
@@ -15,8 +18,56 @@ import { getSolanaNetworkConfig } from '@/lib/solana/network-config'
 
 export const dynamic = 'force-dynamic'
 
-const CLAIM_ID_PATTERN = /^0x[0-9a-f]{64}$/i
-const SOLANA_ADDRESS_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const ClaimIdSchema = z.custom<Hex>(
+  value => typeof value === 'string' && /^0x[0-9a-fA-F]{64}$/.test(value)
+)
+const AmountSchema = z
+  .union([
+    z.number().finite().nonnegative(),
+    z
+      .string()
+      .regex(/^\d+(?:\.\d+)?$/)
+      .max(64),
+  ])
+  .transform(value => new Prisma.Decimal(value))
+  .refine(value => value.lte('99999999.9999'), 'Amount exceeds ledger precision')
+const AmountsSchema = z
+  .object({
+    spirit: AmountSchema.default(0),
+    essence: AmountSchema.default(0),
+    matter: AmountSchema.default(0),
+    substance: AmountSchema.default(0),
+  })
+  .strict()
+const ClaimRequestSchema = z
+  .object({
+    amounts: AmountsSchema.optional(),
+    claimId: ClaimIdSchema.optional(),
+    walletAddress: z.string().trim().min(1).max(64).optional(),
+    chainNamespace: z.enum(['solana', 'eip155']).optional(),
+  })
+  .refine(body => body.claimId !== undefined || body.amounts !== undefined)
+
+type Wallet = { namespace: 'solana'; address: string } | { namespace: 'eip155'; address: Address }
+
+function parseWallet(address: string): Wallet | null {
+  if (isAddress(address)) return address === zeroAddress ? null : { namespace: 'eip155', address }
+  try {
+    return new PublicKey(address).toBase58() === address ? { namespace: 'solana', address } : null
+  } catch {
+    return null
+  }
+}
+
+function dustResponse() {
+  return NextResponse.json(
+    {
+      error: 'Claim amounts round down to zero on-chain atoms (minimum 0.0001 ESMS per element).',
+      code: 'zero_onchain_atoms',
+    },
+    { status: 400 }
+  )
+}
 
 /**
  * Claim off-chain ESMS to the user's Solana or Base wallet. Debit-first (authoritative
@@ -40,23 +91,10 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  let body: {
-    amounts?: Record<string, unknown>
-    claimId?: unknown
-    walletAddress?: string
-    chainNamespace?: string
-  }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const requestedClaimId =
-    typeof body.claimId === 'string' && CLAIM_ID_PATTERN.test(body.claimId) ? body.claimId : null
-  if (body.claimId && !requestedClaimId) {
-    return NextResponse.json({ error: 'Invalid claimId' }, { status: 400 })
-  }
+  const parsed = ClaimRequestSchema.safeParse(await request.json().catch(() => undefined))
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid claim request' }, { status: 400 })
+  const body = parsed.data
+  const requestedClaimId = body.claimId
 
   const existingClaim = requestedClaimId
     ? await prisma.esms_claims.findUnique({ where: { id: requestedClaimId } })
@@ -68,71 +106,94 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, claimId: existingClaim.id, txHash: existingClaim.txHash })
   }
 
-  const clamp = (value: unknown) => {
-    const v = Number(value ?? 0)
-    return Number.isFinite(v) && v > 0 ? v : 0
+  const wallet = parseWallet(
+    existingClaim?.walletAddress ?? body.walletAddress ?? user.walletAddress
+  )
+  if (!wallet) return NextResponse.json({ error: 'Invalid wallet address' }, { status: 400 })
+  const isSolana = wallet.namespace === 'solana'
+  const network = isSolana
+    ? `solana-${getSolanaNetworkConfig().network}`
+    : process.env.NEXT_PUBLIC_ESMS_CHAIN === 'base'
+      ? 'base'
+      : 'base-sepolia'
+
+  if (
+    existingClaim &&
+    (existingClaim.network !== network ||
+      (body.walletAddress !== undefined && body.walletAddress !== existingClaim.walletAddress) ||
+      (body.chainNamespace !== undefined && body.chainNamespace !== wallet.namespace))
+  ) {
+    return NextResponse.json(
+      { error: 'Claim retry must use its original wallet and network' },
+      { status: 409 }
+    )
   }
-  const fromClaim = (value: unknown) => clamp(String(value ?? 0))
-  const amounts = existingClaim
-    ? {
-        spirit: fromClaim(existingClaim.spirit),
-        essence: fromClaim(existingClaim.essence),
-        matter: fromClaim(existingClaim.matter),
-        substance: fromClaim(existingClaim.substance),
-      }
-    : {
-        spirit: clamp(body.amounts?.spirit),
-        essence: clamp(body.amounts?.essence),
-        matter: clamp(body.amounts?.matter),
-        substance: clamp(body.amounts?.substance),
-      }
-  if (amounts.spirit + amounts.essence + amounts.matter + amounts.substance <= 0) {
+  if (body.chainNamespace !== undefined && body.chainNamespace !== wallet.namespace) {
+    return NextResponse.json({ error: 'Wallet does not match chain namespace' }, { status: 400 })
+  }
+
+  const stored = existingClaim
+    ? AmountsSchema.safeParse({
+        spirit: String(existingClaim.spirit),
+        essence: String(existingClaim.essence),
+        matter: String(existingClaim.matter),
+        substance: String(existingClaim.substance),
+      })
+    : null
+  if (stored && !stored.success) {
+    return NextResponse.json({ error: 'Stored claim amounts are invalid' }, { status: 409 })
+  }
+  const amounts = stored?.data ?? body.amounts
+  if (!amounts || Object.values(amounts).every(amount => amount.isZero())) {
     return NextResponse.json({ error: 'Nothing to claim' }, { status: 400 })
   }
-
-  const claimId = (existingClaim?.id || keccak256(toHex(`${userId}:${randomUUID()}`))) as Hex
-  const targetWallet = body.walletAddress || existingClaim?.walletAddress || user.walletAddress
-  const solanaNetworkName = `solana-${getSolanaNetworkConfig().network}`
-  const network =
-    existingClaim?.network ||
-    (body.chainNamespace === 'solana'
-      ? solanaNetworkName
-      : process.env.NEXT_PUBLIC_ESMS_CHAIN || solanaNetworkName)
-  const isSolana = SOLANA_ADDRESS_PATTERN.test(targetWallet) || network.includes('solana')
+  if (
+    stored &&
+    body.amounts &&
+    (!amounts.spirit.eq(body.amounts.spirit) ||
+      !amounts.essence.eq(body.amounts.essence) ||
+      !amounts.matter.eq(body.amounts.matter) ||
+      !amounts.substance.eq(body.amounts.substance))
+  ) {
+    return NextResponse.json(
+      { error: 'Claim retry must use its original amounts' },
+      { status: 409 }
+    )
+  }
+  if (isSolana && Object.values(amounts).every(amount => amount.lt('0.0001'))) return dustResponse()
+  if (Object.values(amounts).some(amount => amount.decimalPlaces() > 4)) {
+    return NextResponse.json(
+      { error: 'Claim amounts allow at most four decimal places' },
+      { status: 400 }
+    )
+  }
   const amountStrings = {
-    spirit: String(amounts.spirit),
-    essence: String(amounts.essence),
-    matter: String(amounts.matter),
-    substance: String(amounts.substance),
+    spirit: amounts.spirit.toFixed(),
+    essence: amounts.essence.toFixed(),
+    matter: amounts.matter.toFixed(),
+    substance: amounts.substance.toFixed(),
+  }
+  if (isSolana) {
+    try {
+      const onchainAtoms = toSolanaOnchainAmounts(amountStrings)
+      if (onchainAtoms.every(amount => amount === 0n)) return dustResponse()
+    } catch {
+      return NextResponse.json({ error: 'Claim exceeds Solana amount limits' }, { status: 400 })
+    }
   }
 
+  const claimId = requestedClaimId ?? keccak256(toHex(`${userId}:${randomUUID()}`))
   if (!existingClaim) {
     await prisma.esms_claims.create({
       data: {
         id: claimId,
         userId,
-        walletAddress: targetWallet,
+        walletAddress: wallet.address,
         ...amounts,
         status: 'pending',
         network,
       },
     })
-  }
-
-  // 1) Dust guard: reject if all on-chain atoms round down to 0 before debiting off-chain
-  if (isSolana) {
-    const onchainAtoms = toSolanaOnchainAmounts(amountStrings)
-    const totalAtoms = onchainAtoms.reduce((acc, val) => acc + val, 0n)
-    if (totalAtoms === 0n) {
-      return NextResponse.json(
-        {
-          error:
-            'Claim amounts round down to zero on-chain atoms (minimum 0.0001 ESMS per element).',
-          code: 'zero_onchain_atoms',
-        },
-        { status: 400 }
-      )
-    }
   }
 
   // 2) Debit off-chain FIRST (authoritative; idempotent by claimId; never throws).
@@ -175,8 +236,8 @@ export async function POST(request: NextRequest) {
   // 3) Mint on-chain (idempotent by claimId; the backend minter pays gas/fees).
   try {
     const txHash = isSolana
-      ? await mintEsmsClaimSolana({ recipient: targetWallet, claimId, amounts: amountStrings })
-      : await mintEsmsClaim({ to: targetWallet as Address, claimId, amounts: amountStrings })
+      ? await mintEsmsClaimSolana({ recipient: wallet.address, claimId, amounts: amountStrings })
+      : await mintEsmsClaim({ to: wallet.address, claimId, amounts: amountStrings })
 
     await prisma.esms_claims.update({
       where: { id: claimId },
@@ -186,7 +247,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       claimId,
       txHash,
-      network: isSolana ? solanaNetworkName : network,
+      network,
     })
   } catch (err) {
     // Off-chain debit already applied — leave status 'debited' for retry; the on-chain
@@ -203,8 +264,8 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ ok: true, claimId, txHash: proof.txHash })
         }
       } else {
-        if (await readEsmsClaimed(claimId as Hex)) {
-          const recoveredTxHash = existingClaim?.txHash ?? (claimId as string)
+        if (await readEsmsClaimed(claimId)) {
+          const recoveredTxHash = existingClaim?.txHash ?? claimId
           await prisma.esms_claims.update({
             where: { id: claimId },
             data: { status: 'minted', txHash: recoveredTxHash, error: null },

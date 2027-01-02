@@ -10,6 +10,7 @@ import type { UnifiedAgent, PlanetaryConfig } from '@/lib/unified-agent-types'
 import { convertLegacyAgentConfig } from '@/lib/planetary-config-helper'
 import { unifiedAgentFactory } from '@/lib/unified-agent-factory'
 import { getHistoricalAgent } from '@/lib/agents/historical'
+import { PLANETS } from '@/lib/agents/agent-type-model'
 
 export interface TransitAgentDetail {
   id: string
@@ -51,8 +52,13 @@ export function parseDegreeAgentId(id: string): TransitAgentDetail | null {
   // planetary-{planet}-{sign}-{degree}
   if (parts.length !== 4 || parts[0] !== 'planetary') return null
   const [, planet, sign, degreeRaw] = parts
-  if (!planet || !ZODIAC_SIGNS.has(sign)) return null
-  const degree = Number.parseInt(degreeRaw, 10)
+  if (
+    !PLANETS.some(candidate => candidate === planet) ||
+    !ZODIAC_SIGNS.has(sign) ||
+    !/^\d{1,2}$/.test(degreeRaw)
+  )
+    return null
+  const degree = Number(degreeRaw)
   if (!Number.isInteger(degree) || degree < 0 || degree > 29) return null
   return {
     id: `planetary-${planet}-${sign}-${degree}`,
@@ -90,6 +96,7 @@ export function normalizeTransitAgents(
     const hist = getHistoricalAgent(id)
 
     if (parsed) {
+      if (seen.has(parsed.id)) continue
       seen.add(parsed.id)
       out.push({
         ...parsed,
@@ -105,10 +112,24 @@ export function normalizeTransitAgents(
         degree: 0,
         name: provided?.name || hist.name,
       })
-    } else if (provided?.planet && provided?.sign && provided?.degree != null) {
+    } else if (
+      !id.startsWith('planetary-') &&
+      provided?.planet &&
+      provided?.sign &&
+      provided?.degree != null
+    ) {
       // Non-canonical id but the caller supplied enough detail to use it.
-      const degree = Number.parseInt(String(provided.degree), 10)
-      if (!Number.isInteger(degree)) continue
+      const { degree, planet, sign } = provided
+      if (
+        !Number.isInteger(degree) ||
+        degree < 0 ||
+        degree > 29 ||
+        typeof planet !== 'string' ||
+        typeof sign !== 'string' ||
+        !PLANETS.some(candidate => candidate === planet.toLowerCase()) ||
+        !ZODIAC_SIGNS.has(sign.toLowerCase())
+      )
+        continue
       seen.add(id)
       out.push({
         id,

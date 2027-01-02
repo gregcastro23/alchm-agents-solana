@@ -30,6 +30,7 @@ const call = (headers: Record<string, string> = {}) =>
 
 let warn: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
+  mocks.request.mockClear()
   __resetRateLimitStore()
   vi.stubEnv('INTERNAL_API_SECRET', SECRET)
   vi.stubEnv('RECIPE_AUTH_ENFORCE', '')
@@ -39,6 +40,54 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+})
+
+describe('recipe request validation', () => {
+  const submit = (body: unknown) =>
+    POST(
+      new NextRequest('https://agents.alchm.kitchen/api/generate-recipe', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + SECRET, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    )
+  it.each([
+    null,
+    [],
+    { prompt: [] },
+    { prompt: ' ' },
+    { context: [] },
+    { dietary: [false] },
+    { alchemicalState: { spirit: 'bad' } },
+  ])('rejects invalid payload before the backend (%j)', async body => {
+    expect((await submit(body)).status).toBe(400)
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+  it('normalizes legacy context and aliases using root precedence', async () => {
+    expect(
+      (
+        await submit({
+          context: {
+            prompt: 'context',
+            preferredCuisine: 'Italian',
+            dietaryRestrictions: ['vegan'],
+            tier: 'premium',
+          },
+          prompt: 'root',
+          cuisine: null,
+        })
+      ).status
+    ).toBe(200)
+    expect(mocks.request).toHaveBeenCalledWith('/api/generate-recipe', {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt: 'root',
+        cuisine: 'Italian',
+        dietary: ['vegan'],
+        modelTier: 'premium',
+      }),
+    })
+  })
 })
 
 describe('step 1: log-only', () => {
